@@ -1,11 +1,26 @@
-# Agentgateway 基础配置（按需补充上游 LLM Provider Key 与 MCP Backend）
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+config:
+  logging:
+    format: json
+
 binds:
   - port: 3000
     listeners:
-      - routes:
-          - policies:
+      - name: ai-mcp-listener
+        protocol: HTTP
+        routes:
+          - name: mcp-and-discovery-route
+            matches:
+              - path:
+                  pathPrefix: /
+            policies:
               cors:
                 allowOrigins:
                   - "*"
+                allowHeaders:
+                  - mcp-protocol-version
+                  - content-type
+                  - cache-control
+                  - authorization
             backends:
               - host: host.docker.internal:8000

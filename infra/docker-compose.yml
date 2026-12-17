@@ -2,7 +2,7 @@ name: ai-knowledge-platform
 
 services:
   caddy:
-    image: caddy:2
+    image: caddy:2.9.1
     ports:
       - "80:80"
       - "443:443"
@@ -27,9 +27,11 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_RUNTIME_PASSWORD: ${APP_RUNTIME_PASSWORD}
+      PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./postgres/01-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
       interval: 5s
@@ -44,25 +46,27 @@ services:
     environment:
       DB_HOST: postgres
       DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER}
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_USER: pgbouncer_auth
+      DB_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD}
+      AUTH_TYPE: scram-sha-256
+      AUTH_USER: pgbouncer_auth
+      AUTH_QUERY: "SELECT usename, passwd FROM public.user_search($$1)"
       POOL_MODE: transaction
       MAX_CLIENT_CONN: 500
       DEFAULT_POOL_SIZE: 25
       MAX_PREPARED_STATEMENTS: 200
-      AUTH_TYPE: scram-sha-256
     depends_on:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U ${POSTGRES_USER}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U pgbouncer_auth"]
       interval: 5s
       timeout: 5s
       retries: 10
     restart: unless-stopped
 
   valkey:
-    image: valkey/valkey:8
+    image: valkey/valkey:8.0
     ports:
       - "6379:6379"
     volumes:
@@ -80,12 +84,36 @@ services:
       - "9000:9000"
       - "9001:9001"
     environment:
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY}
       RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_OBS_LOGGER_LEVEL: error
     volumes:
       - rustfs_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
     restart: unless-stopped
+
+  rustfs-init:
+    image: amazon/aws-cli:2.24.0
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        aws --endpoint-url http://rustfs:9000 s3 mb s3://langfuse || true
+        aws --endpoint-url http://rustfs:9000 s3 mb s3://documents || true
+    environment:
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+    depends_on:
+      rustfs:
+        condition: service_healthy
 
   clickhouse:
     image: clickhouse/clickhouse-server:25.12
@@ -120,8 +148,9 @@ services:
     ports:
       - "8081:8080"
     environment:
+      # Keycloak 启动含 Liquibase 迁移（需 Session Advisory Lock），直连 postgres:5432 避开事务池死锁
       KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://pgbouncer:5432/keycloak_db
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak_db
       KC_DB_USERNAME: ${POSTGRES_USER}
       KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
       KC_HOSTNAME: ${PUBLIC_DOMAIN}
@@ -133,7 +162,7 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
     depends_on:
-      pgbouncer:
+      postgres:
         condition: service_healthy
     restart: unless-stopped
 
@@ -141,10 +170,11 @@ services:
     image: openfga/openfga:v1.23.0
     command: migrate
     environment:
+      # 迁移直连 postgres:5432
       OPENFGA_DATASTORE_ENGINE: postgres
-      OPENFGA_DATASTORE_URI: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/openfga_db?sslmode=disable
+      OPENFGA_DATASTORE_URI: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/openfga_db?sslmode=disable
     depends_on:
-      pgbouncer:
+      postgres:
         condition: service_healthy
 
   openfga:
@@ -154,11 +184,14 @@ services:
       - "8082:8080"
       - "8083:8081"
     environment:
+      # 高并发运行时流量经 PgBouncer 事务池（已启用 max_prepared_statements=200）
       OPENFGA_DATASTORE_ENGINE: postgres
       OPENFGA_DATASTORE_URI: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/openfga_db?sslmode=disable
       OPENFGA_LOG_FORMAT: json
       OPENFGA_PLAYGROUND_ENABLED: "true"
     depends_on:
+      pgbouncer:
+        condition: service_healthy
       openfga-migrate:
         condition: service_completed_successfully
     restart: unless-stopped
@@ -198,54 +231,76 @@ services:
     ports:
       - "3001:3000"
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/langfuse_db
+      # Langfuse 启动自动执行 Prisma 迁移，直连 postgres:5432 避开事务池冲突
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/langfuse_db
       CLICKHOUSE_URL: http://clickhouse:8123
       CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
       CLICKHOUSE_USER: default
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
       REDIS_CONNECTION_STRING: redis://valkey:6379
+      NEXTAUTH_URL: http://localhost:3001
       NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET}
       SALT: ${LANGFUSE_SALT}
       ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY}
       LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
-      LANGFUSE_S3_BUCKET_NAME: langfuse
-      LANGFUSE_S3_ENDPOINT: http://rustfs:9000
-      LANGFUSE_S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY}
-      LANGFUSE_S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY}
-      LANGFUSE_S3_REGION: us-east-1
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://rustfs:9000
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY}
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY}
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_MEDIA_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://rustfs:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY}
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY}
+      LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
     depends_on:
-      pgbouncer:
+      postgres:
         condition: service_healthy
       clickhouse:
         condition: service_healthy
       valkey:
         condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   langfuse-worker:
     image: docker.io/langfuse/langfuse-worker:4.72.0
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/langfuse_db
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/langfuse_db
       CLICKHOUSE_URL: http://clickhouse:8123
       CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
       CLICKHOUSE_USER: default
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
       REDIS_CONNECTION_STRING: redis://valkey:6379
       SALT: ${LANGFUSE_SALT}
       ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY}
       LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
-      LANGFUSE_S3_BUCKET_NAME: langfuse
-      LANGFUSE_S3_ENDPOINT: http://rustfs:9000
-      LANGFUSE_S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY}
-      LANGFUSE_S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY}
-      LANGFUSE_S3_REGION: us-east-1
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://rustfs:9000
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY}
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY}
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_MEDIA_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://rustfs:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY}
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY}
+      LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
     depends_on:
-      pgbouncer:
+      postgres:
         condition: service_healthy
       clickhouse:
         condition: service_healthy
       valkey:
         condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   centrifugo:
@@ -267,9 +322,10 @@ services:
     ports:
       - "8002:8000"
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/flagsmith_db
+      # Flagsmith 启动执行 Django 迁移，直连 postgres:5432
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/flagsmith_db
     depends_on:
-      pgbouncer:
+      postgres:
         condition: service_healthy
     restart: unless-stopped
 

@@ -22,6 +22,6 @@
 - **认证与细粒度权限**：`Keycloak >= v26.7.2`（或轻量场景 `Better Auth >= v1.6.5`）+ `OpenFGA v1.23`（容器粗过滤 + Top-K `BatchCheck`）+ `PostgreSQL RLS (NOBYPASSRLS + SET LOCAL)`
 - **数据、检索与存储**：`PgBouncer` + `PostgreSQL (pgvector 0.8.7 + pg_bigm/zhparser)`（或千万级 `Qdrant v1.20.3`）+ `Valkey 8`（缓存/队列/语义缓存）+ `ClickHouse LTS` + `RustFS >= 1.0.0 GA`（替代 MinIO CE）+ `WAL-G`（替代 pgBackRest）
 - **解析、ASR 与脱敏**：`Docling 2.140 (RapidOCR/PaddleOCR)` + `Speaches`（会议转写）+ `Presidio`（PII 脱敏）
-- **分析与编排**：`LangGraph 1.2`（确定性 Workflow 优先 + `interrupt()` HITL）+ `Taskiq 1.2`（或分布式长事务 `Temporal 1.32`）+ `dbt MetricFlow 0.213` + `DuckDB 2.0` + `SQLGlot 30.39` + `OpenSandbox 1.3 / gVisor` + `Flagsmith 2.295`
+- **分析与编排**：`LangGraph 1.2`（确定性 Workflow 优先 + `interrupt()` HITL）+ `Taskiq 1.2`（或分布式长事务 `Temporal 1.32`）+ `Cube 1.8` + `DuckDB 2.0` + `SQLGlot 30.39` + `OpenSandbox 1.3 / gVisor` + `Flagsmith 2.295`
 - **私有化推理（按需）**：`Hugging Face TEI`（Embedding/Rerank）+ `vLLM`
 - **前端与可观测评测**：`Refine` + `Assistant-UI 0.15` + `AG-UI 1.0` + `Tiptap 3.35` + `Apache ECharts 6.1` + `@hey-api/openapi-ts` + `Centrifugo v6` + `Novu` + `Langfuse 4.72` + `Ragas 0.4` / `DeepEval 4.3`

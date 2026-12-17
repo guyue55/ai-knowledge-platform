@@ -86,3 +86,26 @@
 | **私有化 LLM 推理** | **vLLM** | `vllm/vllm-openai` / `ghcr.io/vllm-project/vllm` | **Apache-2.0** | 需要内网离线/私有化大模型推理时的标准件，原生暴露 OpenAI 兼容接口给 `Agentgateway` |
 | **会议音视频转写 (ASR)** | **Speaches**（原 faster-whisper-server） | `ghcr.io/speaches-ai/speaches` | **MIT** | 兼容 OpenAI `/audio/transcriptions` 接口，底层 `faster-whisper`，直接把会议录音转写文本喂入知识沉淀流水线 |
 | **前后端 API 契约生成** | **Hey API (`@hey-api/openapi-ts`)** | [hey-api/hey-api](https://github.com/hey-api/hey-api) (`v0.99.x`) | **MIT** | 从 FastAPI OpenAPI Schema 自动生成 TypeScript 客户端、类型与 TanStack Query Hooks，彻底消除手写两遍 DTO/请求层 |
+
+
+---
+
+## 五、 实操防阻塞配置补充（Dockerfile 与 PgBouncer 参数）
+
+1. **PostgreSQL 17 + `pgvector` + `pg_bigm` 定制 Dockerfile（解决内置 `pg_trgm` 不支持 1–2 字中文搜索）**：
+   ```dockerfile
+   FROM pgvector/pgvector:0.8.7-pg17
+   RUN apt-get update && apt-get install -y --no-install-recommends \
+       build-essential postgresql-server-dev-17 git ca-certificates \
+       && cd /tmp && git clone --depth 1 https://github.com/pgsome/pg_bigm.git \
+       && cd pg_bigm && make && make install \
+       && rm -rf /tmp/pg_bigm \
+       && apt-get purge -y --auto-remove build-essential postgresql-server-dev-17 git \
+       && rm -rf /var/lib/apt/lists/*
+   ```
+2. **PgBouncer 事务池（`>= 1.21.0`）关键配置（兼容 Keycloak & OpenFGA Prepared Statements）**：
+   ```ini
+   pool_mode = transaction
+   max_prepared_statements = 200
+   ```
+3. **语义层微服务 `Cube` 官方镜像**：`cubejs/cube:v1.8.35`（端口 `4000` REST/GraphQL、`15432` Postgres SQL API，Apache-2.0）。

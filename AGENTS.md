@@ -3,6 +3,7 @@
 > 所有工程师与 AI Coding Agent 在本仓库开展设计、编码或运维前，必须先阅读本文件与 `docs/architecture/` 下的架构基准文档。
 
 ## 1. 权威文档索引
+- **唯一拍板实施蓝图（立项必读）**：[docs/architecture/唯一拍板实施蓝图.md](docs/architecture/唯一拍板实施蓝图.md)
 - AI 知识引擎与分析栈选型：[docs/architecture/企业级AI-Native-Web标准知识架构与开源选型指南.md](docs/architecture/企业级AI-Native-Web标准知识架构与开源选型指南.md)
 - 非 AI 基础设施开源选型：[docs/architecture/企业级AI-Native-Web基础设施开源选型指南.md](docs/architecture/企业级AI-Native-Web基础设施开源选型指南.md)
 - 核查修正、CVE 安全基线与资源门槛：[docs/architecture/架构核查报告与自研边界再压缩指南.md](docs/architecture/架构核查报告与自研边界再压缩指南.md)

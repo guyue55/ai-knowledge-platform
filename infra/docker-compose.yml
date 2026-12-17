@@ -50,6 +50,7 @@ services:
       DB_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD}
       AUTH_TYPE: scram-sha-256
       AUTH_USER: pgbouncer_auth
+      AUTH_DBNAME: postgres
       AUTH_QUERY: "SELECT usename, passwd FROM public.user_search($$1)"
       POOL_MODE: transaction
       MAX_CLIENT_CONN: 500

@@ -32,13 +32,13 @@
 └──────────────────────────────────────────────────────────┬───────────────────────────────┘
                                                            ▼
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
-│ 第 2 层：编排与路由层 — LangGraph (有状态多智能体/HITL审批) + LiteLLM (统一模型网关)      │
+│ 第 2 层：编排与路由层 — LangGraph (Workflow 优先) + Agentgateway (统一 LLM/MCP 网关)   │
 └───────────────────┬──────────────────────────────────────┬───────────────────────────────┘
                     ▼                                      ▼
 ┌───────────────────────────────────────┐  ┌───────────────────────────────────────────────┐
 │ 第 3A 层：非结构化知识与自进化记忆引擎 │  │ 第 3B 层：结构化统计分析与语义层                 │
 │ · 解析：Docling / Unstructured / RAGFlow│  │ · 指标口径：dbt MetricFlow / Cube / YAML      │
-│ · 检索：pgvector+FTS 或 Qdrant + BGE   │  │ · 校验与执行：SQLGlot + DuckDB + E2B 沙箱      │
+│ · 检索：pgvector/Qdrant + BGE + Graphiti│  │ · 校验与执行：SQLGlot + DuckDB + OpenSandbox │
 │ · 记忆进化：OpenViking / Mem0 / Letta  │  │ · 黄金查询沉淀：Vanna                          │
 │ · 时序图谱：Graphiti / Cognee          │  └───────────────────────────────────────────────┘
 └───────────────────┬───────────────────┘                          │
@@ -118,8 +118,8 @@
 | **编排** | **LangGraph** ⭐首选 | [langchain-ai/langgraph](https://github.com/langchain-ai/langgraph) | 持续迭代 | **MIT** | 有状态图状态机，支持断点续传、循环反思与人工审批中断（HITL），企业核心逻辑首选 |
 | **编排** | **PydanticAI** | [pydantic/pydantic-ai](https://github.com/pydantic/pydantic-ai) | 持续迭代 | **MIT** | 强类型校验、极轻量，适合结构化抽取与单兵工具代理 |
 | **编排** | **LlamaIndex** | [run-llama/llama_index](https://github.com/run-llama/llama_index) | 持续迭代 | **MIT** | 索引与 Workflows 生态极丰富，适合偏重 RAG 检索链路的编排 |
-| **网关** | **LiteLLM** ⭐首选 | [BerriAI/litellm](https://github.com/BerriAI/litellm) | `v1.107.x+` | **MIT**（企业 SSO 等增值商业化） | 统一 OpenAI 格式代理百余家模型，支持分级路由、限流降级、预算控制 |
-| **沙箱** | **E2B** ⭐首选 | [e2b-dev/e2b](https://github.com/e2b-dev/e2b) | SDK `v2.9.x` / CLI `v2.24.x` | **Apache-2.0** | Firecracker 微虚机隔离沙箱，安全执行 AI 生成的 Python/Pandas 统计绘图脚本 |
+| **网关** | **Agentgateway** ⭐终审首选 | [agentgateway/agentgateway](https://github.com/agentgateway/agentgateway) | `v1.8.x` | **Apache-2.0** | 统一承担 LLM 路由、熔断降级、MCP 与 A2A 网关；替代独立 LiteLLM Proxy 以收窄 CVE 暴露面 |
+| **沙箱** | **OpenSandbox / gVisor** ⭐终审首选 | [opensandbox-group](https://github.com/opensandbox-group) | `v1.3.1` | **Apache-2.0** | 无需硬件 KVM 嵌套虚拟化即可在 Docker/K8s 安全隔离运行 Python/Pandas 统计绘图脚本 |
 
 ---
 
@@ -154,8 +154,8 @@
 - **文档解析**：`Docling` (MIT) + `MarkItDown` (MIT)
 - **向量扩展（超百万后拆分）**：`Qdrant` (Apache-2.0) + `FlagEmbedding BGE-Reranker` (MIT)
 - **记忆与时序图谱**：`Mem0` (Apache-2.0) + `Graphiti` (Apache-2.0) + 自研轻量 L0/L1/L2 摘要表
-- **统计与趋势分析**：`DuckDB` (MIT) + `dbt MetricFlow` (Apache-2.0) + `SQLGlot` (MIT) + `E2B` (Apache-2.0)
-- **编排、网关与协议**：`LangGraph` (MIT) + `LiteLLM` (MIT) + `FastMCP` (Apache-2.0)
+- **统计与趋势分析**：`DuckDB` (MIT) + `dbt MetricFlow` (Apache-2.0) + `SQLGlot` (MIT) + `OpenSandbox` / `gVisor` (Apache-2.0)
+- **编排、网关与协议**：`LangGraph` (MIT) + `Agentgateway` (Apache-2.0) + `FastMCP` (Apache-2.0)
 - **可观测、评测与脱敏**：`Langfuse` (MIT) + `DeepEval` / `Ragas` (Apache-2.0) + `Presidio` (MIT)
 
 ### 方案 2：内部自用 / 追求极致开箱即用上下文 OS（独立服务隔离部署）
@@ -165,6 +165,6 @@
 
 ## 五、 实施阶段建议（避免一上来过度工程化）
 
-1. **Phase 1（MVP，1–3 周）**：`PostgreSQL (pgvector)` + `Docling` + `DuckDB` + `SQLGlot` + `LangGraph` + `LiteLLM` + `FastMCP` + `Langfuse`。先跑通“权限隔离检索 + 确定性统计分析 + Web 与 MCP 统一调用”。
+1. **Phase 1（MVP，1–3 周）**：`PostgreSQL (pgvector)` + `Docling` + `DuckDB` + `SQLGlot` + `LangGraph` + `Agentgateway` + `FastMCP` + `Langfuse`。先跑通“权限隔离检索 + 确定性统计分析 + Web 与 MCP 统一调用”。
 2. **Phase 2（知识沉淀飞轮，4–6 周）**：接入 `Presidio` 自动脱敏、`Graphiti` / `Mem0`（或 `OpenViking`）捕获沟通与会话经验，并在 Web 端上线「待审知识草稿箱」与“引用赞/踩”降权闭环。
 3. **Phase 3（规模与质量护城河）**：接入 `Ragas` / `DeepEval` 黄金评测集进 CI/CD；数据上百万后把向量拆至 `Qdrant`，按需挂载 `Airbyte` 连接外部数据源。

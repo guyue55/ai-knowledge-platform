@@ -18,7 +18,7 @@
 | **实时推送** | **Centrifugo** | `centrifugal/centrifugo:v6` | `8000` | 需挂载 `config.json`；承接站内 WebSocket/SSE 通知 |
 | **身份认证 (IdP)** | **Keycloak** | `quay.io/keycloak/keycloak:26.8` | `8080` | **安全基线必须 `>= 26.7.2`**（修复 CVSS 9.1 密码重置接管漏洞）；生产使用 `start --optimized` 配合 PG |
 | **细粒度权限** | **OpenFGA** | `openfga/openfga:v1.23.0` | `8080` (HTTP) / `8081` (gRPC) | 接同一套 PostgreSQL 持久化；RAG 务必走“容器粗过滤 + `BatchCheck`” |
-| **AI & MCP 网关** | **Agentgateway** | `cr.agentgateway.dev/agentgateway:<v1.8.x>` 或 `ghcr.io/agentgateway/agentgateway:<v1.8.x>` | 按配置监听（如 `8080`/`3000`） | 同时承担 LLM 模型路由与 MCP/A2A 网关，**替代独立 LiteLLM Proxy** 减少 CVE 暴露面 |
+| **AI & MCP 网关** | **Agentgateway** | `cr.agentgateway.dev/agentgateway:v1.8.1`（K8s Helm：`cr.agentgateway.dev/charts/agentgateway`） | 按配置监听（如 `3000`） | 同时承担 LLM 模型路由与 MCP/A2A 网关，**替代独立 LiteLLM Proxy** 减少 CVE 暴露面 |
 | **长时工作流** | **Temporal** | 快速启动：`temporalio/auto-setup:1.32`<br>生产：拆分 `temporalio/server` + `temporalio/ui` | `7233` (gRPC) / `8233` (Web UI) | 用于批量文档解析、夜间记忆整理、跨天人工审批状态机 |
 | **灰度开关** | **Flagsmith** | `flagsmith/flagsmith:<v2.295+>` | `8000` | BSD-3-Clause；单容器内置 API + 管理台（生产可连 Postgres） |
 | **AI 可观测 (v4)** | **Langfuse** | `docker.io/langfuse/langfuse:4.72.0`<br>`docker.io/langfuse/langfuse-worker:4.72.0` | `3000` | Web 与 Worker **必须共享完全一致的 `SALT`、`ENCRYPTION_KEY` 与 S3/RustFS 凭据**；复用上面的 PG、Valkey、ClickHouse、RustFS |
@@ -97,7 +97,7 @@
    FROM pgvector/pgvector:0.8.7-pg17
    RUN apt-get update && apt-get install -y --no-install-recommends \
        build-essential postgresql-server-dev-17 git ca-certificates \
-       && cd /tmp && git clone --depth 1 https://github.com/pgsome/pg_bigm.git \
+       && cd /tmp && git clone --depth 1 https://github.com/pgbigm/pg_bigm.git \
        && cd pg_bigm && make && make install \
        && rm -rf /tmp/pg_bigm \
        && apt-get purge -y --auto-remove build-essential postgresql-server-dev-17 git \
@@ -142,7 +142,7 @@
 
 | 路径前缀 | 转发目标（Docker 内网） | 用途 |
 | :--- | :--- | :--- |
-| `/auth/*` | `http://keycloak:8080` | 统一 OIDC / OAuth2 登录与回调 |
+| `/auth*` | `http://keycloak:8080` | 统一 OIDC / OAuth2 登录与回调（Keycloak 必配 `KC_HTTP_ENABLED=true`、`KC_PROXY_HEADERS=xforwarded`、`KC_HTTP_RELATIVE_PATH=/auth`、`KC_HOSTNAME=https://<domain>`；健康检查 `/auth/health/ready` 端口 `9000`） |
 | `/mcp`, `/.well-known/oauth-*`, `/.well-known/mcp/*` | `http://agentgateway:3000`（或直连 `api-orchestrator`） | 外部 AI 客户端 MCP 协议与发现元数据 |
 | `/api/*`, `/ag-ui/*` | `http://api-orchestrator:8000` | 业务 REST/GraphQL 与 LangGraph AG-UI 流式接口 |
 | `/connection/*` | `http://centrifugo:8000` | WebSocket / SSE 实时消息推送 |

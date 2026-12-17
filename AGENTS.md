@@ -1,0 +1,23 @@
+# AI知识库 — 仓库工程与协作契约 (`AGENTS.md`)
+
+> 所有工程师与 AI Coding Agent 在本仓库开展设计、编码或运维前，必须先阅读本文件与 `docs/architecture/` 下的架构基准文档。
+
+## 1. 权威文档索引
+- AI 知识引擎与分析栈选型：[docs/architecture/企业级AI-Native-Web标准知识架构与开源选型指南.md](docs/architecture/企业级AI-Native-Web标准知识架构与开源选型指南.md)
+- 非 AI 基础设施开源选型：[docs/architecture/企业级AI-Native-Web基础设施开源选型指南.md](docs/architecture/企业级AI-Native-Web基础设施开源选型指南.md)
+- 核查修正、CVE 安全基线与资源门槛：[docs/architecture/架构核查报告与自研边界再压缩指南.md](docs/architecture/架构核查报告与自研边界再压缩指南.md)
+- 知识沉淀、使用与架构持续迭代规范：[docs/architecture/知识沉淀使用与架构持续迭代规范.md](docs/architecture/知识沉淀使用与架构持续迭代规范.md)
+- 全栈版本锁定与 Docker 镜像部署：[docs/architecture/全栈版本锁定与Docker部署指南.md](docs/architecture/全栈版本锁定与Docker部署指南.md)
+- 行业标杆对比与生产级韧性补强：[docs/architecture/行业标杆对比与生产级韧性补强方案.md](docs/architecture/行业标杆对比与生产级韧性补强方案.md)
+
+## 2. 不可违反的架构红线
+1. **开源协议红线**：核心服务端代码与闭源分发链路仅允许集成 **MIT / Apache-2.0 / BSD / PostgreSQL License** 依赖；严禁混编 `AGPL-3.0` / `GPL-3.0`（如 `OpenViking` 服务端核心、`ParadeDB`、`Permify`、`Docmost`、`Garage`、`Unleash v8+`、`NocoBase`），严禁将 `ELv2`/`BSL 1.1` 组件转售为托管服务。
+2. **安全基线版本**：`Keycloak >= v26.7.2`、`Better Auth >= v1.6.5`；任何容器镜像严禁使用 `:latest` 浮动标签，必须锁定版本或 SHA256 Digest。
+3. **权限隔离铁律**：RAG 检索必须走 **OpenFGA 容器级粗过滤 + Top-K `BatchCheck` 二次裁决**；禁止在未做权限隔离的情况下把全文塞入 LLM 上下文。
+4. **计算与防幻觉铁律**：统计、聚合、同比、趋势分析必须通过 `dbt MetricFlow` / `DuckDB` + `SQLGlot`（AST 校验只读与 `tenant_id` 条件）+ 隔离沙箱（`OpenSandbox` / `gVisor`）确定性计算，禁止大模型心算。
+5. **知识自进化护栏**：IM/会议/对话捕获的候选知识必须经 `Presidio` 脱敏与冲突检测，高影响或冲突条目必须通过审核台确认后方可进入正式真相层。
+
+## 3. 迭代与开发工作流（Spec-Driven + Eval-Driven）
+- **重要选型变更**：必须在 `docs/adr/` 新增或更新 ADR 记录原因与边界，不得静默推翻既有架构。
+- **新功能开发**：先在 `specs/<feature>/` 沉淀 `requirements.md` 与 `validation.md`，再拆解任务实现并对照验收。
+- **检索与 Prompt 迭代**：任何切片、模型或检索链路调整，必须通过 `evals/` 黄金评测集（Ragas / DeepEval）回归校验，确认无准确率与忠实度退化后方可合入。

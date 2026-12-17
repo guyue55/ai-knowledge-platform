@@ -27,7 +27,8 @@
 
 | Web 界面模块 | 推荐成熟开源组件 | 2026 版本与协议 | 帮我们省掉什么“造轮子”工作 |
 | :--- | :--- | :--- | :--- |
-| **基础组件与设计系统** | **[shadcn/ui](https://github.com/shadcn-ui/ui)** + Tailwind CSS | **MIT** | 直接拥有弹窗、抽屉、表单、Command K 全局搜索、Tab 等企业级组件源码，完全可控 |
+| **基础组件与设计系统** | **[shadcn/ui](https://github.com/shadcn-ui/ui)** + Tailwind CSS v4 (`@tailwindcss/vite`) | `v4.3.x`, **MIT** | CSS-first 无配置文件；直接拥有弹窗、抽屉、表单、Command K 全局搜索等企业级组件源码 |
+| **前端 OIDC 认证客户端** | **`oidc-client-ts`** + **`react-oidc-context`** | `v3.x`, **Apache-2.0 / MIT** | 原生对接 Keycloak 26 Standard Flow + PKCE，零手写登录重定向与 Token 续期逻辑 |
 | **管理后台 / 知识审核台 / 权限配置** | **[Refine](https://github.com/refinedev/refine)** + **[TanStack Table](https://github.com/TanStack/table)** | `v9.x` (Table), **MIT** | 无头 CRUD 状态管理、分页筛选、批量审核动作，砍掉 70% 后台界面开发 |
 | **AI 对话工作台与流式交互** | **[Assistant-UI](https://github.com/assistant-ui/assistant-ui)** + **AG-UI 1.0** | `v0.15.40`, **MIT** | 开箱即用流式打字、停止/重生成、分支对话、引用溯源、工具卡片、`interrupt()` 审批弹窗 |
 | **协同知识库 / 文档编辑器** | **[Tiptap](https://github.com/ueberdosis/tiptap)** | `v3.35.x`, **MIT**（核心） | Slash 命令、Markdown 双向同步、表格、代码高亮与 Yjs 多人协同 |

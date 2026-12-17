@@ -154,7 +154,7 @@
 - **文档解析**：`Docling` (MIT) + `MarkItDown` (MIT)
 - **向量扩展（超百万后拆分）**：`Qdrant` (Apache-2.0) + `FlagEmbedding BGE-Reranker` (MIT)
 - **记忆与时序图谱**：`Mem0` (Apache-2.0) + `Graphiti` (Apache-2.0) + 自研轻量 L0/L1/L2 摘要表
-- **统计与趋势分析**：`DuckDB` (MIT) + `dbt MetricFlow` (Apache-2.0) + `SQLGlot` (MIT) + `OpenSandbox` / `gVisor` (Apache-2.0)
+- **统计与趋势分析**：`Cube` (Apache-2.0) + `DuckDB` (MIT) + `SQLGlot` (MIT) + `OpenSandbox` / `gVisor` (Apache-2.0)
 - **编排、网关与协议**：`LangGraph` (MIT) + `Agentgateway` (Apache-2.0) + `FastMCP` (Apache-2.0)
 - **可观测、评测与脱敏**：`Langfuse` (MIT) + `DeepEval` / `Ragas` (Apache-2.0) + `Presidio` (MIT)
 

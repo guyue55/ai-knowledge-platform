@@ -22,7 +22,7 @@
 | **长时工作流** | **Temporal** | 快速启动：`temporalio/auto-setup:1.32`<br>生产：拆分 `temporalio/server` + `temporalio/ui` | `7233` (gRPC) / `8233` (Web UI) | 用于批量文档解析、夜间记忆整理、跨天人工审批状态机 |
 | **灰度开关** | **Flagsmith** | `flagsmith/flagsmith:<v2.295+>` | `8000` | BSD-3-Clause；单容器内置 API + 管理台（生产可连 Postgres） |
 | **AI 可观测 (v4)** | **Langfuse** | `docker.io/langfuse/langfuse:4.72.0`<br>`docker.io/langfuse/langfuse-worker:4.72.0` | `3000` | Web 与 Worker **必须共享完全一致的 `SALT`、`ENCRYPTION_KEY` 与 S3/RustFS 凭据**；复用上面的 PG、Valkey、ClickHouse、RustFS |
-| **PII 脱敏** | **Presidio** | `mcr.microsoft.com/presidio-analyzer:<pinned>`<br>`mcr.microsoft.com/presidio-anonymizer:<pinned>` | 容器内 `8080`（建议映射 `5001`/`5002`） | 中文脱敏需配置中文 NLP 模型或自定义正则/识别器 |
+| **PII 脱敏** | **Presidio** | `ghcr.io/data-privacy-stack/presidio-analyzer:2.2.366`<br>`ghcr.io/data-privacy-stack/presidio-anonymizer:2.2.366` | 容器内 `3000`（建议映射 `5001`/`5002`） | 中文脱敏需配置中文 NLP 模型或自定义正则/识别器 |
 | **代码执行沙箱** | **OpenSandbox** | `docker.io/opensandbox/<component>:1.3.1` 或 `ghcr.io/opensandbox-group/opensandbox/<component>:1.3.1` | 按调度配置 | 支持 Docker Compose（单机）与 Kubernetes Helm Chart（`BatchSandbox`）；生产高并发可配 `gVisor` RuntimeClass |
 
 ---
@@ -136,7 +136,7 @@
 | `langfuse-web` | `3000` | `3001:3000` | 否（按需内网/SSO 访问） |
 | `centrifugo` | `8000` | `8001:8000` | 否（经 Caddy `/connection/*`） |
 | `flagsmith` | `8000` | `8002:8000` | 否（纯内网/管理台） |
-| `presidio-analyzer` / `anonymizer` | `8080` | `5001:8080`, `5002:8080` | 否（纯内网） |
+| `presidio-analyzer` / `anonymizer` | `3000` | `5001:3000`, `5002:3000` | 否（纯内网） |
 
 ### 2. Caddy 统一入口路由规则（单域名同源，消除 CORS 与端口泄露）
 

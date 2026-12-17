@@ -1,0 +1,24 @@
+<clickhouse>
+    <!-- 开发/轻量环境限制总内存至 ~3GB，避免单机 OOM -->
+    <max_server_memory_usage>3221225472</max_server_memory_usage>
+    <max_concurrent_queries>10</max_concurrent_queries>
+
+    <profiles>
+        <default>
+            <max_threads>2</max_threads>
+            <max_memory_usage>1500000000</max_memory_usage>
+            <max_bytes_before_external_group_by>1000000000</max_bytes_before_external_group_by>
+            <max_bytes_before_external_sort>1000000000</max_bytes_before_external_sort>
+        </default>
+    </profiles>
+
+    <background_pool_size>2</background_pool_size>
+    <background_schedule_pool_size>2</background_schedule_pool_size>
+
+    <!-- 关闭冗余系统日志表节省内存 -->
+    <query_log remove="1"/>
+    <trace_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <text_log remove="1"/>
+</clickhouse>

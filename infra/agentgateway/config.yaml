@@ -1,0 +1,11 @@
+# Agentgateway 基础配置（按需补充上游 LLM Provider Key 与 MCP Backend）
+binds:
+  - port: 3000
+    listeners:
+      - routes:
+          - policies:
+              cors:
+                allowOrigins:
+                  - "*"
+            backends:
+              - host: host.docker.internal:8000

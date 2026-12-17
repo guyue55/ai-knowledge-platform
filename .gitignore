@@ -3,26 +3,45 @@
 Thumbs.db
 .idea/
 .vscode/
+*.swp
+*.swo
 
 # Environment & Secrets
 .env
 .env.*
 !.env.example
+!infra/.env.example
 *.pem
 *.key
+*.crt
 
-# Python
+# Python & uv
 __pycache__/
 *.py[cod]
+*.egg-info/
 .venv/
 venv/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+build/
 
-# Node
+# Node & Frontend
 node_modules/
+.pnpm-store/
 dist/
-.next/
+.vite/
+coverage/
+playwright-report/
+test-results/
+
+# Data, Analytics & Local Caches
+*.duckdb
+*.duckdb.wal
+semantic/cube/.cubestore/
+.understand-anything/
 
 # Logs & Temp
 *.log

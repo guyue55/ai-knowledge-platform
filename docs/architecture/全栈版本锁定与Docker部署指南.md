@@ -109,3 +109,41 @@
    max_prepared_statements = 200
    ```
 3. **语义层微服务 `Cube` 官方镜像**：`cubejs/cube:v1.8.35`（端口 `4000` REST/GraphQL、`15432` Postgres SQL API，Apache-2.0）。
+
+
+---
+
+## 六、 全栈无冲突端口分配矩阵与 Caddy 统一入口路由规范
+
+避免在同一宿主机启动 `docker-compose.yml` 时发生 `8080`/`8000`/`9000`/`3000` 端口撞车，明确如下统一规划：
+
+### 1. 宿主机端口与内网 DNS 分配表（仅暴露必要调试端口，生产仅暴露 `80/443`）
+
+| 服务名（Compose 内网 DNS） | 容器内部端口 | 宿主机映射端口（本地开发无冲突） | 生产是否对外暴露 |
+| :--- | :--- | :--- | :--- |
+| `caddy` | `80`, `443` | `80:80`, `443:443` | **是（唯一对外入口）** |
+| `web-frontend` | `5173` (dev) / 静态产物 | `5173:5173` (dev) | 否（由 Caddy 托管/反代） |
+| `api-orchestrator` (FastAPI) | `8000` | `8000:8000` | 否（经 Caddy `/api/*`） |
+| `agentgateway` | `3000` (或配置端口) | `8088:3000` | 否（经 Caddy `/mcp` 与 `/ai/*`） |
+| `keycloak` | `8080` | `8081:8080` | 否（经 Caddy `/auth/*`） |
+| `openfga` | `8080` (HTTP), `8081` (gRPC) | `8082:8080`, `8083:8081` | 否（纯内网） |
+| `pgbouncer` | `5432` | `6432:5432` | 否（纯内网） |
+| `postgres` (PG17+pgvector+pg_bigm) | `5432` | `5432:5432` | 否（纯内网） |
+| `valkey` | `6379` | `6379:6379` | 否（纯内网） |
+| `rustfs` | `9000` (S3), `9001` (Console) | `9000:9000`, `9001:9001` | 否（纯内网/签名 URL） |
+| `clickhouse` | `8123` (HTTP), `9000` (Native) | `8123:8123`, `9002:9000` | 否（纯内网，避开 RustFS 9000） |
+| `cube` (`cubejs/cube:v1.8.35`) | `4000` (REST/GQL), `15432` (SQL) | `4000:4000`, `15432:15432` | 否（纯内网） |
+| `langfuse-web` | `3000` | `3001:3000` | 否（按需内网/SSO 访问） |
+| `centrifugo` | `8000` | `8001:8000` | 否（经 Caddy `/connection/*`） |
+| `flagsmith` | `8000` | `8002:8000` | 否（纯内网/管理台） |
+| `presidio-analyzer` / `anonymizer` | `8080` | `5001:8080`, `5002:8080` | 否（纯内网） |
+
+### 2. Caddy 统一入口路由规则（单域名同源，消除 CORS 与端口泄露）
+
+| 路径前缀 | 转发目标（Docker 内网） | 用途 |
+| :--- | :--- | :--- |
+| `/auth/*` | `http://keycloak:8080` | 统一 OIDC / OAuth2 登录与回调 |
+| `/mcp`, `/.well-known/oauth-*`, `/.well-known/mcp/*` | `http://agentgateway:3000`（或直连 `api-orchestrator`） | 外部 AI 客户端 MCP 协议与发现元数据 |
+| `/api/*`, `/ag-ui/*` | `http://api-orchestrator:8000` | 业务 REST/GraphQL 与 LangGraph AG-UI 流式接口 |
+| `/connection/*` | `http://centrifugo:8000` | WebSocket / SSE 实时消息推送 |
+| `/*`（兜底） | 静态前端 `dist/`（开发期 `http://web-frontend:5173`） | React 19 + Vite SPA 页面路由 |

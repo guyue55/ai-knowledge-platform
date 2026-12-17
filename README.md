@@ -41,6 +41,6 @@ docker compose up -d
 | `services/ingestion/` | 独立文档解析（Docling+RapidOCR）、脱敏与增量入库 Worker（独立 `uv.lock`） |
 | `semantic/cube/` | Cube 语义层模型与 Fail-Closed 多租户配置（挂载至 `cube` 容器 `/cube/conf`） |
 | `evals/` | 黄金问答集（Ragas）与多轮轨迹仿真（DeepEval）评测门禁 |
-| `infra/` | 18 服务无冲突 Docker Compose 底座、PG 定制镜像、OpenFGA DSL 与 K8s 清单 |
+| `infra/` | 18 服务无冲突 Docker Compose 底座、PG 定制镜像与 OpenFGA 权限模型 DSL |
 | `specs/` | Spec-Driven Development 功能规格、计划与验收标准 |
 | `docs/` | 架构基准文档（`architecture/`）、架构决策记录（`adr/`）与实施计划（`plans/`） |

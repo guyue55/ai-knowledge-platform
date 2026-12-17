@@ -11,7 +11,7 @@
 **目标**：验证 `infra/docker-compose.yml` 全栈 18 服务拉起健康，并锁死各独立包的依赖锁文件。
 
 - **任务清单**：
-  1. 在具备 Docker 环境的开发机执行 `cd infra && cp .env.example .env && docker compose up -d`，确认 PG17（含 `vector` + `pg_bigm`）、PgBouncer（`AUTH_QUERY`）、Valkey、RustFS（`rustfs-init` 建桶）、ClickHouse、Keycloak 26.8、OpenFGA 1.23、Agentgateway 1.8、Cube 1.8、Langfuse 4.72、Centrifugo 6、Flagsmith、Presidio 全部健康就绪。
+  1. 在具备 Docker 环境的开发机执行 `cd infra && cp .env.example .env && docker compose up -d`，确认 PG17（含 `vector` + `pg_bigm`）、PgBouncer（`AUTH_QUERY`）、Valkey、RustFS（`rustfs-init` 建桶）、ClickHouse、Keycloak 26.8、OpenFGA 1.23、Agentgateway 1.8、Cube 1.8、Langfuse 4.72、Centrifugo 6、Flagsmith、Presidio 共 18 个核心服务全部健康就绪（`OpenSandbox`、`Novu`、`Speaches` 延后至 Phase 3 按需以 Compose Profile 加入）。
   2. 分别在 `services/api`、`services/ingestion`、`evals` 执行 `uv lock` 生成独立锁文件，核实零依赖冲突。
   3. 在 `apps/web` 初始化 React 19 + Vite + Tailwind CSS v4 (`@tailwindcss/vite`) + shadcn/ui + Refine v5 + TanStack Table v9 + Assistant-UI + Tiptap v3 + ECharts v6 + `oidc-client-ts` / `react-oidc-context` + `@hey-api/openapi-ts`，生成 `pnpm-lock.yaml`。
   4. 执行 `fga model validate` 验证 `infra/openfga/model.fga` 并推送到 OpenFGA Store。

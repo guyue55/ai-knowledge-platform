@@ -15,6 +15,7 @@
 | 6 | [行业标杆对比与生产级韧性补强方案.md](./行业标杆对比与生产级韧性补强方案.md) | 对标 Anthropic/Databricks/Uber 的 Workflow 优先、语义缓存、TAG 与轨迹评测 |
 | 7 | [多租户安全纵深防御与增量入库管道设计.md](./多租户安全纵深防御与增量入库管道设计.md) | PG RLS + PgBouncer `SET LOCAL` 防串租户、CaMeL 防间接注入、增量切片 Diff 与墓碑删除 |
 | 8 | [Web前端选型与组装式UI架构指南.md](./Web前端选型与组装式UI架构指南.md) | 成品 Chat 二开 vs 组装式 UI 积木（shadcn/ui + Refine + Assistant-UI + Tiptap + ECharts）选型 |
+| 9 | [项目目录结构与模块边界规范.md](./项目目录结构与模块边界规范.md) | Monorepo 完整目录树、独立 `uv.lock` 依赖隔离、Cube 语义模型挂载与单向边界规则 |
 
 ## 二、 终审唯一拍板技术栈（全 MIT / Apache-2.0 / BSD / PG License）
 

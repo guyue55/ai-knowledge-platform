@@ -12,6 +12,7 @@
 - 行业标杆对比与生产级韧性补强：[docs/architecture/行业标杆对比与生产级韧性补强方案.md](docs/architecture/行业标杆对比与生产级韧性补强方案.md)
 - 多租户安全防御与增量入库管道：[docs/architecture/多租户安全纵深防御与增量入库管道设计.md](docs/architecture/多租户安全纵深防御与增量入库管道设计.md)
 - Web 前端选型与组装式 UI 架构：[docs/architecture/Web前端选型与组装式UI架构指南.md](docs/architecture/Web前端选型与组装式UI架构指南.md)
+- 项目目录结构与模块边界规范：[docs/architecture/项目目录结构与模块边界规范.md](docs/architecture/项目目录结构与模块边界规范.md)
 
 ## 2. 不可违反的架构红线
 1. **开源协议红线**：核心服务端代码与闭源分发链路仅允许集成 **MIT / Apache-2.0 / BSD / PostgreSQL License** 依赖；严禁混编 `AGPL-3.0` / `GPL-3.0`（如 `OpenViking` 服务端核心、`ParadeDB`、`Permify`、`Docmost`、`Garage`、`Unleash v8+`、`NocoBase`），严禁将 `ELv2`/`BSL 1.1` 组件转售为托管服务。

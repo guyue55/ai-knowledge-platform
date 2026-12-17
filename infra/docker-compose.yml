@@ -212,6 +212,8 @@ services:
     ports:
       - "4000:4000"
       - "15432:15432"
+    volumes:
+      - ../semantic/cube:/cube/conf:ro
     environment:
       CUBEJS_DEV_MODE: "true"
       CUBEJS_API_SECRET: ${CUBEJS_API_SECRET}

@@ -1,4 +1,4 @@
-import { StrictMode, useState } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AuthProvider, useAuth } from 'react-oidc-context';
 import { oidcConfig } from './auth/oidcConfig';
@@ -22,41 +22,64 @@ interface QAResponse {
   top_score: number;
 }
 
+interface ReviewItem {
+  id: string;
+  document_id: string;
+  candidate_generation: number;
+  reason: string;
+  status: string;
+  reviewer_id: string | null;
+}
+
+interface AnalyticsResponse {
+  metric: string;
+  total_records: number;
+  sql_validated: boolean;
+  series: { label: string; count: number }[];
+}
+
 const NAV_ITEMS: { key: TabKey; label: string; desc: string }[] = [
-  { key: 'chat', label: 'AI 问答台', desc: '两段式 OpenFGA 权限过滤 + 强制原文引用溯源 + 低置信度拒答' },
+  { key: 'chat', label: 'AI 问答台', desc: 'pgvector HNSW + pg_bigm 混合检索 + OpenFGA 两段式过滤 + 引用溯源' },
   { key: 'ingest', label: '通用知识入库', desc: '源无关 /api/v1/ingest（raw/distill/auto + Presidio 脱敏 + discard 门禁）' },
   { key: 'review', label: '知识审核台', desc: '高影响或与 official 条目冲突的候选卡片 HITL 裁决队列' },
-  { key: 'analytics', label: '确定性统计看板', desc: 'Cube (analytics schema + RLS) 与 SQLGlot 校验只读分析' },
+  { key: 'analytics', label: '确定性统计看板', desc: 'PG17 RLS + DuckDB 2.0 + SQLGlot 只读 AST 校验确定性聚合' },
 ];
 
 function WorkspaceShell() {
   const auth = useAuth();
   const [activeTab, setActiveTab] = useState<TabKey>('chat');
-  const [question, setQuestion] = useState('PgBouncer 连接池耗尽');
+  const [question, setQuestion] = useState('GKE 集群');
   const [loading, setLoading] = useState(false);
   const [qaResult, setQaResult] = useState<QAResponse | null>(null);
   const [qaError, setQaError] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
+  const [reviewMsg, setReviewMsg] = useState<string | null>(null);
+
+  const [metric, setMetric] = useState<'by_product' | 'by_status' | 'by_authority'>('by_product');
+  const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
+  const [analyticsErr, setAnalyticsErr] = useState<string | null>(null);
+
   const current = NAV_ITEMS.find((i) => i.key === activeTab) ?? NAV_ITEMS[0];
+
+  const authHeaders = (): Record<string, string> => {
+    const h: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (auth.user?.access_token) h.Authorization = `Bearer ${auth.user.access_token}`;
+    return h;
+  };
 
   const handleAsk = async () => {
     setLoading(true);
     setQaError(null);
     setFeedbackMsg(null);
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (auth.user?.access_token) {
-        headers.Authorization = `Bearer ${auth.user.access_token}`;
-      }
       const res = await fetch('/api/v1/qa/query', {
         method: 'POST',
-        headers,
-        body: JSON.stringify({ question, top_k: 5 }),
+        headers: authHeaders(),
+        body: JSON.stringify({ question, top_k: 5, confidence_threshold: 0.15 }),
       });
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(`HTTP ${res.status}: ${text}`);
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
       setQaResult((await res.json()) as QAResponse);
     } catch (err) {
       setQaError(err instanceof Error ? err.message : String(err));
@@ -67,23 +90,52 @@ function WorkspaceShell() {
 
   const handleFeedback = async (vote: 'up' | 'down') => {
     if (!qaResult || !auth.user?.access_token) return;
-    setFeedbackMsg(null);
     const res = await fetch('/api/v1/feedback', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${auth.user.access_token}`,
-      },
+      headers: authHeaders(),
       body: JSON.stringify({ trace_id: qaResult.trace_id, vote }),
     });
+    if (res.ok) setFeedbackMsg(vote === 'up' ? '已记录点赞反馈' : '已记录点踩反馈');
+    else if (res.status === 409) setFeedbackMsg('该回答已提交过反馈，禁止重复刷分');
+    else setFeedbackMsg(`反馈提交失败：HTTP ${res.status}`);
+  };
+
+  const loadReviews = async () => {
+    if (!auth.user?.access_token) return;
+    const res = await fetch('/api/v1/reviews', { headers: authHeaders() });
+    if (res.ok) setReviews(((await res.json()) as { items: ReviewItem[] }).items);
+  };
+
+  const actReview = async (id: string, action: 'approve' | 'reject') => {
+    const res = await fetch(`/api/v1/reviews/${id}/${action}`, { method: 'POST', headers: authHeaders() });
     if (res.ok) {
-      setFeedbackMsg(vote === 'up' ? '已记录点赞反馈' : '已记录点踩反馈（将进入降权/复核队列）');
-    } else if (res.status === 409) {
-      setFeedbackMsg('该回答已提交过反馈，禁止重复刷分');
-    } else {
-      setFeedbackMsg(`反馈提交失败：HTTP ${res.status}`);
+      setReviewMsg(action === 'approve' ? `已批准 ${id} 并升格为 curated` : `已驳回 ${id}`);
+      await loadReviews();
     }
   };
+
+  const loadAnalytics = async (selected: 'by_product' | 'by_status' | 'by_authority') => {
+    if (!auth.user?.access_token) return;
+    setAnalyticsErr(null);
+    try {
+      const res = await fetch('/api/v1/analytics/query', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ metric: selected }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+      setAnalytics((await res.json()) as AnalyticsResponse);
+    } catch (err) {
+      setAnalyticsErr(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'review') void loadReviews();
+    if (activeTab === 'analytics') void loadAnalytics(metric);
+  }, [activeTab, metric, auth.isAuthenticated]);
+
+  const maxCount = Math.max(1, ...(analytics?.series.map((s) => s.count) ?? [1]));
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
@@ -159,7 +211,7 @@ function WorkspaceShell() {
                   <input
                     value={question}
                     onChange={(e) => setQuestion(e.target.value)}
-                    placeholder="输入问题，例如：PgBouncer 连接池耗尽如何排查？"
+                    placeholder="输入问题，例如：GKE 集群 / Cloud SQL / Compute Engine"
                     className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
                   />
                   <button
@@ -189,19 +241,16 @@ function WorkspaceShell() {
                     <div className="whitespace-pre-wrap">{qaResult.answer}</div>
                     {qaResult.citations.length > 0 && (
                       <div className="mt-3 border-t border-slate-200 pt-3 space-y-2">
-                        <div className="text-xs font-medium text-slate-500">原文引用溯源</div>
+                        <div className="text-xs font-medium text-slate-500">
+                          原文引用溯源（共 {qaResult.citations.length} 条，最高相关度 {qaResult.top_score.toFixed(2)}）
+                        </div>
                         {qaResult.citations.map((c) => (
                           <div key={c.chunk_id} className="rounded border border-slate-200 bg-white p-2 text-xs">
                             <span className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px]">
                               {c.authority_tier}
                             </span>
                             {c.source_url ? (
-                              <a
-                                href={c.source_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-blue-600 underline"
-                              >
+                              <a href={c.source_url} target="_blank" rel="noreferrer" className="text-blue-600 underline">
                                 {c.source_url}
                               </a>
                             ) : (
@@ -230,6 +279,98 @@ function WorkspaceShell() {
                         {feedbackMsg && <span className="text-slate-600">{feedbackMsg}</span>}
                       </div>
                     )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'ingest' && (
+              <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs space-y-2 text-slate-700">
+                <div className="font-medium text-slate-900">统一源无关推送契约：POST /api/v1/ingest</div>
+                <p>外部工单、文档、IM 与会议系统均通过同一 M2M 凭据接口推入，自动执行 Presidio 脱敏、raw/distill/auto 分流与 discard 质量门禁。</p>
+              </div>
+            )}
+
+            {activeTab === 'review' && (
+              <div className="mt-5 space-y-3">
+                {reviewMsg && <div className="text-xs text-emerald-700">{reviewMsg}</div>}
+                {reviews.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
+                    当前租户暂无待审核冲突条目
+                  </div>
+                ) : (
+                  reviews.map((r) => (
+                    <div key={r.id} className="flex items-center justify-between rounded-lg border border-slate-200 p-3 text-sm">
+                      <div>
+                        <div className="font-medium">{r.document_id} · {r.reason}</div>
+                        <div className="text-xs text-slate-500">状态：{r.status} · 代次 v{r.candidate_generation}</div>
+                      </div>
+                      {r.status === 'pending' && (
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void actReview(r.id, 'approve')}
+                            className="rounded bg-emerald-600 px-3 py-1 text-xs text-white hover:bg-emerald-700"
+                          >
+                            批准升格
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void actReview(r.id, 'reject')}
+                            className="rounded border border-slate-300 px-3 py-1 text-xs hover:bg-slate-100"
+                          >
+                            驳回
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {activeTab === 'analytics' && (
+              <div className="mt-5 space-y-4">
+                <div className="flex gap-2">
+                  {(
+                    [
+                      ['by_product', '按产品模块分布'],
+                      ['by_status', '按入库状态分布'],
+                      ['by_authority', '按权威层级分布'],
+                    ] as const
+                  ).map(([k, label]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setMetric(k)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                        metric === k ? 'bg-slate-900 text-white' : 'border border-slate-300 bg-white text-slate-700'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {analyticsErr && <div className="text-xs text-rose-600">{analyticsErr}</div>}
+                {analytics && (
+                  <div className="space-y-2 rounded-lg border border-slate-200 p-4">
+                    <div className="text-xs text-slate-500">
+                      总计 {analytics.total_records} 条租户记录 · SQLGlot 只读 AST 校验：{analytics.sql_validated ? '通过' : '未通过'}
+                    </div>
+                    {analytics.series.map((item) => (
+                      <div key={item.label} className="space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="truncate pr-4 text-slate-700">{item.label}</span>
+                          <span className="font-mono font-medium">{item.count}</span>
+                        </div>
+                        <div className="h-2 w-full rounded bg-slate-100">
+                          <div
+                            className="h-2 rounded bg-slate-900"
+                            style={{ width: `${Math.max(4, (item.count / maxCount) * 100)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from api.authz.openfga_client import OpenFGAAuthzClient
 from api.domains.ingest.pg_repository import PgKnowledgeRepository
+from api.rag.model_client import synthesize_grounded_answer
 from api.rag.retrieval import finalize_authorized_retrieval
 
 router = APIRouter(prefix="/api/v1/qa", tags=["qa"])
@@ -96,14 +97,14 @@ async def query_knowledge(
         }
         for c in outcome.chunks
     ]
-    top_snippet = outcome.chunks[0].content[:400]
+    answer = await synthesize_grounded_answer(question=body.question, citations=citations)
     from api.domains.feedback.router import get_feedback_service
 
     get_feedback_service().register_trace(trace_id, user.tenant_id, user.user_id)
     return {
         "trace_id": trace_id,
         "refused": False,
-        "answer": f"依据您有权访问的知识库权威记录：\n{top_snippet}",
+        "answer": answer,
         "citations": citations,
         "top_score": outcome.top_score,
     }

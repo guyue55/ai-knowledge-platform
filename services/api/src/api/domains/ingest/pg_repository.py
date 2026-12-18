@@ -18,6 +18,7 @@ from api.db.models import (
     DocumentState,
     IngestJob,
 )
+from api.rag.model_client import embed_text, format_pgvector
 from api.rag.retrieval import CandidateChunk
 
 
@@ -156,6 +157,7 @@ class PgKnowledgeRepository:
             )
             if prepared_status == "indexed":
                 for chunk_id, heading_path, piece in prepared_chunks:
+                    vec, model_used = await embed_text(piece)
                     session.add(
                         DocumentChunk(
                             id=chunk_id,
@@ -166,10 +168,17 @@ class PgKnowledgeRepository:
                             folder_id=folder_id,
                             heading_path=heading_path,
                             content=piece,
-                            embedding_model=embedding_model,
+                            embedding_model=model_used,
                             embedding_version=embedding_version,
                             status="active",
                         )
+                    )
+                    await session.flush()
+                    await session.execute(
+                        text(
+                            "UPDATE public.document_chunks SET embedding = CAST(:vec AS vector) WHERE id = :cid"
+                        ),
+                        {"vec": format_pgvector(vec), "cid": chunk_id},
                     )
 
             session.add(
@@ -263,11 +272,14 @@ class PgKnowledgeRepository:
         visible: VisibleContainers,
         limit: int = 30,
     ) -> list[CandidateChunk]:
-        """第一段检索：RLS 租户隔离 + 容器子树粗筛 + pg_bigm 中文相似度与关键词匹配。"""
+        """第一段混合检索：RLS 租户隔离 + 容器子树粗筛 + pgvector HNSW 余弦与 pg_bigm 融合打分。"""
         proj_list = sorted(visible.project_ids)
         folder_list = sorted(visible.folder_ids)
         if not proj_list and not folder_list:
             return []
+
+        q_vec, _ = await embed_text(query.strip())
+        q_vec_lit = format_pgvector(q_vec)
 
         async with tenant_transaction(self._session_factory, tenant_id) as session:
             sql = text(
@@ -284,7 +296,10 @@ class PgKnowledgeRepository:
                     COALESCE(ds.provenance->>'source_url', '') AS source_url,
                     GREATEST(
                         bigm_similarity(c.content, :q),
-                        CASE WHEN c.content ILIKE ('%' || :q || '%') THEN 0.85 ELSE 0.0 END
+                        CASE WHEN c.content ILIKE ('%' || :q || '%') THEN 0.85 ELSE 0.0 END,
+                        CASE WHEN c.embedding IS NOT NULL
+                             THEN GREATEST(0.0, 1.0 - (c.embedding <=> CAST(:qvec AS vector)))
+                             ELSE 0.0 END
                     ) AS score
                 FROM public.document_chunks c
                 JOIN public.documents d
@@ -307,6 +322,7 @@ class PgKnowledgeRepository:
                     sql,
                     {
                         "q": query.strip(),
+                        "qvec": q_vec_lit,
                         "project_ids": proj_list,
                         "folder_ids": folder_list,
                         "lim": limit,

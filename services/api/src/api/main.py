@@ -4,6 +4,11 @@ import os
 
 from fastapi import FastAPI
 
+from api.domains.analytics.router import (
+    get_analytics_session_factory,
+    get_analytics_user,
+)
+from api.domains.analytics.router import router as analytics_router
 from api.domains.feedback.router import get_feedback_user
 from api.domains.feedback.router import router as feedback_router
 from api.domains.ingest.router import router as ingest_router
@@ -13,17 +18,26 @@ from api.domains.qa.router import (
     get_qa_user,
 )
 from api.domains.qa.router import router as qa_router
+from api.domains.reviews.router import (
+    get_review_session_factory,
+    get_review_user,
+)
+from api.domains.reviews.router import router as reviews_router
 from api.runtime import (
     get_live_feedback_user,
     get_live_openfga_client,
     get_live_pg_repo,
     get_live_qa_user,
+    get_live_session_factory,
+    require_verified_user,
 )
 
 app = FastAPI(title="AI知识库 API", version="0.1.0")
 app.include_router(ingest_router)
 app.include_router(feedback_router)
 app.include_router(qa_router)
+app.include_router(reviews_router)
+app.include_router(analytics_router)
 
 # 仅当配置真实 DATABASE_URL 时绑定生产运行时依赖，避免影响无库单测
 if os.environ.get("DATABASE_URL"):
@@ -31,6 +45,10 @@ if os.environ.get("DATABASE_URL"):
     app.dependency_overrides[get_feedback_user] = get_live_feedback_user
     app.dependency_overrides[get_pg_repo] = get_live_pg_repo
     app.dependency_overrides[get_openfga_client] = get_live_openfga_client
+    app.dependency_overrides[get_review_user] = require_verified_user
+    app.dependency_overrides[get_review_session_factory] = get_live_session_factory
+    app.dependency_overrides[get_analytics_user] = require_verified_user
+    app.dependency_overrides[get_analytics_session_factory] = get_live_session_factory
 
 
 @app.get("/api/v1/health")

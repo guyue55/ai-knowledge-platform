@@ -1,0 +1,118 @@
+"""知识审核台与冲突裁决接口（HITL 确认、幂等批准升格至 curated 并记入不可篡改审计表）。"""
+
+from datetime import UTC, datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from shared_py.db.rls import tenant_transaction
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from api.auth.jwt import VerifiedUser
+from api.db.models import AuditEvent, Document, KnowledgeReview
+
+router = APIRouter(prefix="/api/v1/reviews", tags=["reviews"])
+
+
+def get_review_user() -> VerifiedUser:
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing authenticated user")
+
+
+def get_review_session_factory() -> async_sessionmaker[AsyncSession]:
+    raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database not configured")
+
+
+ReviewUserDep = Annotated[VerifiedUser, Depends(get_review_user)]
+SessionFactoryDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_review_session_factory)]
+
+
+@router.get("")
+async def list_reviews(
+    user: ReviewUserDep,
+    sf: SessionFactoryDep,
+) -> dict[str, Any]:
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        rows = (
+            await session.execute(
+                select(KnowledgeReview)
+                .where(KnowledgeReview.tenant_id == user.tenant_id)
+                .order_by(KnowledgeReview.created_at.desc())
+                .limit(50)
+            )
+        ).scalars().all()
+        return {
+            "items": [
+                {
+                    "id": r.id,
+                    "document_id": r.document_id,
+                    "candidate_generation": r.candidate_generation,
+                    "reason": r.reason,
+                    "status": r.status,
+                    "reviewer_id": r.reviewer_id,
+                    "created_at": r.created_at.isoformat() if r.created_at else None,
+                }
+                for r in rows
+            ]
+        }
+
+
+@router.post("/{review_id}/approve")
+async def approve_review(
+    review_id: str,
+    user: ReviewUserDep,
+    sf: SessionFactoryDep,
+) -> dict[str, Any]:
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        rev = await session.get(KnowledgeReview, review_id)
+        if rev is None or rev.tenant_id != user.tenant_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+        # 幂等保护：已批准条目重复回调不重复发布或重复审计
+        if rev.status == "approved":
+            return {"status": "approved", "id": rev.id, "idempotent": True}
+        rev.status = "approved"
+        rev.reviewer_id = user.user_id
+        rev.reviewed_at = datetime.now(UTC)
+
+        doc = await session.get(Document, rev.document_id)
+        if doc is not None and doc.tenant_id == user.tenant_id:
+            doc.authority_tier = "curated"
+
+        session.add(
+            AuditEvent(
+                tenant_id=user.tenant_id,
+                actor_id=user.user_id,
+                action="review:approve",
+                resource_type="knowledge_review",
+                resource_id=rev.id,
+                detail={"document_id": rev.document_id, "promoted_to": "curated"},
+            )
+        )
+        return {"status": "approved", "id": rev.id, "idempotent": False}
+
+
+@router.post("/{review_id}/reject")
+async def reject_review(
+    review_id: str,
+    user: ReviewUserDep,
+    sf: SessionFactoryDep,
+) -> dict[str, Any]:
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        rev = await session.get(KnowledgeReview, review_id)
+        if rev is None or rev.tenant_id != user.tenant_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+        if rev.status == "rejected":
+            return {"status": "rejected", "id": rev.id, "idempotent": True}
+        rev.status = "rejected"
+        rev.reviewer_id = user.user_id
+        rev.reviewed_at = datetime.now(UTC)
+        session.add(
+            AuditEvent(
+                tenant_id=user.tenant_id,
+                actor_id=user.user_id,
+                action="review:reject",
+                resource_type="knowledge_review",
+                resource_id=rev.id,
+                detail={"document_id": rev.document_id},
+            )
+        )
+        return {"status": "rejected", "id": rev.id, "idempotent": False}

@@ -30,7 +30,7 @@ def get_live_jwt_verifier() -> KeycloakJWTVerifier:
 
 
 @lru_cache(maxsize=1)
-def get_live_pg_repo() -> PgKnowledgeRepository:
+def get_live_session_factory() -> async_sessionmaker:
     db_url = os.environ.get("DATABASE_URL")
     if not db_url:
         raise HTTPException(
@@ -38,7 +38,12 @@ def get_live_pg_repo() -> PgKnowledgeRepository:
             detail="DATABASE_URL is not configured",
         )
     engine = create_async_engine(db_url, pool_size=5, max_overflow=5)
-    return PgKnowledgeRepository(async_sessionmaker(engine, expire_on_commit=False))
+    return async_sessionmaker(engine, expire_on_commit=False)
+
+
+@lru_cache(maxsize=1)
+def get_live_pg_repo() -> PgKnowledgeRepository:
+    return PgKnowledgeRepository(get_live_session_factory())
 
 
 @lru_cache(maxsize=1)

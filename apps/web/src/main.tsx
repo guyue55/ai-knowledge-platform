@@ -38,6 +38,12 @@ interface AnalyticsResponse {
   series: { label: string; count: number }[];
 }
 
+interface ProjectItem {
+  id: string;
+  name: string;
+  is_public: boolean;
+}
+
 const NAV_ITEMS: { key: TabKey; label: string; desc: string }[] = [
   { key: 'chat', label: 'AI 问答台', desc: 'pgvector HNSW + pg_bigm 混合检索 + OpenFGA 两段式过滤 + 引用溯源' },
   { key: 'ingest', label: '通用知识入库', desc: '源无关 /api/v1/ingest（raw/distill/auto + Presidio 脱敏 + discard 门禁）' },
@@ -60,6 +66,15 @@ function WorkspaceShell() {
   const [metric, setMetric] = useState<'by_product' | 'by_status' | 'by_authority'>('by_product');
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
   const [analyticsErr, setAnalyticsErr] = useState<string | null>(null);
+
+  const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [ingestProj, setIngestProj] = useState('');
+  const [ingestTitle, setIngestTitle] = useState('浏览器实测工单：Redis 连接数超限');
+  const [ingestContent, setIngestContent] = useState(
+    '联系手机 13900001111。\n根因：Valkey 连接未复用。\n解决方案：启用连接池并限制单节点最大并发。'
+  );
+  const [ingestMode, setIngestMode] = useState<'raw' | 'distill' | 'auto'>('distill');
+  const [ingestResult, setIngestResult] = useState<string | null>(null);
 
   const current = NAV_ITEMS.find((i) => i.key === activeTab) ?? NAV_ITEMS[0];
 
@@ -130,7 +145,36 @@ function WorkspaceShell() {
     }
   };
 
+  const loadProjects = async () => {
+    if (!auth.user?.access_token) return;
+    const res = await fetch('/api/v1/workspace/projects', { headers: authHeaders() });
+    if (res.ok) {
+      const list = ((await res.json()) as { projects: ProjectItem[] }).projects;
+      setProjects(list);
+      if (list.length > 0 && !ingestProj) setIngestProj(list[0].id);
+    }
+  };
+
+  const handleIngest = async () => {
+    if (!ingestProj) return;
+    setIngestResult(null);
+    const res = await fetch('/api/v1/workspace/ingest', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        project_id: ingestProj,
+        title: ingestTitle,
+        content: ingestContent,
+        ingest_mode: ingestMode,
+        ticket_status: 'done',
+      }),
+    });
+    const text = await res.text();
+    setIngestResult(res.ok ? `入库完成：${text}` : `入库失败 (HTTP ${res.status})：${text}`);
+  };
+
   useEffect(() => {
+    if (activeTab === 'ingest') void loadProjects();
     if (activeTab === 'review') void loadReviews();
     if (activeTab === 'analytics') void loadAnalytics(metric);
   }, [activeTab, metric, auth.isAuthenticated]);
@@ -285,9 +329,57 @@ function WorkspaceShell() {
             )}
 
             {activeTab === 'ingest' && (
-              <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs space-y-2 text-slate-700">
-                <div className="font-medium text-slate-900">统一源无关推送契约：POST /api/v1/ingest</div>
-                <p>外部工单、文档、IM 与会议系统均通过同一 M2M 凭据接口推入，自动执行 Presidio 脱敏、raw/distill/auto 分流与 discard 质量门禁。</p>
+              <div className="mt-5 space-y-3 text-sm">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">目标项目（OpenFGA 已授权）</label>
+                  <select
+                    value={ingestProj}
+                    onChange={(e) => setIngestProj(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.id})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    value={ingestTitle}
+                    onChange={(e) => setIngestTitle(e.target.value)}
+                    placeholder="标题"
+                    className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <select
+                    value={ingestMode}
+                    onChange={(e) => setIngestMode(e.target.value as 'raw' | 'distill' | 'auto')}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    <option value="distill">distill（工单/对话脱敏提炼）</option>
+                    <option value="raw">raw（正式文档保真）</option>
+                    <option value="auto">auto（自动路由）</option>
+                  </select>
+                </div>
+                <textarea
+                  rows={4}
+                  value={ingestContent}
+                  onChange={(e) => setIngestContent(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+                <button
+                  type="button"
+                  disabled={!ingestProj || !ingestTitle.trim()}
+                  onClick={() => void handleIngest()}
+                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  提交沉淀入库
+                </button>
+                {ingestResult && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 break-all">
+                    {ingestResult}
+                  </div>
+                )}
               </div>
             )}
 

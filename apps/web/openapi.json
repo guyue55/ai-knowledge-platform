@@ -502,6 +502,72 @@
         }
       }
     },
+    "/api/v1/workspace/projects": {
+      "get": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "List Visible Projects",
+        "operationId": "list_visible_projects_api_v1_workspace_projects_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response List Visible Projects Api V1 Workspace Projects Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/ingest": {
+      "post": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Workspace Ingest",
+        "operationId": "workspace_ingest_api_v1_workspace_ingest_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceIngestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Workspace Ingest Api V1 Workspace Ingest Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "summary": "Health",
@@ -816,6 +882,57 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WorkspaceIngestRequest": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Project Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Content"
+          },
+          "ingest_mode": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "distill",
+              "auto"
+            ],
+            "title": "Ingest Mode",
+            "default": "distill"
+          },
+          "ticket_status": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Ticket Status",
+            "default": "done"
+          },
+          "source_url": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Source Url",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project_id",
+          "title",
+          "content"
+        ],
+        "title": "WorkspaceIngestRequest"
       }
     }
   }

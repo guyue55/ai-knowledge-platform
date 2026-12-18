@@ -10,8 +10,8 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-from ingestion.distill import process_ingestion_record
 from shared_py.db.rls import tenant_transaction
+from shared_py.ingestion.distill import process_ingestion_record
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine

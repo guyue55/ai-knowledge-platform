@@ -1,0 +1,106 @@
+"""受控问答检索端点（OpenFGA 容器子树粗筛 + pg_bigm + BatchCheck + 引用溯源 + 拒答门控）。"""
+
+import uuid
+from dataclasses import dataclass
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
+
+from api.authz.openfga_client import OpenFGAAuthzClient
+from api.domains.ingest.pg_repository import PgKnowledgeRepository
+from api.rag.retrieval import finalize_authorized_retrieval
+
+router = APIRouter(prefix="/api/v1/qa", tags=["qa"])
+
+
+@dataclass(frozen=True)
+class QAUser:
+    user_id: str
+    tenant_id: str
+
+
+class QAQueryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(min_length=2, max_length=1000)
+    top_k: int = Field(default=5, ge=1, le=20)
+    confidence_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
+
+
+def get_qa_user() -> QAUser:
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Missing authenticated user session",
+    )
+
+
+def get_pg_repo() -> PgKnowledgeRepository:
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Knowledge repository not configured",
+    )
+
+
+def get_openfga_client() -> OpenFGAAuthzClient:
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="OpenFGA client not configured",
+    )
+
+
+QAUserDep = Annotated[QAUser, Depends(get_qa_user)]
+PgRepoDep = Annotated[PgKnowledgeRepository, Depends(get_pg_repo)]
+OpenFGADep = Annotated[OpenFGAAuthzClient, Depends(get_openfga_client)]
+
+
+@router.post("/query")
+async def query_knowledge(
+    body: QAQueryRequest,
+    user: QAUserDep,
+    repo: PgRepoDep,
+    fga: OpenFGADep,
+) -> dict[str, Any]:
+    trace_id = f"tr_{uuid.uuid4().hex[:12]}"
+    visible = await fga.list_visible_containers(user.user_id)
+    coarse = await repo.search_chunks_pg_bigm(
+        tenant_id=user.tenant_id,
+        query=body.question,
+        visible=visible,
+        limit=30,
+    )
+    candidate_doc_ids = list({c.document_id for c in coarse})
+    allowed_docs = await fga.batch_check_documents(user.user_id, candidate_doc_ids)
+    outcome = finalize_authorized_retrieval(
+        coarse,
+        batch_checked_doc_ids=allowed_docs,
+        top_k=body.top_k,
+        confidence_threshold=body.confidence_threshold,
+    )
+    if outcome.should_refuse or not outcome.chunks:
+        return {
+            "trace_id": trace_id,
+            "refused": True,
+            "answer": "未检索到您有权限访问的充分依据，已拒绝编造回答。请确认权限或补充关键词后重试。",
+            "citations": [],
+            "top_score": outcome.top_score,
+        }
+
+    citations = [
+        {
+            "document_id": c.document_id,
+            "chunk_id": c.chunk_id,
+            "authority_tier": c.authority_tier,
+            "source_url": c.source_url,
+            "snippet": c.content[:240],
+        }
+        for c in outcome.chunks
+    ]
+    top_snippet = outcome.chunks[0].content[:400]
+    return {
+        "trace_id": trace_id,
+        "refused": False,
+        "answer": f"依据您有权访问的知识库权威记录：\n{top_snippet}",
+        "citations": citations,
+        "top_score": outcome.top_score,
+    }

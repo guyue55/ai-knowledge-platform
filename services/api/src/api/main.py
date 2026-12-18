@@ -30,6 +30,12 @@ from api.domains.workspace.router import (
     get_ws_user,
 )
 from api.domains.workspace.router import router as workspace_router
+from api.mcp.router import (
+    get_mcp_fga,
+    get_mcp_repo,
+    get_mcp_user,
+)
+from api.mcp.router import router as mcp_router
 from api.runtime import (
     get_live_feedback_user,
     get_live_openfga_client,
@@ -46,6 +52,7 @@ app.include_router(qa_router)
 app.include_router(reviews_router)
 app.include_router(analytics_router)
 app.include_router(workspace_router)
+app.include_router(mcp_router)
 
 # 仅当配置真实 DATABASE_URL 时绑定生产运行时依赖，避免影响无库单测
 if os.environ.get("DATABASE_URL"):
@@ -61,6 +68,9 @@ if os.environ.get("DATABASE_URL"):
     app.dependency_overrides[get_ws_session_factory] = get_live_session_factory
     app.dependency_overrides[get_ws_pg_repo] = get_live_pg_repo
     app.dependency_overrides[get_ws_fga] = get_live_openfga_client
+    app.dependency_overrides[get_mcp_user] = require_verified_user
+    app.dependency_overrides[get_mcp_repo] = get_live_pg_repo
+    app.dependency_overrides[get_mcp_fga] = get_live_openfga_client
 
 
 @app.get("/api/v1/health")

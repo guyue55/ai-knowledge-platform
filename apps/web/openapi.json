@@ -568,6 +568,72 @@
         }
       }
     },
+    "/api/v1/mcp/server-card.json": {
+      "get": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Mcp Server Card",
+        "operationId": "mcp_server_card_api_v1_mcp_server_card_json_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Mcp Server Card Api V1 Mcp Server Card Json Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mcp/tools/call": {
+      "post": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Call Mcp Tool",
+        "operationId": "call_mcp_tool_api_v1_mcp_tools_call_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MCPToolCallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Call Mcp Tool Api V1 Mcp Tools Call Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "summary": "Health",
@@ -812,6 +878,27 @@
           "title"
         ],
         "title": "IngestItemRequest"
+      },
+      "MCPToolCallRequest": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "const": "search_knowledge",
+            "title": "Tool"
+          },
+          "arguments": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Arguments"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tool",
+          "arguments"
+        ],
+        "title": "MCPToolCallRequest"
       },
       "QAQueryRequest": {
         "properties": {

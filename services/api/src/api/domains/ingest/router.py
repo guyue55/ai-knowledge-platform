@@ -5,8 +5,15 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field
+from shared_py.ingestion.distill import process_ingestion_record
 
-from api.auth.credentials import AuthorizationError, IngestCredential
+from api.auth.credentials import (
+    AuthorizationError,
+    IngestCredential,
+    authorize_ingest_action,
+)
+from api.authz.openfga_client import OpenFGAAuthzClient
+from api.domains.ingest.pg_repository import PgKnowledgeRepository
 from api.domains.ingest.service import UniversalIngestService
 
 router = APIRouter(prefix="/api/v1/ingest", tags=["ingest"])
@@ -58,17 +65,72 @@ def get_ingest_credential() -> IngestCredential:
     )
 
 
+def get_optional_live_repo() -> PgKnowledgeRepository | None:
+    return None
+
+
+def get_optional_live_fga() -> OpenFGAAuthzClient | None:
+    return None
+
+
 CredentialDep = Annotated[IngestCredential, Depends(get_ingest_credential)]
 ServiceDep = Annotated[UniversalIngestService, Depends(get_ingest_service)]
+LiveRepoDep = Annotated[PgKnowledgeRepository | None, Depends(get_optional_live_repo)]
+LiveFgaDep = Annotated[OpenFGAAuthzClient | None, Depends(get_optional_live_fga)]
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
-def ingest_single(
+async def ingest_single(
     body: IngestItemRequest,
     credential: CredentialDep,
     svc: ServiceDep,
+    live_repo: LiveRepoDep,
+    live_fga: LiveFgaDep,
 ) -> dict[str, Any]:
     try:
+        if live_repo is not None:
+            authorize_ingest_action(
+                credential,
+                action="upsert",
+                source_system=body.source_system,
+                project_id=body.project_id,
+                authority_tier=body.authority_tier,
+                storage_uri=body.storage_uri,
+            )
+            dec = process_ingestion_record(
+                tenant_id=credential.tenant_id,
+                document_id=f"tmp_{body.external_id}",
+                document_version=1,
+                title=body.title,
+                content=body.content or body.storage_uri or "",
+                ingest_mode=body.ingest_mode,
+                provenance=body.provenance,
+                metadata=body.metadata,
+            )
+            res = await live_repo.upsert_and_index(
+                tenant_id=credential.tenant_id,
+                credential_id=credential.credential_id,
+                project_id=body.project_id,
+                folder_id=body.folder_id,
+                source_system=body.source_system,
+                external_id=body.external_id,
+                source_updated_at=body.source_updated_at,
+                title=body.title,
+                ingest_mode=dec.resolved_mode,
+                authority_tier=body.authority_tier,
+                provenance=body.provenance,
+                metadata=dec.redacted_metadata,
+                prepared_status=dec.status,
+                prepared_chunks=[(c.chunk_id, c.heading_path, c.content) for c in dec.chunks],
+            )
+            if dec.status == "indexed" and live_fga is not None and "document_id" in res:
+                await live_fga.write_document_tuples(
+                    document_id=res["document_id"],
+                    project_id=body.project_id,
+                    folder_id=body.folder_id,
+                )
+            return res
+
         return svc.ingest_one(
             credential,
             project_id=body.project_id,
@@ -123,14 +185,24 @@ def ingest_batch(
 
 
 @router.delete("/{source_system}/{external_id}", status_code=status.HTTP_200_OK)
-def delete_ingested(
+async def delete_ingested(
     source_system: str,
     external_id: str,
     source_updated_at: datetime,
     credential: CredentialDep,
     svc: ServiceDep,
+    live_repo: LiveRepoDep,
 ) -> dict[str, Any]:
     try:
+        if live_repo is not None:
+            authorize_ingest_action(credential, action="delete", source_system=source_system)
+            return await live_repo.delete_document(
+                tenant_id=credential.tenant_id,
+                credential_id=credential.credential_id,
+                source_system=source_system,
+                external_id=external_id,
+                source_updated_at=source_updated_at,
+            )
         return svc.delete_one(
             credential,
             source_system=source_system,

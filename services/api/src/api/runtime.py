@@ -1,5 +1,6 @@
 """FastAPI 生产运行时依赖装配（连接真实 PG17/PgBouncer、OpenFGA 与 Keycloak JWKS）。"""
 
+import json
 import os
 from functools import lru_cache
 
@@ -7,6 +8,7 @@ import jwt
 from fastapi import Header, HTTPException, status
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from api.auth.credentials import AuthorityTier, IngestCredential
 from api.auth.jwt import KeycloakJWTVerifier, VerifiedUser
 from api.authz.openfga_client import OpenFGAAuthzClient
 from api.domains.feedback.router import FeedbackUser
@@ -89,3 +91,29 @@ def get_live_qa_user(authorization: str | None = Header(default=None)) -> QAUser
 def get_live_feedback_user(authorization: str | None = Header(default=None)) -> FeedbackUser:
     user = require_verified_user(authorization)
     return FeedbackUser(user_id=user.user_id, tenant_id=user.tenant_id)
+
+
+def get_live_m2m_credential(x_ingest_key: str | None = Header(default=None)) -> IngestCredential:
+    """从 INGEST_M2M_KEYS JSON 环境变量校验 M2M 凭据，严格绑定单一租户、来源与权威上限。"""
+    raw = os.environ.get("INGEST_M2M_KEYS", "").strip()
+    if not raw or not x_ingest_key:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or unconfigured X-Ingest-Key M2M credential",
+        )
+    registry = json.loads(raw)
+    spec = registry.get(x_ingest_key)
+    if not spec:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid X-Ingest-Key",
+        )
+    return IngestCredential(
+        credential_id=spec["credential_id"],
+        tenant_id=spec["tenant_id"],
+        allowed_source_systems=frozenset(spec["allowed_source_systems"]),
+        allowed_project_ids=frozenset(spec["allowed_project_ids"]),
+        allowed_actions=frozenset(spec.get("allowed_actions", ["upsert", "delete", "acl"])),
+        max_authority_tier=AuthorityTier.from_str(spec.get("max_authority_tier", "reference")),
+        allowed_storage_prefixes=tuple(spec.get("allowed_storage_prefixes", ())),
+    )

@@ -13,7 +13,8 @@ type project
     define tenant: [tenant]
     define admin: [user] or admin from tenant
     define editor: [user] or admin
-    define viewer: [user] or editor or member from tenant
+    # 项目默认私密：普通租户成员不可自动查看；仅公开项目显式绑定 tenant#member
+    define viewer: [user, tenant#member] or editor
 
 type folder
   relations
@@ -24,7 +25,8 @@ type folder
 
 type document
   relations
+    # 首期统一按项目/文件夹授权，不开放脱离容器的单篇直授，确保粗筛与 BatchCheck 100% 一致
     define folder: [folder]
     define project: [project]
-    define editor: [user] or editor from folder or editor from project
-    define viewer: [user] or editor or viewer from folder or viewer from project
+    define editor: editor from folder or editor from project
+    define viewer: editor or viewer from folder or viewer from project

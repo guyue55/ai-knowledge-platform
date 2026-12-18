@@ -1,11 +1,22 @@
 // Cube 语义层全局配置（挂载至容器 /cube/conf/cube.js）
-// 严格遵循多租户 Fail-Closed 原则：任何缺失 tenant_id 的请求一律拒绝
+// 严格遵循多租户 Fail-Closed 原则：任何缺失 tenant_id 或未命中受控 Cube 的查询一律拒绝
 const requireTenantId = (securityContext) => {
   const tenantId = securityContext?.tenant_id;
   if (!tenantId || typeof tenantId !== 'string') {
     throw new Error('Forbidden: missing tenant_id in Cube securityContext');
   }
   return tenantId;
+};
+
+const collectFilterMembers = (filters, out) => {
+  if (!Array.isArray(filters)) return;
+  for (const f of filters) {
+    if (!f || typeof f !== 'object') continue;
+    if (f.member) out.push(f.member);
+    if (f.dimension) out.push(f.dimension);
+    if (Array.isArray(f.and)) collectFilterMembers(f.and, out);
+    if (Array.isArray(f.or)) collectFilterMembers(f.or, out);
+  }
 };
 
 module.exports = {
@@ -19,14 +30,27 @@ module.exports = {
   contextToOrchestratorId: ({ securityContext }) =>
     `CUBE_ORCH_${requireTenantId(securityContext)}`,
 
-  // 3. 强制行级安全拦截：所有查询必须携带合法 tenant_id，并自动注入对应视图/Cube 租户过滤
+  // 3. 强制行级安全拦截：覆盖 measures / dimensions / timeDimensions / segments / filters
   queryRewrite: (query, { securityContext }) => {
     const tenantId = requireTenantId(securityContext);
+    const members = [
+      ...(query.measures || []),
+      ...(query.dimensions || []),
+      ...(query.segments || []),
+      ...(query.timeDimensions || []).map((d) => d?.dimension),
+    ];
+    collectFilterMembers(query.filters, members);
+
     const cubes = new Set(
-      [...(query.measures || []), ...(query.dimensions || []), ...(query.timeDimensions || []).map((d) => d.dimension)]
-        .map((member) => String(member).split('.')[0])
+      members
+        .filter((m) => typeof m === 'string' && m.includes('.'))
+        .map((m) => m.split('.')[0])
         .filter(Boolean)
     );
+    if (cubes.size === 0) {
+      throw new Error('Forbidden: Cube query must reference at least one governed cube/view');
+    }
+
     query.filters = query.filters || [];
     for (const cubeName of cubes) {
       query.filters.push({

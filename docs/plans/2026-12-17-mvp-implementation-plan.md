@@ -10,10 +10,10 @@
 
 | 阶段 | 核心目标 | 关键退出门槛（Exit Criteria） |
 | :--- | :--- | :--- |
-| **Phase 0（Day 1–2）** | 基础设施实机验收 + 独立依赖锁定 + SDD 规格就绪 | 18 服务全绿、`uv.lock`/`pnpm-lock.yaml` 锁定、`model.fga` 校验通过 |
-| **Phase 1（Week 1）** | 多租户 RLS + OpenFGA + OIDC + 向量版本化 Schema + **EDD 种子集** | 并发跨租户 0 泄露、PKCE 与 Cube Fail-Closed 生效、30–50 题种子黄金集就绪 |
-| **Phase 2（Week 2–3）** | **Walking Skeleton 垂直贯通** → 增量入库 + 高精 RAG + Web 对话/Wiki | 局部改稿零重嵌、墓碑即时不可见、**种子集 Faithfulness ≥ 0.90** 达标 |
-| **Phase 3（Week 4–5）** | Cube/DuckDB 统计分析 + 沟通流捕获 + 知识自进化飞轮 + MCP | 跨年统计 100% 精确、IM/会议转写进审核台、高踩自动降权、MCP 外部直连 |
+| **Phase 0（Day 1–2）** | 首期核心 9 容器实机验收 + 独立依赖锁定 + SDD 规格就绪 | 9 核心容器全绿、独立非超管角色验收、`uv.lock`/`pnpm-lock.yaml` 锁定 |
+| **Phase 1（Week 1）** | 多租户 RLS + OpenFGA 私密项目模型 + OIDC + 向量版本化 Schema + **EDD 种子集** | 并发跨租户 0 泄露、私密项目隔离与撤权单测通过、30–50 题种子集就绪 |
+| **Phase 2（Week 2–3）** | **Walking Skeleton 权限问答闭环** → 增量入库 + 高精 RAG + Web 只读问答/Wiki | 撤权刷新/重问不可见、局部改稿零重嵌、墓碑即时不可见、种子集基线达标 |
+| **Phase 3（Week 4–5）** | 开启 `analytics/gateway/governance/observability` Profile：Cube 统计 + 沟通流飞轮 + 外部 MCP | Cube/DuckDB 口径对账 100% 精确、IM/会议进审核台、MCP 独立鉴权验收 |
 | **Phase 4（Week 6）** | 生产切流 + WAL-G 灾备 + **零停机重索引演练 + Shadow → Canary 灰度** | 回档演练通过、影子模式验证通过、CI 100–200 题全量评测与安全红队全绿 |
 
 ---
@@ -23,12 +23,12 @@
 **前置条件**：具备 Docker Engine / Compose 环境的开发机或共享远程 Dev 服务器（推荐 32G+ RAM，单机开发最低 16G 并启用 `infra/clickhouse/low-memory.xml`）。
 
 - **任务清单**：
-  1. **拉起 18 服务核心底座**：执行 `cd infra && cp .env.example .env`（修改强密码与密钥）后运行 `docker compose up -d`，确认 PG17（含 `vector` + `pg_bigm`）、PgBouncer（`AUTH_QUERY`）、Valkey、RustFS + `rustfs-init`（自动建 `langfuse` / `documents` 桶）、ClickHouse 25.12、Keycloak 26.8、OpenFGA 1.23 + `migrate`、Agentgateway 1.8.1、Cube 1.8.35、Langfuse 4.72 (Web + Worker)、Centrifugo v6、Flagsmith 2.295、Presidio (Analyzer + Anonymizer) 全部健康就绪。
+  1. **拉起首期核心 9 容器（不强求 18 项齐绿）**：执行 `cd infra && cp .env.example .env`（修改强密码）后运行 `docker compose up -d`，确认 PG17（含 `vector` + 锁定 Tag `pg_bigm 1.2-20261118`）、PgBouncer（`v1.26.2-p0`，拉通后按 digest 固定）、Valkey 8、RustFS + `rustfs-init`（严格建桶不吞错）、Keycloak 26.8、OpenFGA 1.23 + `migrate` 全部健康；按实际连接验证各独立非超级用户角色（`app_migrator`/`app_runtime`/`openfga_user`/`keycloak_user`）的 `current_user` 与权限边界。其余服务以 `--profile observability/analytics/gateway/governance` 在各自阶段启用。
   2. **锁定独立依赖**：分别在 `services/api`、`services/ingestion`、`evals` 运行 `uv lock`；在 `apps/web` 初始化 React 19 + Vite + Tailwind CSS v4 (`@tailwindcss/vite`) + shadcn/ui + Refine v5 + TanStack Table v9 + Assistant-UI 0.15 + Tiptap v3 + ECharts v6 + `oidc-client-ts` / `react-oidc-context` + `@hey-api/openapi-ts`，生成 `pnpm-lock.yaml`。
   3. **初始化权限模型与认证 Realm**：通过 `fga model validate` 验证并写入 `infra/openfga/model.fga`；在 Keycloak 26.8 创建初始 Realm 与前端 Public SPA Client（Standard Flow + PKCE，关闭 Client authentication，配置精确 Redirect URI 与 Web Origins）。
 - **验收 Checkpoint**：
-  - 所有 18 个容器状态均为 `Up (healthy)` 或 `Exited (0)`（迁移/建桶容器），`curl http://localhost/auth/health/ready` 返回 `200`；
-  - `services/api/uv.lock`、`services/ingestion/uv.lock`、`evals/uv.lock`、`apps/web/pnpm-lock.yaml` 均已生成且零解析冲突。
+  - 核心 9 容器状态均为 `Up (healthy)` 或 `Exited (0)`（`openfga-migrate`/`rustfs-init`），`curl http://localhost/auth/health/ready` 返回 `200`；
+  - `app_runtime` 无 `CREATE ON SCHEMA public` 与 `BYPASSRLS` 权限；`services/api/uv.lock`、`services/ingestion/uv.lock`、`evals/uv.lock`、`apps/web/pnpm-lock.yaml` 均已生成且零冲突。
 
 ---
 
@@ -55,13 +55,13 @@
 **涉及目录**：`services/ingestion/`、`services/api/src/api/{domains,rag,agents/workflows,agents/ag_ui_bridge.py,tasks}/`、`apps/web/src/features/{chat,wiki}/`、`scripts/gen-api-client.sh`。
 
 - **任务清单**：
-  1. **Walking Skeleton 垂直贯通（Week 2 前 2 天优先落地）**：先打通最薄端到端链路（前端上传 1 篇 Markdown → 基础切块入库 → 混合检索 → `AG-UI 1.0` 流式返回引用），立刻用 Phase 1 种子集跑出 **Day-1 检索精度与忠实度基线**，再逐项叠加后续增强特性并对比指标变化。
+  1. **Walking Skeleton 权限问答闭环（Week 2 前 2 天优先落地）**：用**两个租户 + 同租户私密项目**跑通“登录 → 上传 Markdown → 基础切块入库 → 授权混合检索 → `AG-UI 1.0` 带引用回答 → 撤权后刷新与重新提问均不可见”，立刻用种子集跑出 **Day-1 基线**，再逐项叠加 OCR、重排与 Contextual Retrieval 并量化收益。
   2. **增量入库与冷启动导入（`ingestion-worker`）**：
-     - 实现 `document_state` SHA-256 去重 → `Docling` (`RapidOCR` 中文) / `MarkItDown` 解析 → `Presidio` 入库前 PII 脱敏 → Chunk `UUIDv5` Diff → **Anthropic Contextual Retrieval**（异步 + Prompt Caching，短文本跳过）→ 写入 `pgvector`；
+     - 实现 `document_state` SHA-256 去重 → `Docling` (`RapidOCR` 中文) / `MarkItDown` 解析 → 启用 `--profile governance` 接入 `Presidio` 脱敏 → Chunk 指纹（**计入 `chunker_version + context_version + embedding_version`**）→ **Anthropic Contextual Retrieval**（注：若上下文摘要依赖整篇文档，片段文字未变时仍须按版本重算）→ 写入 `pgvector`；
      - 实现 **历史存量文档批量导入脚本** 与 **两段式墓碑删除**（删除/归档立即置 `TOMBSTONE` 屏蔽检索，夜间 `Taskiq` 定时批量物理清理向量与 RustFS 对象）。
   3. **高精混合检索与自愈（`api/rag/`）**：
-     - 实现 `pgvector` + `pg_bigm` 混合检索 + Rerank + OpenFGA 两段式过滤；
-     - 接入 `Valkey` 语义缓存、**空召回自动 Query Rewrite 二次检索**、以及 **置信度 `< 0.7` 显式拒答 + 转人工工单入口**。
+     - 实现 `pgvector` + `pg_bigm` 混合检索 + Rerank + OpenFGA 两段式过滤（强过滤选择性下对照精确基线）；
+     - 实现 **空召回自动 Query Rewrite 二次检索**，将 **`0.7` 拒答阈值作为待校准假设** 用中文真实样本量化误答与误拒率；**语义答案缓存延后至撤权与文档版本失效可验证后再开启**。
   4. **确定性问答 Workflow 与前后端契约**：
      - 实现 Tier 1 确定性 `LangGraph` 问答 Workflow（覆盖 80% 常规请求）与 `AG-UI 1.0` 流式桥接；
      - 编写并执行 `scripts/gen-api-client.sh`，从 FastAPI OpenAPI 自动生成 `apps/web/src/api/generated/`。
@@ -81,18 +81,18 @@
 **涉及目录**：`semantic/cube/model/`、`services/api/src/api/{analytics,agents/graph,agents/quarantined.py,mcp,observability}/`、`services/ingestion/src/ingestion/asr.py`、`apps/web/src/features/{review,analytics}/`、`evals/`。
 
 - **任务清单**：
-  1. **扩展服务按需挂载**：在 `infra/docker-compose.yml` 通过 Compose Profile 按需引入 `OpenSandbox 1.3.1`（隔离代码/绘图沙箱）、`Speaches`（会议音视频 ASR 转写）与 `Novu`（多渠道过期/审批通知）。
+  1. **按需启用扩展 Profiles**：启用 `--profile observability --profile analytics --profile gateway --profile governance`，并在需要时追加 `OpenSandbox 1.3.1`、`Speaches`（ASR）与 `Novu`。
   2. **确定性统计与多年趋势分析**：
-     - 在 `semantic/cube/model/` 编写业务事实 Cube（`public: false`）与权威语义 View；
-     - 实现 `Cube` + `DuckDB` + **`SQLGlot` AST 强校验（只读 + 强制 `tenant_id`）** + **Meta-RAG 选表** + **TAG（脱敏样本行/枚举值）** + **执行错误自动回传修复（上限 2 轮）** + `OpenSandbox` 绘图；
-     - 前端接入 `Apache ECharts v6` 在对话与看板中动态渲染多年对比与趋势图。
+     - 固定经营指标**首选 `Cube`**（`CUBEJS_DEV_MODE=false` + 独立只读角色 `cube_readonly` + 后端签发受信租户 JWT + `queryRewrite` 全路径拦截），模型只生成受控指标、维度与时间范围，并逐一验收 REST、SQL 与预聚合路径；
+     - `DuckDB` + `SQLGlot` + `OpenSandbox`（限制网络/文件/扩展/资源，仅接触授权数据）用于确有需求的临时探索，两条路径共用口径并对账；
+     - 前端接入 `Apache ECharts v6` 动态渲染多年对比与趋势图。
   3. **沟通流捕获与可控自进化飞轮**：
      - 接入 IM 群聊 Webhook/定时摘要、`Speaches` 会议录音转写、以及 Web 对话纠偏“一键沉淀”，经 `Presidio` 脱敏与**来源权威层级/双时间轴（`valid_from / valid_to / superseded_by`）冲突检测**生成候选知识卡片；
      - 前端上线 `Refine v5 + TanStack Table v9` **知识待审草稿箱与冲突裁决台**（基于 `LangGraph interrupt()` HITL 确认）；
      - 实现反馈闭环：前端赞/踩写入 `Langfuse v4` Scores API，夜间 `Taskiq` 任务自动统计高踩率条目执行 `downrank`，并对超过 TTL 未复核知识通过 `Centrifugo` / `Novu` 发送过期提醒；同步展示飞轮 5 大健康指标（检索精度、过期率、冲突率、纠偏耗时、采纳率）。
   4. **有界自主 Agent 与外部 MCP 开放**：
      - 实现 Tier 2 有界自主 Agent（`max_steps <= 6` + **Tool Metadata RAG 动态加载 5–8 个工具** + **`CaMeL` 无工具隔离解析器**专防间接提示词注入）；
-     - 暴露 `FastMCP v4` `/mcp` 端点经 `Agentgateway` 统一鉴权与参数钉死（`extra="forbid"`，Token 覆写 `tenant_id`/`user_id`）。
+     - 独立验收 `FastMCP v4` `/mcp` 与 `Agentgateway` 完整认证链路（RFC 9728 资源发现、OAuth 2.1 Token 受众与 Scope、参数钉死 `extra="forbid"` 及目标客户端兼容性）。
 - **验收 Checkpoint**：
   - 多年销量/业绩对比与趋势分析 100% 由 Cube/DuckDB 确定性计算并渲染 ECharts，零心算误差；
   - 外部 MCP 客户端（如 Cursor / Claude Desktop）通过单 URL 完成 OAuth 2.1 授权并受同一套 OpenFGA 权限约束；

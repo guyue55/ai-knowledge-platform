@@ -21,7 +21,7 @@
 | **AI & MCP 网关** | **Agentgateway** | `cr.agentgateway.dev/agentgateway:v1.8.1`（K8s Helm：`cr.agentgateway.dev/charts/agentgateway`） | 按配置监听（如 `3000`） | 同时承担 LLM 模型路由与 MCP/A2A 网关，**替代独立 LiteLLM Proxy** 减少 CVE 暴露面 |
 | **长时工作流** | **Temporal** | 快速启动：`temporalio/auto-setup:1.32`<br>生产：拆分 `temporalio/server` + `temporalio/ui` | `7233` (gRPC) / `8233` (Web UI) | 用于批量文档解析、夜间记忆整理、跨天人工审批状态机 |
 | **灰度开关** | **Flagsmith** | `flagsmith/flagsmith:<v2.295+>` | `8000` | BSD-3-Clause；单容器内置 API + 管理台（生产可连 Postgres） |
-| **AI 可观测 (v4)** | **Langfuse** | `docker.io/langfuse/langfuse:4.72.0`<br>`docker.io/langfuse/langfuse-worker:4.72.0` | `3000` | Web 与 Worker **必须共享完全一致的 `SALT`、`ENCRYPTION_KEY` 与 S3/RustFS 凭据**；复用上面的 PG、Valkey、ClickHouse、RustFS |
+| **AI 可观测 (v4)** | **Langfuse** | `docker.io/langfuse/langfuse:4.72.0`<br>`docker.io/langfuse/langfuse-worker:4.72.0` | `3000` | Web 与 Worker **必须共享一致的 `SALT`、`ENCRYPTION_KEY` 与 RustFS 凭据**；商用分发须仅使用 MIT 开源核心（避开 `ee/` 商业许可特性） |
 | **PII 脱敏** | **Presidio** | `ghcr.io/data-privacy-stack/presidio-analyzer:2.2.366`<br>`ghcr.io/data-privacy-stack/presidio-anonymizer:2.2.366` | 容器内 `3000`（建议映射 `5001`/`5002`） | 中文脱敏需配置中文 NLP 模型或自定义正则/识别器 |
 | **代码执行沙箱** | **OpenSandbox** | `docker.io/opensandbox/<component>:1.3.1` 或 `ghcr.io/opensandbox-group/opensandbox/<component>:1.3.1` | 按调度配置 | 支持 Docker Compose（单机）与 Kubernetes Helm Chart（`BatchSandbox`）；生产高并发可配 `gVisor` RuntimeClass |
 
@@ -92,23 +92,25 @@
 
 ## 五、 实操防阻塞配置补充（Dockerfile 与 PgBouncer 参数）
 
-1. **PostgreSQL 17 + `pgvector` + `pg_bigm` 定制 Dockerfile（解决内置 `pg_trgm` 不支持 1–2 字中文搜索）**：
+1. **PostgreSQL 17 + `pgvector` + `pg_bigm` 定制 Dockerfile（锁定稳定 Tag `1.2-20261118`，解决内置 `pg_trgm` 不支持 1–2 字中文搜索）**：
    ```dockerfile
    FROM pgvector/pgvector:0.8.7-pg17
+   ARG PG_BIGM_TAG=1.2-20261118
    RUN apt-get update && apt-get install -y --no-install-recommends \
        build-essential postgresql-server-dev-17 git ca-certificates \
-       && cd /tmp && git clone --depth 1 https://github.com/pgbigm/pg_bigm.git \
+       && cd /tmp && git clone --depth 1 --branch "${PG_BIGM_TAG}" https://github.com/pgbigm/pg_bigm.git \
        && cd pg_bigm && make && make install \
        && rm -rf /tmp/pg_bigm \
        && apt-get purge -y --auto-remove build-essential postgresql-server-dev-17 git \
        && rm -rf /var/lib/apt/lists/*
    ```
-2. **PgBouncer 事务池（`>= 1.21.0`）关键配置（兼容 Keycloak & OpenFGA Prepared Statements）**：
+2. **PgBouncer 事务池（`edoburu/pgbouncer:v1.26.2-p0`，含 amd64/arm64；上线前按 SHA256 Digest 固定）**：
    ```ini
    pool_mode = transaction
    max_prepared_statements = 200
    ```
-3. **语义层微服务 `Cube` 官方镜像**：`cubejs/cube:v1.8.35`（端口 `4000` REST/GraphQL、`15432` Postgres SQL API，Apache-2.0）。
+3. **语义层微服务 `Cube` 官方镜像**：`cubejs/cube:v1.8.35`（端口 `4000` REST/GraphQL、`15432` Postgres SQL API，Apache-2.0；**生产/测试均须设 `CUBEJS_DEV_MODE=false`** 并绑定独立只读账号 `cube_readonly`）。
+4. **Compose Profiles 分阶段启用**：默认 `docker compose up -d` 仅启动首期核心 9 容器（`caddy`、`postgres`、`pgbouncer`、`valkey`、`rustfs`+`rustfs-init`、`keycloak`、`openfga`+`openfga-migrate`）；后续按需追加 `--profile observability` / `--profile analytics` / `--profile gateway` / `--profile governance`。所有非 `caddy` 调试端口均绑定 `127.0.0.1:`。
 
 
 ---

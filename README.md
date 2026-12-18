@@ -17,16 +17,21 @@
 
 ---
 
-## 基础设施一键启动（100% Dev/Prod 同构底座）
+## 基础设施一键启动（100% Dev/Prod 同构底座，按 Profile 分阶段启用）
 
 ```bash
 cd infra
 cp .env.example .env
-# 按需修改 .env 中的密钥与密码
+# 按需修改 .env 中的密钥与各独立服务数据库密码
+
+# 1. 首期默认启动核心 9 容器（跑通完整权限问答闭环）
 docker compose up -d
+
+# 2. 按阶段启用观测、分析、MCP 网关与治理服务
+docker compose --profile observability --profile analytics --profile gateway --profile governance up -d
 ```
 
-- 统一对外入口：`http://localhost`（Caddy 反代 `/auth*`、`/mcp*`、`/api/*`、`/ag-ui/*`、`/connection/*` 与前端 SPA）
+- 统一对外入口：`http://localhost`（非网关调试端口全部仅绑定 `127.0.0.1`）
 - 详细端口映射与配置说明见 [docs/architecture/全栈版本锁定与Docker部署指南.md](./docs/architecture/全栈版本锁定与Docker部署指南.md)
 
 ---

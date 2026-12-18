@@ -1,5 +1,8 @@
 name: ai-knowledge-platform
 
+# 默认启动首期核心服务（9 容器）：caddy, postgres, pgbouncer, valkey, rustfs(+init), keycloak, openfga(+migrate)
+# 扩展阶段按需启用 profiles：observability / analytics / gateway / governance
+
 services:
   caddy:
     image: caddy:2.9.1
@@ -14,8 +17,7 @@ services:
       - "host.docker.internal:host-gateway"
     depends_on:
       - keycloak
-      - agentgateway
-      - centrifugo
+      - openfga
     restart: unless-stopped
 
   postgres:
@@ -23,11 +25,17 @@ services:
       context: ./postgres
       dockerfile: Dockerfile
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_MIGRATOR_PASSWORD: ${APP_MIGRATOR_PASSWORD}
       APP_RUNTIME_PASSWORD: ${APP_RUNTIME_PASSWORD}
+      CUBE_READONLY_PASSWORD: ${CUBE_READONLY_PASSWORD}
+      OPENFGA_DB_PASSWORD: ${OPENFGA_DB_PASSWORD}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      LANGFUSE_DB_PASSWORD: ${LANGFUSE_DB_PASSWORD}
+      FLAGSMITH_DB_PASSWORD: ${FLAGSMITH_DB_PASSWORD}
       PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -40,9 +48,9 @@ services:
     restart: unless-stopped
 
   pgbouncer:
-    image: edoburu/pgbouncer:1.23.1
+    image: edoburu/pgbouncer:v1.26.2-p0
     ports:
-      - "6432:5432"
+      - "127.0.0.1:6432:5432"
     environment:
       DB_HOST: postgres
       DB_PORT: 5432
@@ -69,7 +77,7 @@ services:
   valkey:
     image: valkey/valkey:8.0
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - valkey_data:/data
     healthcheck:
@@ -82,8 +90,8 @@ services:
   rustfs:
     image: rustfs/rustfs:1.0.1
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     environment:
       RUSTFS_ADDRESS: ":9000"
       RUSTFS_CONSOLE_ADDRESS: ":9001"
@@ -106,8 +114,12 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        aws --endpoint-url http://rustfs:9000 s3 mb s3://langfuse || true
-        aws --endpoint-url http://rustfs:9000 s3 mb s3://documents || true
+        set -eu
+        for bucket in langfuse documents; do
+          if ! aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket "$$bucket" 2>/dev/null; then
+            aws --endpoint-url http://rustfs:9000 s3 mb "s3://$$bucket"
+          fi
+        done
     environment:
       AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY}
       AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY}
@@ -116,11 +128,68 @@ services:
       rustfs:
         condition: service_healthy
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8
+    command: ["start"]
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      # 独立非超级用户角色 + 直连 postgres:5432 避开 Liquibase 事务池死锁
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak_db
+      KC_DB_USERNAME: keycloak_user
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      KC_HOSTNAME: ${PUBLIC_DOMAIN}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  openfga-migrate:
+    image: openfga/openfga:v1.23.0
+    command: migrate
+    environment:
+      # 独立非超级用户角色 + 直连 postgres:5432
+      OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_DATASTORE_URI: postgres://openfga_user:${OPENFGA_DB_PASSWORD}@postgres:5432/openfga_db?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  openfga:
+    image: openfga/openfga:v1.23.0
+    command: run
+    ports:
+      - "127.0.0.1:8082:8080"
+      - "127.0.0.1:8083:8081"
+    environment:
+      # 高并发运行时流量经 PgBouncer 事务池（已启用 max_prepared_statements=200）
+      OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_DATASTORE_URI: postgres://openfga_user:${OPENFGA_DB_PASSWORD}@pgbouncer:5432/openfga_db?sslmode=disable
+      OPENFGA_LOG_FORMAT: json
+      OPENFGA_PLAYGROUND_ENABLED: ${OPENFGA_PLAYGROUND_ENABLED}
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      openfga-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # ── 以下服务按阶段通过 --profile 按需启用 ──────────────────────────────
+
   clickhouse:
+    profiles: ["observability"]
     image: clickhouse/clickhouse-server:25.12
     ports:
-      - "8123:8123"
-      - "9002:9000"
+      - "127.0.0.1:8123:8123"
+      - "127.0.0.1:9002:9000"
     environment:
       CLICKHOUSE_DB: langfuse
       CLICKHOUSE_USER: default
@@ -143,99 +212,13 @@ services:
       retries: 15
     restart: unless-stopped
 
-  keycloak:
-    image: quay.io/keycloak/keycloak:26.8
-    command: ["start"]
-    ports:
-      - "8081:8080"
-    environment:
-      # Keycloak 启动含 Liquibase 迁移（需 Session Advisory Lock），直连 postgres:5432 避开事务池死锁
-      KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak_db
-      KC_DB_USERNAME: ${POSTGRES_USER}
-      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
-      KC_HOSTNAME: ${PUBLIC_DOMAIN}
-      KC_HOSTNAME_STRICT: "false"
-      KC_HTTP_ENABLED: "true"
-      KC_PROXY_HEADERS: xforwarded
-      KC_HTTP_RELATIVE_PATH: /auth
-      KC_HEALTH_ENABLED: "true"
-      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
-    depends_on:
-      postgres:
-        condition: service_healthy
-    restart: unless-stopped
-
-  openfga-migrate:
-    image: openfga/openfga:v1.23.0
-    command: migrate
-    environment:
-      # 迁移直连 postgres:5432
-      OPENFGA_DATASTORE_ENGINE: postgres
-      OPENFGA_DATASTORE_URI: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/openfga_db?sslmode=disable
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-  openfga:
-    image: openfga/openfga:v1.23.0
-    command: run
-    ports:
-      - "8082:8080"
-      - "8083:8081"
-    environment:
-      # 高并发运行时流量经 PgBouncer 事务池（已启用 max_prepared_statements=200）
-      OPENFGA_DATASTORE_ENGINE: postgres
-      OPENFGA_DATASTORE_URI: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/openfga_db?sslmode=disable
-      OPENFGA_LOG_FORMAT: json
-      OPENFGA_PLAYGROUND_ENABLED: "true"
-    depends_on:
-      pgbouncer:
-        condition: service_healthy
-      openfga-migrate:
-        condition: service_completed_successfully
-    restart: unless-stopped
-
-  agentgateway:
-    image: cr.agentgateway.dev/agentgateway:v1.8.1
-    ports:
-      - "8088:3000"
-    volumes:
-      - ./agentgateway/config.yaml:/etc/agentgateway/config.yaml:ro
-    command: ["-f", "/etc/agentgateway/config.yaml"]
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    restart: unless-stopped
-
-  cube:
-    image: cubejs/cube:v1.8.35
-    ports:
-      - "4000:4000"
-      - "15432:15432"
-    volumes:
-      - ../semantic/cube:/cube/conf:ro
-    environment:
-      CUBEJS_DEV_MODE: "true"
-      CUBEJS_API_SECRET: ${CUBEJS_API_SECRET}
-      CUBEJS_DB_TYPE: postgres
-      CUBEJS_DB_HOST: pgbouncer
-      CUBEJS_DB_PORT: 5432
-      CUBEJS_DB_NAME: app_db
-      CUBEJS_DB_USER: app_runtime
-      CUBEJS_DB_PASS: ${APP_RUNTIME_PASSWORD}
-    depends_on:
-      pgbouncer:
-        condition: service_healthy
-    restart: unless-stopped
-
   langfuse-web:
+    profiles: ["observability"]
     image: docker.io/langfuse/langfuse:4.72.0
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
     environment:
-      # Langfuse 启动自动执行 Prisma 迁移，直连 postgres:5432 避开事务池冲突
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/langfuse_db
+      DATABASE_URL: postgresql://langfuse_user:${LANGFUSE_DB_PASSWORD}@postgres:5432/langfuse_db
       CLICKHOUSE_URL: http://clickhouse:8123
       CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
       CLICKHOUSE_USER: default
@@ -271,9 +254,10 @@ services:
     restart: unless-stopped
 
   langfuse-worker:
+    profiles: ["observability"]
     image: docker.io/langfuse/langfuse-worker:4.72.0
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/langfuse_db
+      DATABASE_URL: postgresql://langfuse_user:${LANGFUSE_DB_PASSWORD}@postgres:5432/langfuse_db
       CLICKHOUSE_URL: http://clickhouse:8123
       CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
       CLICKHOUSE_USER: default
@@ -306,10 +290,46 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  cube:
+    profiles: ["analytics"]
+    image: cubejs/cube:v1.8.35
+    ports:
+      - "127.0.0.1:4000:4000"
+      - "127.0.0.1:15432:15432"
+    volumes:
+      - ../semantic/cube:/cube/conf:ro
+    environment:
+      # 强制关闭开发模式，确保 REST / GraphQL 严格校验后端签发 JWT
+      CUBEJS_DEV_MODE: "false"
+      CUBEJS_API_SECRET: ${CUBEJS_API_SECRET}
+      CUBEJS_DB_TYPE: postgres
+      CUBEJS_DB_HOST: pgbouncer
+      CUBEJS_DB_PORT: 5432
+      CUBEJS_DB_NAME: app_db
+      CUBEJS_DB_USER: cube_readonly
+      CUBEJS_DB_PASS: ${CUBE_READONLY_PASSWORD}
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+    restart: unless-stopped
+
+  agentgateway:
+    profiles: ["gateway"]
+    image: cr.agentgateway.dev/agentgateway:v1.8.1
+    ports:
+      - "127.0.0.1:8088:3000"
+    volumes:
+      - ./agentgateway/config.yaml:/etc/agentgateway/config.yaml:ro
+    command: ["-f", "/etc/agentgateway/config.yaml"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
   centrifugo:
+    profiles: ["governance"]
     image: centrifugal/centrifugo:v6
     ports:
-      - "8001:8000"
+      - "127.0.0.1:8001:8000"
     environment:
       CENTRIFUGO_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_TOKEN_HMAC_SECRET_KEY}
       CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY}
@@ -321,27 +341,29 @@ services:
     restart: unless-stopped
 
   flagsmith:
+    profiles: ["governance"]
     image: flagsmith/flagsmith:2.295.2
     ports:
-      - "8002:8000"
+      - "127.0.0.1:8002:8000"
     environment:
-      # Flagsmith 启动执行 Django 迁移，直连 postgres:5432
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/flagsmith_db
+      DATABASE_URL: postgresql://flagsmith_user:${FLAGSMITH_DB_PASSWORD}@postgres:5432/flagsmith_db
     depends_on:
       postgres:
         condition: service_healthy
     restart: unless-stopped
 
   presidio-analyzer:
+    profiles: ["governance"]
     image: ghcr.io/data-privacy-stack/presidio-analyzer:2.2.366
     ports:
-      - "5001:3000"
+      - "127.0.0.1:5001:3000"
     restart: unless-stopped
 
   presidio-anonymizer:
+    profiles: ["governance"]
     image: ghcr.io/data-privacy-stack/presidio-anonymizer:2.2.366
     ports:
-      - "5002:3000"
+      - "127.0.0.1:5002:3000"
     restart: unless-stopped
 
 volumes:

@@ -8,4 +8,4 @@
 
 ## 已沉淀规格
 
-- [通用推送入库 API 与 LLM 提炼管线规范](universal-ingestion-api/requirements.md)（源无关统一入库契约、`raw`/`distill`/`auto` 模式、`discard` 质量门禁、双轨存储与可靠性护栏）
+- [通用推送入库 API 与 LLM 提炼管线规范](universal-ingestion-api/requirements.md) · [验收用例与反例清单](universal-ingestion-api/validation.md)（源无关统一入库契约、`raw`/`distill`/`auto` 模式、`discard` 质量门禁、双轨存储与确定性验收反例）

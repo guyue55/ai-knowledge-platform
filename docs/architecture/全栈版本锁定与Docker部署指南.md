@@ -15,7 +15,7 @@
 | **缓存/消息队列** | **Valkey**（替代 Redis） | `valkey/valkey:8.0`（Phase 3+ 语义缓存切 `valkey-bundle`） | `6379` | BSD-3-Clause 完全开源，与 Redis 协议 100% 兼容，供 Taskiq、Centrifugo、Langfuse 共用 |
 | **OLAP/审计日志** | **ClickHouse** | `clickhouse/clickhouse-server:25.12` | `8123` (HTTP) / `9000` (Native) | 供 **Langfuse v4** 观测与业务审计流水**共用**（开发机配 `low-memory.xml` 限 3.5G；生产最低预留 8 GiB RAM） |
 | **对象存储 (S3)** | **RustFS** | `rustfs/rustfs:1.0.1` | `9000` (S3) / `9001` (Console) | Apache-2.0；需设 `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` / `RUSTFS_CONSOLE_ENABLE=true`；S3 Tables 等 Preview 特性暂勿用于生产核心 |
-| **实时推送** | **Centrifugo** | `centrifugal/centrifugo:v6` | `8000` | 通过环境变量或 `config.json` 配置；承接站内 WebSocket/SSE 通知 |
+| **实时推送** | **Centrifugo** | `centrifugo/centrifugo:v6.9.7` | `8000` | ⚠️ 官方组织为 `centrifugo/centrifugo`（非 `centrifugal`）；v6 环境变量名已迁移为 `CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY`、`CENTRIFUGO_HTTP_API_KEY`、`CENTRIFUGO_ENGINE_TYPE`、`CENTRIFUGO_ENGINE_REDIS_ADDRESS` |
 | **身份认证 (IdP)** | **Keycloak** | `quay.io/keycloak/keycloak:26.8` | `8080` | **安全基线必须 `>= 26.7.2`**（修复 CVSS 9.1 密码重置接管漏洞）；本地 `start`，生产使用 `start --optimized` 配合 PG |
 | **细粒度权限** | **OpenFGA** | `openfga/openfga:v1.23.0` | `8080` (HTTP) / `8081` (gRPC) | 接同一套 PostgreSQL 持久化；RAG 务必走“容器粗过滤 + `BatchCheck`” |
 | **AI & MCP 网关** | **Agentgateway** | `cr.agentgateway.dev/agentgateway:v1.8.1` | `3000` | 承担 LLM 模型路由与 MCP/A2A 网关，**替代独立 LiteLLM Proxy** 减少 CVE 暴露面 |
@@ -81,7 +81,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **外层 HTTPS / SPA 入口** | **Caddy** 或 **Traefik** | `caddyserver/caddy` / `traefik` | **Apache-2.0** (Caddy) / **MIT** (Traefik) | 负责自动 HTTPS/TLS、前端 SPA 静态托管与路径分流（`/mcp` 与 LLM 流量转发至 `Agentgateway`） |
 | **PG 连接池** | **PgBouncer** | `edoburu/pgbouncer:v1.26.2-p0` | **ISC** (核心) / **MIT** | **必配**：高并发运行时流量（`api`/`ingestion` `app_runtime`、`openfga`、`cube`）经 PgBouncer 事务池；`keycloak`/`langfuse`/`flagsmith` 与 Alembic 迁移直连 `postgres:5432` 避开 Liquibase/DDL 事务池死锁 |
-| **数据库/OLAP 灾备** | **WAL-G** | [wal-g/wal-g](https://github.com/wal-g/wal-g) | **Apache-2.0**（⚠️ 避开 GPL 的 LZO，用 ZSTD/LZ4） | 支持 **PostgreSQL + ClickHouse** 增量备份直推 RustFS；⚠️ **避坑：原 `pgBackRest` 已于 2026 年 4 月正式归档停更，新项目严禁选用** |
+| **数据库/OLAP 灾备** | **PG: WAL-G** + **ClickHouse: 原生 `BACKUP/RESTORE`** | [wal-g/wal-g](https://github.com/wal-g/wal-g) / [ClickHouse Backup](https://clickhouse.com/docs/concepts/features/backup-restore/overview) | **Apache-2.0**（WAL-G 避开 GPL 的 LZO，用 ZSTD/LZ4） | **WAL-G 仅负责 PostgreSQL** 增量归档直推 RustFS（注：`pgBackRest` 仍在活跃维护，本项目为统一 Go/S3 工具链选用 WAL-G）；**ClickHouse 使用自身原生 `BACKUP` / `RESTORE` 推 RustFS**（WAL-G 不支持 ClickHouse） |
 | **私有化 Embedding / Rerank** | **Hugging Face TEI** | `ghcr.io/huggingface/text-embeddings-inference` | **Apache-2.0** | Rust 高性能推理（`:cpu-latest` 或 CUDA 标签如 `:89-1.9.4`），直接挂载 `BAAI/bge-m3` 与 `bge-reranker`，无需自写 PyTorch 服务 |
 | **私有化 LLM 推理** | **vLLM** | `vllm/vllm-openai` / `ghcr.io/vllm-project/vllm` | **Apache-2.0** | 需要内网离线/私有化大模型推理时的标准件，原生暴露 OpenAI 兼容接口给 `Agentgateway` |
 | **会议音视频转写 (ASR)** | **Speaches**（原 faster-whisper-server） | `ghcr.io/speaches-ai/speaches` | **MIT** | 兼容 OpenAI `/audio/transcriptions` 接口，底层 `faster-whisper`，直接把会议录音转写文本喂入知识沉淀流水线 |
@@ -109,7 +109,7 @@
    pool_mode = transaction
    max_prepared_statements = 200
    ```
-3. **语义层微服务 `Cube` 官方镜像**：`cubejs/cube:v1.8.35`（端口 `4000` REST/GraphQL、`15432` Postgres SQL API，Apache-2.0；**生产/测试均须设 `CUBEJS_DEV_MODE=false`** 并绑定独立只读账号 `cube_readonly`）。
+3. **语义层微服务 `Cube` 官方镜像**：`cubejs/cube:v1.8.35`（Apache-2.0；**生产/测试均须设 `CUBEJS_DEV_MODE=false` 与 `CUBEJS_ALLOWED_CUBES` 白名单**，绑定仅限 `analytics` schema 的 `cube_readonly`；首期仅开放 `4000` REST/GraphQL，若需 `15432` SQL API 须显式配置 `CUBEJS_PG_SQL_PORT` 与 `checkSqlAuth`）。
 4. **Compose Profiles 分阶段启用**：默认 `docker compose up -d` 仅启动首期核心 9 容器（`caddy`、`postgres`、`pgbouncer`、`valkey`、`rustfs`+`rustfs-init`、`keycloak`、`openfga`+`openfga-migrate`）；后续按需追加 `--profile observability` / `--profile analytics` / `--profile gateway` / `--profile governance`。所有非 `caddy` 调试端口均绑定 `127.0.0.1:`。
 
 
@@ -134,7 +134,7 @@
 | `valkey` | `6379` | `6379:6379` | 否（纯内网） |
 | `rustfs` | `9000` (S3), `9001` (Console) | `9000:9000`, `9001:9001` | 否（纯内网/签名 URL） |
 | `clickhouse` | `8123` (HTTP), `9000` (Native) | `8123:8123`, `9002:9000` | 否（纯内网，避开 RustFS 9000） |
-| `cube` (`cubejs/cube:v1.8.35`) | `4000` (REST/GQL), `15432` (SQL) | `4000:4000`, `15432:15432` | 否（纯内网） |
+| `cube` (`cubejs/cube:v1.8.35`) | `4000` (REST/GQL) | `4000:4000` | 否（纯内网；SQL 端口按需显式启用） |
 | `langfuse-web` | `3000` | `3001:3000` | 否（按需内网/SSO 访问） |
 | `centrifugo` | `8000` | `8001:8000` | 否（经 Caddy `/connection/*`） |
 | `flagsmith` | `8000` | `8002:8000` | 否（纯内网/管理台） |

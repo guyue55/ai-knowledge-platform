@@ -49,7 +49,8 @@ services:
       - ./postgres/01-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
       - ./postgres/02-harden-grants.sh:/docker-entrypoint-initdb.d/02-harden-grants.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      # 显式指定 TCP 127.0.0.1，避免命中官方入口脚本初始化阶段仅监听 Unix Socket 的临时实例
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U ${POSTGRES_USER} -d app_db"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -190,6 +191,8 @@ services:
       OPENFGA_DATASTORE_URI: postgres://openfga_user:${OPENFGA_DB_PASSWORD}@pgbouncer:5432/openfga_db?sslmode=disable
       OPENFGA_LOG_FORMAT: json
       OPENFGA_PLAYGROUND_ENABLED: ${OPENFGA_PLAYGROUND_ENABLED}
+      OPENFGA_AUTHN_METHOD: preshared
+      OPENFGA_AUTHN_PRESHARED_KEYS: ${OPENFGA_PRESHARED_KEYS}
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -217,6 +220,7 @@ services:
     volumes:
       - clickhouse_data:/var/lib/clickhouse
       - ./clickhouse/low-memory.xml:/etc/clickhouse-server/config.d/low-memory.xml:ro
+      - ./clickhouse/low-memory-users.xml:/etc/clickhouse-server/users.d/low-memory-users.xml:ro
     deploy:
       resources:
         limits:
@@ -314,14 +318,15 @@ services:
     profiles: ["analytics"]
     image: cubejs/cube:v1.8.35
     ports:
+      # 首期仅开放 REST/GraphQL API；如需 SQL API 须显式启用 CUBEJS_PG_SQL_PORT 与 checkSqlAuth
       - "127.0.0.1:4000:4000"
-      - "127.0.0.1:15432:15432"
     volumes:
       - ../semantic/cube:/cube/conf:ro
     environment:
-      # 强制关闭开发模式，确保 REST / GraphQL 严格校验后端签发 JWT
+      # 强制关闭开发模式 + 显式白名单，确保 REST / GraphQL 严格校验后端签发 JWT 与受控视图
       CUBEJS_DEV_MODE: "false"
       CUBEJS_API_SECRET: ${CUBEJS_API_SECRET}
+      CUBEJS_ALLOWED_CUBES: ${CUBEJS_ALLOWED_CUBES}
       CUBEJS_DB_TYPE: postgres
       CUBEJS_DB_HOST: pgbouncer
       CUBEJS_DB_PORT: 5432
@@ -347,14 +352,14 @@ services:
 
   centrifugo:
     profiles: ["governance"]
-    image: centrifugal/centrifugo:v6
+    image: centrifugo/centrifugo:v6.9.7
     ports:
       - "127.0.0.1:8001:8000"
     environment:
-      CENTRIFUGO_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_TOKEN_HMAC_SECRET_KEY}
-      CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY}
-      CENTRIFUGO_ENGINE: redis
-      CENTRIFUGO_REDIS_ADDRESS: valkey:6379
+      CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_TOKEN_HMAC_SECRET_KEY}
+      CENTRIFUGO_HTTP_API_KEY: ${CENTRIFUGO_API_KEY}
+      CENTRIFUGO_ENGINE_TYPE: redis
+      CENTRIFUGO_ENGINE_REDIS_ADDRESS: redis://valkey:6379
     depends_on:
       valkey:
         condition: service_healthy

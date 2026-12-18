@@ -12,7 +12,7 @@
    - 规章、SOP、经验复盘走 **混合检索（`pgvector + pg_bigm`）+ 版本链/权威分级**；
    - 年度总结、多年成绩、销量对比、趋势分析走 **语义口径层（Cube）+ 确定性 SQL / Python 沙箱计算**（禁止 LLM 心算）。
 2. **写入期“编译治理”，而非原样堆垃圾**
-   - 通过源无关的 **通用推送入库 API（`POST /v1/ingest`）** 统一接收外部数据，按 `raw`/`distill`/`auto` 模式分流：正式文档保真切块，低信噪比过程记录经脱敏 + LLM 提炼 + `discard` 质量门禁后再入库。
+   - 通过源无关的 **通用推送入库 API（`POST /api/v1/ingest`）** 统一接收外部数据，按 `raw`/`distill`/`auto` 模式分流：正式文档保真切块，低信噪比过程记录经脱敏 + LLM 提炼 + `discard` 质量门禁后再入库。
 3. **权限前置硬过滤（Pre-filtering）**
    - 租户、项目、文件夹级 ACL 必须在向量/全文召回**之前**生效（容器粗过滤 + Top-K `BatchCheck`），绝不允许先召回 Top-K 再过滤。
 4. **通用推送捕获 + 可控自进化**
@@ -151,7 +151,7 @@
 
 ### 唯一拍板栈：企业级商业闭源安全栈（零 AGPL/ELv2 传染风险，全环境同构）
 - **Web 后端与业务库**：`FastAPI` + `PostgreSQL 17 (RLS + pgvector 0.8.7 + pg_bigm)` + `PgBouncer` + `Valkey 8`
-- **通用入库与解析**：统一 `POST /v1/ingest`（`raw`/`distill`/`auto` + `discard` 门禁）+ `Docling (RapidOCR)` (MIT) + `MarkItDown` (MIT) + `Presidio` (MIT)
+- **通用入库与解析**：统一 `POST /api/v1/ingest`（`raw`/`distill`/`auto` + `discard` 门禁）+ `Docling (RapidOCR)` (MIT) + `MarkItDown` (MIT) + `Presidio` (MIT)
 - **检索与治理**：`pgvector + pg_bigm` 混合检索 + `OpenFGA` 两段式权限过滤 + PG 版本链/双时间轴（`valid_from`/`valid_to`/`superseded_by`）+ `Refine` 审核台（按性能评审点决定后续是否按需拆 `Qdrant`）
 - **统计与趋势分析**：`Cube v1.8.35` (Apache-2.0，仅限 `analytics` schema + RLS) + `DuckDB` (MIT) + `SQLGlot` (MIT) + `OpenSandbox` / `gVisor` (Apache-2.0)
 - **编排、网关与协议**：`LangGraph` (MIT) + `Taskiq` (MIT) + `Agentgateway` (Apache-2.0) + `FastMCP` (Apache-2.0)

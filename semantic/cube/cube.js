@@ -21,16 +21,17 @@ const collectFilterMembers = (filters, out) => {
 
 const CUBE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-// 可选白名单：生产与 Phase 3 验收时通过环境变量列出允许查询的受控 View/Cube（逗号分隔）
+// 强制白名单（Fail-Closed）：必须通过 CUBEJS_ALLOWED_CUBES 显式声明允许查询的受控 View/Cube
 const getAllowedCubes = () => {
   const raw = process.env.CUBEJS_ALLOWED_CUBES;
-  if (!raw || !raw.trim()) return null;
-  return new Set(
-    raw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-  );
+  const items = (raw || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (items.length === 0) {
+    throw new Error('Forbidden: CUBEJS_ALLOWED_CUBES must be explicitly configured');
+  }
+  return new Set(items);
 };
 
 module.exports = {
@@ -69,11 +70,9 @@ module.exports = {
     }
 
     const allowedCubes = getAllowedCubes();
-    if (allowedCubes) {
-      for (const cubeName of cubes) {
-        if (!allowedCubes.has(cubeName)) {
-          throw new Error(`Forbidden: Cube "${cubeName}" is not in CUBEJS_ALLOWED_CUBES allowlist`);
-        }
+    for (const cubeName of cubes) {
+      if (!allowedCubes.has(cubeName)) {
+        throw new Error(`Forbidden: Cube "${cubeName}" is not in CUBEJS_ALLOWED_CUBES allowlist`);
       }
     }
 
@@ -88,25 +87,29 @@ module.exports = {
     return query;
   },
 
-  // 4. 在单连接只读事务中绑定 PostgreSQL RLS 上下文，兼容 PgBouncer transaction pooling
+  // 4. 适配 Cube v1.8.35 PostgresDriver (generic-pool: acquire/release)，在单连接只读事务中绑定 PG RLS 上下文
   driverFactory: async ({ securityContext }) => {
     const tenantId = requireTenantId(securityContext);
     const { PostgresDriver } = require('@cubejs-backend/postgres-driver');
     const driver = new PostgresDriver({ readOnly: true });
     driver.query = async (sql, values) => {
-      const client = await driver.pool.connect();
+      const conn = await driver.pool.acquire();
       try {
-        await client.query('BEGIN READ ONLY');
-        await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
-        const res = await client.query(sql, values || []);
-        await client.query('COMMIT');
+        await conn.query('BEGIN READ ONLY');
+        await conn.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+        const res = await conn.query(sql, values || []);
+        await conn.query('COMMIT');
         return res.rows;
       } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
+        await conn.query('ROLLBACK').catch(() => {});
         throw err;
       } finally {
-        client.release();
+        await driver.pool.release(conn);
       }
+    };
+    // Fail-Closed：首期未开放流式查询路径，防止绕过上述单事务 RLS 绑定
+    driver.stream = async () => {
+      throw new Error('Forbidden: Cube stream() is disabled until transaction-scoped RLS streaming is verified');
     };
     return driver;
   },

@@ -6,7 +6,7 @@
 ## 决策
 1. **严格商业安全开源栈（全 MIT / Apache-2.0 / BSD / PG License）**：
    - 核心服务端与闭源分发链路不引入 `AGPL-3.0` / `GPL-3.0` / `ELv2` / `BSL 1.1` 组件。
-   - 明确剔除已归档停更的 `MinIO CE`（改用 `RustFS >= 1.0.0 GA`）和 `pgBackRest`（改用 `WAL-G`），以及已废弃的 `HumanLayer` 旧 Python SDK（改用 `LangGraph interrupt()`）。
+   - 明确剔除已归档停更的 `MinIO CE`（改用 `RustFS >= 1.0.0 GA`）与已废弃的 `HumanLayer` 旧 Python SDK（改用 `LangGraph interrupt()`）；PostgreSQL 备份统一选用 `WAL-G`（Apache-2.0，ZSTD/LZ4 流式直推 RustFS；注：`pgBackRest` 仍在维护但本项目统一采用 `WAL-G`），ClickHouse 备份采用其原生 `BACKUP` / `RESTORE` 机制。
    - 安全基线锁定：`Keycloak >= 26.7.2`（推荐 `26.8`）、`Better Auth >= 1.6.5`；`Agentgateway` 统一承担 LLM + MCP 路由，去除独立 `LiteLLM Proxy`。
 2. **100% Dev/Prod 同构原则（Dev/Prod Parity）**：
    - 严禁本地开发与生产环境使用不同引擎（例如禁止本地用 `Better Auth / Taskiq / pgvector` 而生产切 `Keycloak / Temporal / Qdrant`）。

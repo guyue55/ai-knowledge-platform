@@ -39,19 +39,23 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "postgres" <<-EOSQL
     CREATE DATABASE flagsmith_db OWNER flagsmith_user;
 EOSQL
 
-# 2. 在业务库安装扩展，严格收口 app_runtime（无 CREATE 权限）与 cube_readonly（仅 SELECT）
+# 2. 在业务库安装扩展，严格收口 app_runtime（无 CREATE 权限）与 cube_readonly（仅限 analytics schema 只读）
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "app_db" <<-EOSQL
     CREATE EXTENSION IF NOT EXISTS vector;
     CREATE EXTENSION IF NOT EXISTS pg_bigm;
     REVOKE CREATE ON SCHEMA public FROM PUBLIC;
     GRANT USAGE, CREATE ON SCHEMA public TO app_migrator;
     GRANT USAGE ON SCHEMA public TO app_runtime;
-    GRANT USAGE ON SCHEMA public TO cube_readonly;
+    CREATE SCHEMA IF NOT EXISTS analytics AUTHORIZATION app_migrator;
+    GRANT USAGE ON SCHEMA analytics TO app_runtime;
+    GRANT USAGE ON SCHEMA analytics TO cube_readonly;
     ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA public
         GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_runtime;
     ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA public
         GRANT USAGE, SELECT ON SEQUENCES TO app_runtime;
-    ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA public
+    ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA analytics
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_runtime;
+    ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA analytics
         GRANT SELECT ON TABLES TO cube_readonly;
 EOSQL
 

@@ -12,8 +12,8 @@
 | :--- | :--- | :--- |
 | **Phase 0（Day 1–2）** | 首期核心 9 容器实机验收 + 独立依赖锁定 + SDD 规格就绪 | 9 核心容器全绿、独立非超管角色验收、`uv.lock`/`pnpm-lock.yaml` 锁定 |
 | **Phase 1（Week 1）** | 多租户 RLS + OpenFGA 私密项目模型 + OIDC + 向量版本化 Schema + **EDD 种子集** | 并发跨租户 0 泄露、私密项目隔离与撤权单测通过、30–50 题种子集就绪 |
-| **Phase 2（Week 2–3）** | **Walking Skeleton 权限问答闭环** → 增量入库 + 高精 RAG + Web 只读问答/Wiki | 撤权刷新/重问不可见、局部改稿零重嵌、墓碑即时不可见、种子集基线达标 |
-| **Phase 3（Week 4–5）** | 开启 `analytics/gateway/governance/observability` Profile：Cube 统计 + 沟通流飞轮 + 外部 MCP | Cube/DuckDB 口径对账 100% 精确、IM/会议进审核台、MCP 独立鉴权验收 |
+| **Phase 2（Week 2–3）** | **Walking Skeleton 权限问答闭环** → 通用 Push 入库（`raw`/`distill`/`auto` + `discard`）+ 高精 RAG + Web 只读问答/Wiki | 撤权刷新/重问不可见、外部源直推入库与去噪提炼达标、局部改稿零重嵌、墓碑即时不可见 |
+| **Phase 3（Week 4–5）** | 开启 `analytics/gateway/governance/observability` Profile：Cube 统计 + 审核自进化飞轮 + 外部 MCP | Cube（`analytics` schema + RLS）/DuckDB 口径对账 100% 精确、冲突进审核台、MCP 独立鉴权验收 |
 | **Phase 4（Week 6）** | 生产切流 + WAL-G 灾备 + **零停机重索引演练 + Shadow → Canary 灰度** | 回档演练通过、影子模式验证通过、CI 100–200 题全量评测与安全红队全绿 |
 
 ---
@@ -32,17 +32,16 @@
 
 ---
 
-## Phase 1：多租户安全底座、身份权限与网关治理（Week 1）
+## Phase 1：多租户安全底座、身份权限与种子评测基线（Week 1）
 
-**涉及目录**：`packages/shared-py/`、`services/api/migrations/`、`services/api/src/api/{auth,authz}/`、`infra/agentgateway/config.yaml`、`apps/web/src/{auth,layouts,features/governance}/`、`scripts/check-rls-isolation.py`。
+**涉及目录**：`packages/shared-py/`、`services/api/migrations/`、`services/api/src/api/{auth,authz}/`、`apps/web/src/{auth,layouts,features/governance}/`、`scripts/check-rls-isolation.py`、`evals/golden/`。
 
 - **任务清单**：
   1. **共享安全基建（`shared-py`）**：实现 PgBouncer 事务级连接上下文与强制 `SELECT set_config('app.tenant_id', :tid, true)` 封装、确定性 `UUIDv5` Chunk 指纹工具、OpenTelemetry Trace 透传。
-  2. **数据库与 RLS 迁移（含零停机重索引预设计）**：编写首批 Alembic 迁移（通过 `DIRECT_DATABASE_URL` 直连 `postgres:5432`），建立 `tenants`、`projects`、`folders`、`documents`、`document_state`、`document_chunks`（**强制包含 `embedding_model` 与 `embedding_version` 字段，禁止混用不同模型向量空间**）、`knowledge_reviews`、`audit_events` 表，**全部启用 `ENABLE` + `FORCE ROW LEVEL SECURITY`、Fail-Closed 策略与 `tenant_id` 前导复合索引**。
-  3. **认证与两段式授权**：后端集成 Keycloak JWKS 验签与 Subject 构造；实现 `OpenFGA v1.23` 两段式权限助手（容器层级粗过滤 + Top-K `BatchCheck`）。
-  4. **网关韧性与灰度接入**：在 `infra/agentgateway/config.yaml` 配置上游 LLM Provider、**指数退避带 Jitter**、**5 分钟错误率 >5% 熔断切备用模型** 与 **租户日 Token 硬预算**；接入 `Flagsmith` 客户端支持按租户灰度模型与检索策略。
-  5. **前端登录与权限管理骨架**：接入 `oidc-client-ts` + `react-oidc-context`（PKCE）、薄导航壳（Sidebar / Topbar / Command K）与租户/项目成员权限管理界面。
-  6. **Eval-Driven Development（EDD）前置建基线**：在写任何复杂 RAG 优化之前，先在 `evals/golden/` 整理 **30–50 道种子黄金评测集**（明确分 4 桶：单跳事实、多跳综合、越界拒答、无权限隔离），打通 `Ragas` 本地运行脚本。
+  2. **数据库与 RLS 迁移（含零停机重索引与 `analytics` schema 预设计）**：编写首批 Alembic 迁移（通过 `DIRECT_DATABASE_URL` 直连 `postgres:5432`），建立 `tenants`、`projects`、`folders`、`documents`、`document_state`（含 `(tenant_id, source_system, external_id)` 复合幂等键、`source_updated_at`、`ingest_mode`、`authority_tier`、`provenance`）、`document_chunks`（**强制包含 `embedding_model` 与 `embedding_version` 字段，禁止混用不同模型向量空间**）、`knowledge_reviews`、`audit_events` 及 `analytics.*` 分析视图/表，**全部启用 `ENABLE` + `FORCE ROW LEVEL SECURITY`、Fail-Closed 策略与 `tenant_id` 前导复合索引**。
+  3. **认证与两段式授权**：后端集成 Keycloak JWKS 验签（含外部系统 M2M Service Account / 租户级 API Key 鉴权）与 Subject 构造；实现 `OpenFGA v1.23` 两段式权限助手（容器层级粗过滤 + Top-K `BatchCheck`）与 PG ↔ OpenFGA 事务性 Outbox 同步。
+  4. **前端登录与权限管理骨架**：接入 `oidc-client-ts` + `react-oidc-context`（PKCE）、薄导航壳（Sidebar / Topbar / Command K）与租户/项目成员权限管理界面。
+  5. **Eval-Driven Development（EDD）前置建基线**：在写任何复杂 RAG 优化之前，先在 `evals/golden/` 整理 **30–50 道种子黄金评测集**（明确分 4 桶：单跳事实、多跳综合、越界拒答、无权限隔离），打通 `Ragas` 本地运行脚本。
 - **验收 Checkpoint**：
   - 运行 `scripts/check-rls-isolation.py`：并发交替模拟 Tenant A / Tenant B 复用 PgBouncer 同一物理连接，断言跨租户读写 0 泄露；
   - 缺失 `tenant_id` 的请求在 PG RLS 与 Cube `queryRewrite` 两层均返回 403/空集（Fail-Closed）；
@@ -56,9 +55,10 @@
 
 - **任务清单**：
   1. **Walking Skeleton 权限问答闭环（Week 2 前 2 天优先落地）**：用**两个租户 + 同租户私密项目**跑通“登录 → 上传 Markdown → 基础切块入库 → 授权混合检索 → `AG-UI 1.0` 带引用回答 → 撤权后刷新与重新提问均不可见”，立刻用种子集跑出 **Day-1 基线**，再逐项叠加 OCR、重排与 Contextual Retrieval 并量化收益。
-  2. **增量入库与冷启动导入（`ingestion-worker`）**：
-     - 实现 `document_state` SHA-256 去重 → `Docling` (`RapidOCR` 中文) / `MarkItDown` 解析 → 启用 `--profile governance` 接入 `Presidio` 脱敏 → Chunk 指纹（**计入 `chunker_version + context_version + embedding_version`**）→ **Anthropic Contextual Retrieval**（注：若上下文摘要依赖整篇文档，片段文字未变时仍须按版本重算）→ 写入 `pgvector`；
-     - 实现 **历史存量文档批量导入脚本** 与 **两段式墓碑删除**（删除/归档立即置 `TOMBSTONE` 屏蔽检索，夜间 `Taskiq` 定时批量物理清理向量与 RustFS 对象）。
+  2. **通用推送入库 API 与增量管线（`api/domains/ingest/` + `ingestion-worker`）**：
+     - 严格按 [通用推送入库 API 规范](../../specs/universal-ingestion-api/requirements.md) 实现源无关统一接口（`POST /v1/ingest`、`POST /v1/ingest/batch`、`DELETE`、`PUT .../acl`、`GET /jobs/{id}`），外部工单/文档/历史数据统一通过该接口推送，不在平台内硬编码渠道代码；
+     - 实现 `(tenant_id, source_system, external_id)` 幂等与 `source_updated_at` 乱序拦截 → `raw`（`Docling`/`RapidOCR` 原文切块）/ `distill`（强制 `Presidio` 脱敏 → LLM 提炼标准知识卡 → `discard` 无效记录过滤与事实核验）/ `auto` 路由 → Chunk 指纹（计入 `chunker_version + context_version + embedding_version`，禁止跨项目共享物理 Chunk 行）→ **Anthropic Contextual Retrieval**（可选实测）→ 写入 `pgvector`；
+     - 实现指数退避重试 + **死信队列（DLQ，删除/撤权事件 P0 告警）** 与 **两段式墓碑删除**（删除/归档立即置 `TOMBSTONE` 屏蔽检索，夜间 `Taskiq` 定时批量物理清理向量与 RustFS 对象）。
   3. **高精混合检索与自愈（`api/rag/`）**：
      - 实现 `pgvector` + `pg_bigm` 混合检索 + Rerank + OpenFGA 两段式过滤（强过滤选择性下对照精确基线）；
      - 实现 **空召回自动 Query Rewrite 二次检索**，将 **`0.7` 拒答阈值作为待校准假设** 用中文真实样本量化误答与误拒率；**语义答案缓存延后至撤权与文档版本失效可验证后再开启**。
@@ -81,13 +81,13 @@
 **涉及目录**：`semantic/cube/model/`、`services/api/src/api/{analytics,agents/graph,agents/quarantined.py,mcp,observability}/`、`services/ingestion/src/ingestion/asr.py`、`apps/web/src/features/{review,analytics}/`、`evals/`。
 
 - **任务清单**：
-  1. **按需启用扩展 Profiles**：启用 `--profile observability --profile analytics --profile gateway --profile governance`，并在需要时追加 `OpenSandbox 1.3.1`、`Speaches`（ASR）与 `Novu`。
+  1. **按需启用扩展 Profiles 与网关/灰度治理**：启用 `--profile observability --profile analytics --profile gateway --profile governance`，并在需要时追加 `OpenSandbox 1.3.1`、`Speaches`（ASR）与 `Novu`；在 `infra/agentgateway/config.yaml` 配置上游 LLM Provider、**指数退避带 Jitter**、**5 分钟错误率 >5% 熔断切备用模型**与**租户日 Token 硬预算**；接入 `Flagsmith` 客户端支持按租户灰度模型与检索策略。
   2. **确定性统计与多年趋势分析**：
-     - 固定经营指标**首选 `Cube`**（`CUBEJS_DEV_MODE=false` + 独立只读角色 `cube_readonly` + 后端签发受信租户 JWT + `queryRewrite` 全路径拦截），模型只生成受控指标、维度与时间范围，并逐一验收 REST、SQL 与预聚合路径；
+     - 固定经营指标**首选 `Cube`**（`CUBEJS_DEV_MODE=false` + `cube_readonly` 仅限 `analytics` schema + `driverFactory` 事务级 `SET LOCAL app.tenant_id` RLS + 后端签发受信租户 JWT + `queryRewrite` 全路径拦截），模型只生成受控指标、维度与时间范围，并逐一验收 REST、SQL 与预聚合路径；
      - `DuckDB` + `SQLGlot` + `OpenSandbox`（限制网络/文件/扩展/资源，仅接触授权数据）用于确有需求的临时探索，两条路径共用口径并对账；
      - 前端接入 `Apache ECharts v6` 动态渲染多年对比与趋势图。
-  3. **沟通流捕获与可控自进化飞轮**：
-     - 接入 IM 群聊 Webhook/定时摘要、`Speaches` 会议录音转写、以及 Web 对话纠偏“一键沉淀”，经 `Presidio` 脱敏与**来源权威层级/双时间轴（`valid_from / valid_to / superseded_by`）冲突检测**生成候选知识卡片；
+  3. **外部源持续捕获与可控自进化飞轮**：
+     - 外部业务源（如工单结案 Webhook、IM 摘要、会议转写推送、Web 对话纠偏“一键沉淀”）统一调用 `POST /v1/ingest`（`ingest_mode=distill`），经 `Presidio` 脱敏、`discard` 质量门禁与**来源权威层级（`official > curated > reference`）/双时间轴（`valid_from / valid_to / superseded_by`）冲突检测（语义近邻召回 + NLI/LLM 判定）**生成候选知识卡片；
      - 前端上线 `Refine v5 + TanStack Table v9` **知识待审草稿箱与冲突裁决台**（基于 `LangGraph interrupt()` HITL 确认）；
      - 实现反馈闭环：前端赞/踩写入 `Langfuse v4` Scores API，夜间 `Taskiq` 任务自动统计高踩率条目执行 `downrank`，并对超过 TTL 未复核知识通过 `Centrifugo` / `Novu` 发送过期提醒；同步展示飞轮 5 大健康指标（检索精度、过期率、冲突率、纠偏耗时、采纳率）。
   4. **有界自主 Agent 与外部 MCP 开放**：

@@ -17,7 +17,7 @@
 | **直接用开源** | 前端 AI 对话交互与流式协议 | **直接集成** | AG-UI 1.0 协议、Vercel AI SDK、Assistant-UI / CopilotKit 已标准化 |
 | **直接用开源** | 富文本 / Markdown / 协同 Wiki 编辑器 | **直接集成** | 光标协同、Slash 命令、表格嵌套极耗工时，直接集成 Tiptap / BlockNote |
 | **直接用开源** | 对象存储（S3 兼容） | **直接集成** | ⚠️ **MinIO CE 已于 2026 年归档停更**，新项目改用 RustFS / SeaweedFS |
-| **直接用开源** | 实时推送 / 多渠道通知 / 图表 / 可观测 | **直接集成** | Centrifugo / Novu / ECharts / SigNoz + ClickHouse 开箱即用 |
+| **直接用开源** | 实时推送 / 多渠道通知 / 图表 / 可观测 | **直接集成** | Centrifugo / Novu / ECharts / Langfuse + ClickHouse 开箱即用 |
 | **必须自研** | 领域数据模型、业务指标口径、审核审批业务流、知识治理闭环 | **核心壁垒** | 只有这些决定企业独有的业务效率、数据准确度与组织护城河 |
 
 ---
@@ -41,7 +41,7 @@
 
 | 工具 | 仓库地址 | 开源协议 | 适用场景与选型建议 |
 | :--- | :--- | :--- | :--- |
-| **OpenFGA** ⭐文档权限首选 | [openfga/openfga](https://github.com/openfga/openfga) | **Apache-2.0** | CNCF 项目，Google Zanzibar 模型，天然适合“组织 → 项目 → 文件夹 → 文档”继承权限与批量反向查询（用于 RAG 前置过滤） |
+| **OpenFGA** ⭐文档权限首选 | [openfga/openfga](https://github.com/openfga/openfga) | **Apache-2.0** | CNCF 项目，Google Zanzibar 模型，天然适合“租户 → 项目 → 文件夹 → 文档”继承权限与两段式过滤（容器粗过滤 + `BatchCheck`） |
 | **SpiceDB** | [authzed/spicedb](https://github.com/authzed/spicedb) | **Apache-2.0**（核心）/ 商业（企业附加） | 同样基于 Zanzibar 模型，强一致性保障（ZedToken）极严谨 |
 | **OPA (Open Policy Agent)** | [open-policy-agent/opa](https://github.com/open-policy-agent/opa) | **Apache-2.0** | CNCF 毕业项目，通用 Rego 策略引擎，适合 API 网关层与 AI 工具调用前的规则校验 |
 | **Casbin** | [apache/casbin](https://github.com/apache/casbin) | **Apache-2.0** | 嵌入式库（Python/Go/Node），适合单体应用内实现标准 RBAC/ABAC，零外部服务依赖 |
@@ -100,7 +100,7 @@
 
 | 工具 | 仓库地址 | 2026 最新版本 | 开源协议 | 选型建议 |
 | :--- | :--- | :--- | :--- | :--- |
-| **RustFS** ⭐MinIO 替代首选 | [rustfs/rustfs](https://github.com/rustfs/rustfs) | `v1.0.x` (如 `1.0.7`) | **Apache-2.0** | Rust 编写，完全兼容 S3 协议与 MinIO 数据迁移，自带现代化 Web 控制台，内存安全且协议干净 |
+| **RustFS** ⭐MinIO 替代首选 | [rustfs/rustfs](https://github.com/rustfs/rustfs) | `v1.0.1` (`1.0.x GA`) | **Apache-2.0** | Rust 编写，完全兼容 S3 协议与 MinIO 数据迁移，自带现代化 Web 控制台，内存安全且协议干净 |
 | **SeaweedFS** | [seaweedfs/seaweedfs](https://github.com/seaweedfs/seaweedfs) | 持续迭代 | **Apache-2.0**（核心） | 极擅长海量小文件（<1MB）与 AI 数据湖（支持 Iceberg/Lance 桶），非常成熟 |
 | **Garage** | [Deuxfleurs/garage](https://github.com/Deuxfleurs/garage) | `v2.3.x`–`v2.6.0` | **⚠️ AGPL-3.0** | 极轻量、多节点跨地域分布，适合低资源自托管，注意 AGPL-3.0 协议 |
 
@@ -119,14 +119,14 @@
 
 ---
 
-## 三、 新项目“全栈不重复造轮子”推荐参考配置
+## 三、 新项目“全栈不重复造轮子”拍板底座（对齐《唯一拍板实施蓝图》）
 
-结合上一份 AI 知识引擎文档与本文基础设施选型，若以 **商业闭源安全（全 MIT / Apache-2.0）+ 低运维起步** 为原则，可直接锁定如下底座：
+结合上一份 AI 知识引擎文档与本文基础设施选型，以 **商业闭源安全（全 MIT / Apache-2.0）+ 全环境同构** 为原则，锁定如下底座：
 
-- **认证与权限**：`Keycloak`（或 TS 全栈用 `Better Auth`）+ `OpenFGA`（文档/项目细粒度权限）
-- **网关与协议**：`Agentgateway`（统一 LLM + MCP + A2A）+ `FastMCP`
-- **异步工作流**：`Taskiq`（轻任务）+ `Temporal`（长周期/审批/文档批量管线）
-- **前端体验层**：`Assistant-UI` + `AG-UI 1.0` + `Tiptap v3`（知识编辑）+ `Apache ECharts v6`（分析图表）
-- **存储与观测**：`PostgreSQL (pgvector)` + `RustFS`（替代 MinIO）+ `ClickHouse` / `SigNoz` + `Centrifugo` + `Novu`
+- **认证与权限**：`Keycloak 26.8`（单租户轻 SaaS 可全环境选 `Better Auth`）+ `OpenFGA v1.23`（项目默认私密，租户 → 项目 → 文件夹 → 文档）
+- **网关与协议**：`Agentgateway v1.8`（统一 LLM + MCP + A2A）+ `FastMCP v4.2`
+- **异步工作流**：全环境统一 **`Taskiq 1.2`**（基于 Valkey；仅在出现跨数天分布式事务补偿时升级 `Temporal`）
+- **前端体验层**：`Refine v5` + `Assistant-UI` + `AG-UI 1.0` + `Tiptap v3`（知识编辑）+ `Apache ECharts v6`（分析图表）
+- **存储与观测**：`PostgreSQL 17 (pgvector + pg_bigm)` + `PgBouncer` + `Valkey 8` + `RustFS 1.0.1` + `ClickHouse` + `Langfuse (MIT 核心)` + `Centrifugo v6`（`Novu` 按需追加）
 
 > 按此配置，团队只需专注开发：**业务领域表结构、语义指标口径字典、知识确认审核流（HITL）与业务前端界面**，其余基础设施全部使用 2026 年最新且协议干净的成熟开源标准件。

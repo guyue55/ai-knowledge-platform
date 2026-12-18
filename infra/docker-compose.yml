@@ -16,8 +16,15 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
-      - keycloak
-      - openfga
+      keycloak:
+        condition: service_healthy
+      openfga:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
 
   postgres:
@@ -75,6 +82,7 @@ services:
     restart: unless-stopped
 
   valkey:
+    # 标准 Valkey 用于 Taskiq 队列与常规缓存；Phase 3+ 启用语义向量缓存时需切换为 valkey/valkey-bundle
     image: valkey/valkey:8.0
     ports:
       - "127.0.0.1:6379:6379"
@@ -150,6 +158,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /auth/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
     restart: unless-stopped
 
   openfga-migrate:
@@ -180,6 +194,11 @@ services:
         condition: service_healthy
       openfga-migrate:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=127.0.0.1:8081"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
     restart: unless-stopped
 
   # ── 以下服务按阶段通过 --profile 按需启用 ──────────────────────────────
@@ -225,7 +244,7 @@ services:
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
       CLICKHOUSE_CLUSTER_ENABLED: "false"
       REDIS_CONNECTION_STRING: redis://valkey:6379
-      NEXTAUTH_URL: http://localhost:3001
+      NEXTAUTH_URL: ${LANGFUSE_NEXTAUTH_URL}
       NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET}
       SALT: ${LANGFUSE_SALT}
       ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY}

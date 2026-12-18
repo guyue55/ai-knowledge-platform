@@ -1,7 +1,7 @@
 # 全栈版本锁定与 Docker 镜像部署指南
 
 > **核查基准时间**：2026 年 12 月
-> **适用范围**：`/Users/apple/Project/Git/AI知识库` 立项初始化、Docker Compose 本地/单机部署及 Kubernetes 生产部署。
+> **适用范围**：本仓库项目立项初始化、Docker Compose 本地/单机部署及生产同构部署。
 > **核心原则**：严禁在生产环境使用浮动 `:latest` 标签；所有核心组件均已核实官方 Registry 地址、安全基线版本与部署踩坑点。
 
 ---
@@ -11,15 +11,15 @@
 | 模块 | 组件 | 官方镜像与推荐 Tag | 默认端口 | 关键部署与避坑注意 |
 | :--- | :--- | :--- | :--- | :--- |
 | **业务/向量库** | **PostgreSQL + pgvector** | `pgvector/pgvector:0.8.7-pg17` 或 `0.8.7-pg18` | `5432` | ⚠️ **PG18+ 容器卷挂载路径已改为 `/var/lib/postgresql`**（不再是 `/var/lib/postgresql/data`）；中文全文检索需在自定义 Dockerfile 中编译安装 `pg_bigm` / `zhparser` |
-| **大规模向量库** | **Qdrant** | `qdrant/qdrant:v1.20.3`（无特权：`v1.20.2-unprivileged`） | `6333` (HTTP) / `6334` (gRPC) | 起步期可用 `pgvector` 合并省容器，超百万向量再启 Qdrant |
-| **缓存/消息队列** | **Valkey**（替代 Redis） | `valkey/valkey:8`（或锁定具体补丁 Tag） | `6379` | BSD-3-Clause 完全开源，与 Redis 协议 100% 兼容，供 Taskiq、Centrifugo、Langfuse 共用 |
-| **OLAP/审计日志** | **ClickHouse** | `clickhouse/clickhouse-server:lts`（推荐锁定具体 `25.12`/`26.8` LTS） | `8123` (HTTP) / `9000` (Native) | 供 **Langfuse v4** 观测与业务审计流水**共用**，最低预留 **8 GiB RAM** |
-| **对象存储 (S3)** | **RustFS** | `rustfs/rustfs:<1.0.x 稳定Tag>` | `9000` (S3) / `9001` (Console) | Apache-2.0；需设 `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` / `RUSTFS_CONSOLE_ENABLE=true`；S3 Tables 等 Preview 特性暂勿用于生产核心 |
-| **实时推送** | **Centrifugo** | `centrifugal/centrifugo:v6` | `8000` | 需挂载 `config.json`；承接站内 WebSocket/SSE 通知 |
-| **身份认证 (IdP)** | **Keycloak** | `quay.io/keycloak/keycloak:26.8` | `8080` | **安全基线必须 `>= 26.7.2`**（修复 CVSS 9.1 密码重置接管漏洞）；生产使用 `start --optimized` 配合 PG |
+| **大规模向量库（按需）** | **Qdrant** | `qdrant/qdrant:v1.20.3`（无特权：`v1.20.2-unprivileged`） | `6333` (HTTP) / `6334` (gRPC) | **不在默认 Compose 内**；先用 `pgvector` 合并省容器，仅当性能评审点触发瓶颈时再拆出 |
+| **缓存/消息队列** | **Valkey**（替代 Redis） | `valkey/valkey:8.0`（Phase 3+ 语义缓存切 `valkey-bundle`） | `6379` | BSD-3-Clause 完全开源，与 Redis 协议 100% 兼容，供 Taskiq、Centrifugo、Langfuse 共用 |
+| **OLAP/审计日志** | **ClickHouse** | `clickhouse/clickhouse-server:25.12` | `8123` (HTTP) / `9000` (Native) | 供 **Langfuse v4** 观测与业务审计流水**共用**（开发机配 `low-memory.xml` 限 3.5G；生产最低预留 8 GiB RAM） |
+| **对象存储 (S3)** | **RustFS** | `rustfs/rustfs:1.0.1` | `9000` (S3) / `9001` (Console) | Apache-2.0；需设 `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` / `RUSTFS_CONSOLE_ENABLE=true`；S3 Tables 等 Preview 特性暂勿用于生产核心 |
+| **实时推送** | **Centrifugo** | `centrifugal/centrifugo:v6` | `8000` | 通过环境变量或 `config.json` 配置；承接站内 WebSocket/SSE 通知 |
+| **身份认证 (IdP)** | **Keycloak** | `quay.io/keycloak/keycloak:26.8` | `8080` | **安全基线必须 `>= 26.7.2`**（修复 CVSS 9.1 密码重置接管漏洞）；本地 `start`，生产使用 `start --optimized` 配合 PG |
 | **细粒度权限** | **OpenFGA** | `openfga/openfga:v1.23.0` | `8080` (HTTP) / `8081` (gRPC) | 接同一套 PostgreSQL 持久化；RAG 务必走“容器粗过滤 + `BatchCheck`” |
-| **AI & MCP 网关** | **Agentgateway** | `cr.agentgateway.dev/agentgateway:v1.8.1`（K8s Helm：`cr.agentgateway.dev/charts/agentgateway`） | 按配置监听（如 `3000`） | 同时承担 LLM 模型路由与 MCP/A2A 网关，**替代独立 LiteLLM Proxy** 减少 CVE 暴露面 |
-| **长时工作流** | **Temporal** | 快速启动：`temporalio/auto-setup:1.32`<br>生产：拆分 `temporalio/server` + `temporalio/ui` | `7233` (gRPC) / `8233` (Web UI) | 用于批量文档解析、夜间记忆整理、跨天人工审批状态机 |
+| **AI & MCP 网关** | **Agentgateway** | `cr.agentgateway.dev/agentgateway:v1.8.1` | `3000` | 承担 LLM 模型路由与 MCP/A2A 网关，**替代独立 LiteLLM Proxy** 减少 CVE 暴露面 |
+| **长时工作流（按需）** | **Temporal** | `temporalio/auto-setup:1.32`（生产拆 `server` + `ui`） | `7233` (gRPC) / `8233` (Web UI) | **不在默认 Compose 内**；默认统一用 `Taskiq 1.2`，仅在出现跨数天分布式事务补偿时引入 |
 | **灰度开关** | **Flagsmith** | `flagsmith/flagsmith:<v2.295+>` | `8000` | BSD-3-Clause；单容器内置 API + 管理台（生产可连 Postgres） |
 | **AI 可观测 (v4)** | **Langfuse** | `docker.io/langfuse/langfuse:4.72.0`<br>`docker.io/langfuse/langfuse-worker:4.72.0` | `3000` | Web 与 Worker **必须共享一致的 `SALT`、`ENCRYPTION_KEY` 与 RustFS 凭据**；商用分发须仅使用 MIT 开源核心（避开 `ee/` 商业许可特性） |
 | **PII 脱敏** | **Presidio** | `ghcr.io/data-privacy-stack/presidio-analyzer:2.2.366`<br>`ghcr.io/data-privacy-stack/presidio-anonymizer:2.2.366` | 容器内 `3000`（建议映射 `5001`/`5002`） | 中文脱敏需配置中文 NLP 模型或自定义正则/识别器 |
@@ -68,7 +68,7 @@
 - `Valkey`：业务缓存 + `Taskiq` + `Centrifugo` + `Langfuse` 队列；
 - `ClickHouse LTS`：业务审计事件 + `Langfuse` Traces/Scores；
 - `RustFS`：企业文档/Parquet + `Langfuse` Exports/Media。
-- **网关统一收口**：所有外部流量与 MCP 客户端请求统一先过 `Agentgateway`，完成 JWT/OIDC 校验、限流与路由后再进入内部微服务。
+- **入口与网关分工**：Caddy 作为唯一公网入口负责自动 HTTPS、SPA 静态托管与路径分流（`/api/*`、`/ag-ui/*` 转发 `api-orchestrator`，`/auth*` 转发 `keycloak`）；外部 MCP 流量（`/mcp*`、`/.well-known/*`）与内部出站 LLM 调用统一经 `Agentgateway` 治理。
 
 
 ---
@@ -80,7 +80,7 @@
 | 模块 | 推荐开源组件 | 仓库 / 官方镜像 | 协议 | 关键版本与选型说明 |
 | :--- | :--- | :--- | :--- | :--- |
 | **外层 HTTPS / SPA 入口** | **Caddy** 或 **Traefik** | `caddyserver/caddy` / `traefik` | **Apache-2.0** (Caddy) / **MIT** (Traefik) | 负责自动 HTTPS/TLS、前端 SPA 静态托管与路径分流（`/mcp` 与 LLM 流量转发至 `Agentgateway`） |
-| **PG 连接池** | **PgBouncer** | `edoburu/pgbouncer` 或 `percona/percona-pgbouncer` | **ISC** (核心) / **MIT** | **必配**：业务、OpenFGA、Keycloak、Langfuse 共用 PG 时必须经过 PgBouncer（Transaction Pooling）防连接数打满 |
+| **PG 连接池** | **PgBouncer** | `edoburu/pgbouncer:v1.26.2-p0` | **ISC** (核心) / **MIT** | **必配**：高并发运行时流量（`api`/`ingestion` `app_runtime`、`openfga`、`cube`）经 PgBouncer 事务池；`keycloak`/`langfuse`/`flagsmith` 与 Alembic 迁移直连 `postgres:5432` 避开 Liquibase/DDL 事务池死锁 |
 | **数据库/OLAP 灾备** | **WAL-G** | [wal-g/wal-g](https://github.com/wal-g/wal-g) | **Apache-2.0**（⚠️ 避开 GPL 的 LZO，用 ZSTD/LZ4） | 支持 **PostgreSQL + ClickHouse** 增量备份直推 RustFS；⚠️ **避坑：原 `pgBackRest` 已于 2026 年 4 月正式归档停更，新项目严禁选用** |
 | **私有化 Embedding / Rerank** | **Hugging Face TEI** | `ghcr.io/huggingface/text-embeddings-inference` | **Apache-2.0** | Rust 高性能推理（`:cpu-latest` 或 CUDA 标签如 `:89-1.9.4`），直接挂载 `BAAI/bge-m3` 与 `bge-reranker`，无需自写 PyTorch 服务 |
 | **私有化 LLM 推理** | **vLLM** | `vllm/vllm-openai` / `ghcr.io/vllm-project/vllm` | **Apache-2.0** | 需要内网离线/私有化大模型推理时的标准件，原生暴露 OpenAI 兼容接口给 `Agentgateway` |
@@ -126,7 +126,7 @@
 | `caddy` | `80`, `443` | `80:80`, `443:443` | **是（唯一对外入口）** |
 | `web-frontend` | `5173` (dev) / 静态产物 | `5173:5173` (dev) | 否（由 Caddy 托管/反代） |
 | `api-orchestrator` (FastAPI) | `8000` | `8000:8000` | 否（经 Caddy `/api/*`） |
-| `agentgateway` | `3000` (或配置端口) | `8088:3000` | 否（经 Caddy `/mcp` 与 `/ai/*`） |
+| `agentgateway` | `3000` (或配置端口) | `8088:3000` | 否（经 Caddy `/mcp*` 与 `/.well-known/*`） |
 | `keycloak` | `8080` | `8081:8080` | 否（经 Caddy `/auth/*`） |
 | `openfga` | `8080` (HTTP), `8081` (gRPC) | `8082:8080`, `8083:8081` | 否（纯内网） |
 | `pgbouncer` | `5432` | `6432:5432` | 否（纯内网） |

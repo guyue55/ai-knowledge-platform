@@ -62,5 +62,28 @@ module.exports = {
     return query;
   },
 
+  // 4. 在单连接只读事务中绑定 PostgreSQL RLS 上下文，兼容 PgBouncer transaction pooling
+  driverFactory: async ({ securityContext }) => {
+    const tenantId = requireTenantId(securityContext);
+    const { PostgresDriver } = require('@cubejs-backend/postgres-driver');
+    const driver = new PostgresDriver({ readOnly: true });
+    driver.query = async (sql, values) => {
+      const client = await driver.pool.connect();
+      try {
+        await client.query('BEGIN READ ONLY');
+        await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+        const res = await client.query(sql, values || []);
+        await client.query('COMMIT');
+        return res.rows;
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
+    };
+    return driver;
+  },
+
   scheduledRefreshContexts: async () => [],
 };

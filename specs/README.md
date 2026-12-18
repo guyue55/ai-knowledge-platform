@@ -5,3 +5,7 @@
 1. `requirements.md`：明确目标、`MUST` / `MUST NOT` 边界、权限与多租户要求；
 2. `plan.md`：模块拆分、数据表/OpenFGA/Cube 影响面与回滚方案；
 3. `validation.md`：可自动化的单元测试、集成测试（含 RLS 隔离）与 Evals 验收清单。
+
+## 已沉淀规格
+
+- [通用推送入库 API 与 LLM 提炼管线规范](universal-ingestion-api/requirements.md)（源无关统一入库契约、`raw`/`distill`/`auto` 模式、`discard` 质量门禁、双轨存储与可靠性护栏）

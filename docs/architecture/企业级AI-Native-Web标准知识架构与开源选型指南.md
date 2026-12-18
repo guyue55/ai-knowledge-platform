@@ -1,7 +1,7 @@
 # 企业级 AI-Native Web 标准知识架构与开源技术选型指南
 
 > **调研基准时间**：2026 年 12 月
-> **适用场景**：从零构建全面接入 AI 与 Agent 的新一代企业级 Web 系统（覆盖高精知识问答、结构化统计/跨年对比分析、沟通与工作流知识自进化沉淀、多租户严格权限隔离）。
+> **文档定位**：行业开源生态选型参考；本项目唯一拍板落地组合与镜像版本以 [唯一拍板实施蓝图.md](./唯一拍板实施蓝图.md) 及 [通用推送入库 API 规范](../../specs/universal-ingestion-api/requirements.md) 为准。
 > **核心原则**：不重复造轮子、关键能力优先集成成熟开源生态、规避协议（License）传染坑与大模型幻觉陷阱。
 
 ---
@@ -9,14 +9,14 @@
 ## 一、 核心设计理念（为什么传统 RAG 撑不起企业级应用）
 
 1. **双引擎分治，绝不让文档向量库硬算数学**
-   - 规章、SOP、经验复盘走 **分层上下文检索 + 图谱/时序记忆**；
-   - 年度总结、多年成绩、销量对比、趋势分析走 **语义口径层 + 确定性 SQL / Python 沙箱计算**（禁止 LLM 心算）。
+   - 规章、SOP、经验复盘走 **混合检索（`pgvector + pg_bigm`）+ 版本链/权威分级**；
+   - 年度总结、多年成绩、销量对比、趋势分析走 **语义口径层（Cube）+ 确定性 SQL / Python 沙箱计算**（禁止 LLM 心算）。
 2. **写入期“编译治理”，而非原样堆垃圾**
-   - 入库时即完成版面结构化、上下文增强头（Contextual Header）、L0 摘要/L1 大纲/L2 原文分层、以及时间有效期标注。
+   - 通过源无关的 **通用推送入库 API（`POST /v1/ingest`）** 统一接收外部数据，按 `raw`/`distill`/`auto` 模式分流：正式文档保真切块，低信噪比过程记录经脱敏 + LLM 提炼 + `discard` 质量门禁后再入库。
 3. **权限前置硬过滤（Pre-filtering）**
-   - 租户、组织、角色与文档级 ACL 必须在向量/全文/图谱召回**之前**生效，绝不允许先召回 Top-K 再过滤。
-4. **Capture-on-Flow + 可控自进化**
-   - 从 IM 群聊、会议纪要、工单结案、用户纠偏中异步提炼知识，但必须经过**冲突检测 + 人工确认草稿箱**才进入正式真相层，避免错误自我强化（Memory Poisoning）。
+   - 租户、项目、文件夹级 ACL 必须在向量/全文召回**之前**生效（容器粗过滤 + Top-K `BatchCheck`），绝不允许先召回 Top-K 再过滤。
+4. **通用推送捕获 + 可控自进化**
+   - 外部系统（工单、IM、会议转写、对话纠偏）统一推送至通用入库 API 异步提炼知识，但必须经过 **Presidio 脱敏 + `discard` 门禁 + 冲突检测 + 人工确认草稿箱** 才进入正式真相层，避免错误自我强化（Memory Poisoning）。
 
 ---
 
@@ -36,16 +36,16 @@
 └───────────────────┬──────────────────────────────────────┬───────────────────────────────┘
                     ▼                                      ▼
 ┌───────────────────────────────────────┐  ┌───────────────────────────────────────────────┐
-│ 第 3A 层：非结构化知识与自进化记忆引擎 │  │ 第 3B 层：结构化统计分析与语义层                 │
-│ · 解析：Docling / Unstructured / RAGFlow│  │ · 指标口径：dbt MetricFlow / Cube / YAML      │
-│ · 检索：pgvector/Qdrant + BGE + Graphiti│  │ · 校验与执行：SQLGlot + DuckDB + OpenSandbox │
-│ · 记忆进化：OpenViking / Mem0 / Letta  │  │ · 黄金查询沉淀：Vanna                          │
-│ · 时序图谱：Graphiti / Cognee          │  └───────────────────────────────────────────────┘
+│ 第 3A 层：非结构化知识与自进化引擎     │  │ 第 3B 层：结构化统计分析与语义层                 │
+│ · 接入：通用 Push API (raw/distill)    │  │ · 指标口径：Cube (analytics schema + RLS)       │
+│ · 解析：Docling (RapidOCR) / MarkItDown│  │ · 校验与执行：SQLGlot + DuckDB + OpenSandbox     │
+│ · 检索：pgvector + pg_bigm + Rerank    │  └───────────────────────────────────────────────┘
+│ · 治理：PG 版本链 + 权威分级 + Refine  │
 └───────────────────┬───────────────────┘                          │
                     └──────────────────────────────┬───────────────┘
                                                    ▼
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
-│ 第 4 层：存储与同步底座 — PostgreSQL (RLS 权限真相) + 对象存储 (S3/OSS) + Airbyte/Nango  │
+│ 第 4 层：存储与权限底座 — PostgreSQL (RLS) + OpenFGA + Valkey + RustFS                   │
 └──────────────────────────────────────────────────────────┬───────────────────────────────┘
                                                            ▼
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
@@ -147,24 +147,20 @@
 
 ---
 
-## 四、 推荐落地组合（可直接立项的“黄金选型”）
+## 四、 本项目拍板落地组合（对齐《唯一拍板实施蓝图》）
 
-### 方案 1：企业级商业闭源安全栈（零 AGPL/ELv2 传染风险，MVP → 千万级平滑演进）
-- **Web 后端与业务库**：`FastAPI` + `PostgreSQL (RLS + pgvector v0.8)` + `Redis`
-- **文档解析**：`Docling` (MIT) + `MarkItDown` (MIT)
-- **向量扩展（超百万后拆分）**：`Qdrant` (Apache-2.0) + `FlagEmbedding BGE-Reranker` (MIT)
-- **记忆与时序图谱**：`Mem0` (Apache-2.0) + `Graphiti` (Apache-2.0) + 自研轻量 L0/L1/L2 摘要表
-- **统计与趋势分析**：`Cube` (Apache-2.0) + `DuckDB` (MIT) + `SQLGlot` (MIT) + `OpenSandbox` / `gVisor` (Apache-2.0)
-- **编排、网关与协议**：`LangGraph` (MIT) + `Agentgateway` (Apache-2.0) + `FastMCP` (Apache-2.0)
-- **可观测、评测与脱敏**：`Langfuse` (MIT) + `DeepEval` / `Ragas` (Apache-2.0) + `Presidio` (MIT)
+### 唯一拍板栈：企业级商业闭源安全栈（零 AGPL/ELv2 传染风险，全环境同构）
+- **Web 后端与业务库**：`FastAPI` + `PostgreSQL 17 (RLS + pgvector 0.8.7 + pg_bigm)` + `PgBouncer` + `Valkey 8`
+- **通用入库与解析**：统一 `POST /v1/ingest`（`raw`/`distill`/`auto` + `discard` 门禁）+ `Docling (RapidOCR)` (MIT) + `MarkItDown` (MIT) + `Presidio` (MIT)
+- **检索与治理**：`pgvector + pg_bigm` 混合检索 + `OpenFGA` 两段式权限过滤 + PG 版本链/双时间轴（`valid_from`/`valid_to`/`superseded_by`）+ `Refine` 审核台（按性能评审点决定后续是否按需拆 `Qdrant`）
+- **统计与趋势分析**：`Cube v1.8.35` (Apache-2.0，仅限 `analytics` schema + RLS) + `DuckDB` (MIT) + `SQLGlot` (MIT) + `OpenSandbox` / `gVisor` (Apache-2.0)
+- **编排、网关与协议**：`LangGraph` (MIT) + `Taskiq` (MIT) + `Agentgateway` (Apache-2.0) + `FastMCP` (Apache-2.0)
+- **可观测与评测**：`Langfuse` (MIT 核心) + `DeepEval` / `Ragas` (Apache-2.0)
 
-### 方案 2：内部自用 / 追求极致开箱即用上下文 OS（独立服务隔离部署）
-- 在方案 1 基础上，把知识+记忆+技能目录层直接交给 **`OpenViking`**（以独立容器服务运行并通过 MCP/API 对接），复杂 PDF 解析可挂载 **`RAGFlow v1.0`**，大幅减少自研上下文分层与轨迹反思代码量。
+> 说明：上表中的 `OpenViking`（AGPL-3.0）、`Graphiti`/`Mem0`、`dbt MetricFlow`/`Vanna`、`Airbyte`/`Nango`（ELv2）均仅作行业调研对比参考，**不纳入本项目默认落地栈**。
 
 ---
 
-## 五、 实施阶段建议（避免一上来过度工程化）
+## 五、 实施阶段指引
 
-1. **Phase 1（MVP，1–3 周）**：`PostgreSQL (pgvector)` + `Docling` + `DuckDB` + `SQLGlot` + `LangGraph` + `Agentgateway` + `FastMCP` + `Langfuse`。先跑通“权限隔离检索 + 确定性统计分析 + Web 与 MCP 统一调用”。
-2. **Phase 2（知识沉淀飞轮，4–6 周）**：接入 `Presidio` 自动脱敏、`Graphiti` / `Mem0`（或 `OpenViking`）捕获沟通与会话经验，并在 Web 端上线「待审知识草稿箱」与“引用赞/踩”降权闭环。
-3. **Phase 3（规模与质量护城河）**：接入 `Ragas` / `DeepEval` 黄金评测集进 CI/CD；数据上百万后把向量拆至 `Qdrant`，按需挂载 `Airbyte` 连接外部数据源。
+详细 Phase 0 → Phase 4 分阶段实施计划与退出门槛统一见 [MVP 开发实施计划](../plans/2026-12-17-mvp-implementation-plan.md)。

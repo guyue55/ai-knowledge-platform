@@ -11,9 +11,14 @@ from ingestion.redaction import redact_payload, redact_text_local
 IngestMode = Literal["raw", "distill", "auto"]
 
 # 过程性噪声/未结案标记（用于 auto 分类与 discard 门禁）
-_UNRESOLVED_STATUSES = frozenset({"open", "in_progress", "pending", "cancelled", "wontfix"})
+_UNRESOLVED_STATUSES = frozenset(
+    {"open", "in_progress", "pending", "reviewing", "draft", "cancelled", "wontfix"}
+)
 _SMALL_TALK_RE = re.compile(r"^(收到|好的|谢谢|OK|ok|辛苦了|明白|已阅|嗯嗯|\s|[！!。.,，])+$")
-_ACTIONABLE_HINTS = ("根因", "原因", "解决", "修复", "方案", "步骤", "配置", "升级", "回滚", "调整", "建议")
+_ACTIONABLE_HINTS = (
+    "根因", "原因", "解决", "修复", "方案", "步骤", "配置", "升级", "回滚", "调整", "建议",
+    "root cause", "solution", "resolved", "fixed", "workaround", "steps",
+)
 
 
 @dataclass(frozen=True)

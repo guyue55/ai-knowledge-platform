@@ -1,0 +1,86 @@
+"""FastAPI 生产运行时依赖装配（连接真实 PG17/PgBouncer、OpenFGA 与 Keycloak JWKS）。"""
+
+import os
+from functools import lru_cache
+
+import jwt
+from fastapi import Header, HTTPException, status
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from api.auth.jwt import KeycloakJWTVerifier, VerifiedUser
+from api.authz.openfga_client import OpenFGAAuthzClient
+from api.domains.feedback.router import FeedbackUser
+from api.domains.ingest.pg_repository import PgKnowledgeRepository
+from api.domains.qa.router import QAUser
+
+
+@lru_cache(maxsize=1)
+def get_live_jwt_verifier() -> KeycloakJWTVerifier:
+    jwks_url = os.environ.get(
+        "OIDC_JWKS_URL",
+        "http://127.0.0.1:8081/auth/realms/ai-kb/protocol/openid-connect/certs",
+    )
+    issuer = os.environ.get("OIDC_ISSUER", "http://localhost/auth/realms/ai-kb")
+    client_id = os.environ.get("OIDC_CLIENT_ID", "ai-kb-web")
+    return KeycloakJWTVerifier(
+        jwks_url=jwks_url,
+        expected_issuer=issuer,
+        expected_client_id=client_id,
+    )
+
+
+@lru_cache(maxsize=1)
+def get_live_pg_repo() -> PgKnowledgeRepository:
+    db_url = os.environ.get("DATABASE_URL")
+    if not db_url:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="DATABASE_URL is not configured",
+        )
+    engine = create_async_engine(db_url, pool_size=5, max_overflow=5)
+    return PgKnowledgeRepository(async_sessionmaker(engine, expire_on_commit=False))
+
+
+@lru_cache(maxsize=1)
+def get_live_openfga_client() -> OpenFGAAuthzClient:
+    api_url = os.environ.get("OPENFGA_API_URL", "http://127.0.0.1:8082")
+    store_id = os.environ.get("OPENFGA_STORE_ID", "")
+    model_id = os.environ.get("OPENFGA_MODEL_ID", "")
+    preshared_key = os.environ.get("OPENFGA_PRESHARED_KEYS", "")
+    if not (store_id and model_id and preshared_key):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="OpenFGA store/model/preshared key not configured",
+        )
+    return OpenFGAAuthzClient(
+        api_url=api_url,
+        store_id=store_id,
+        authorization_model_id=model_id,
+        preshared_key=preshared_key,
+    )
+
+
+def require_verified_user(authorization: str | None = Header(default=None)) -> VerifiedUser:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing Bearer access token",
+        )
+    token = authorization.removeprefix("Bearer ").strip()
+    try:
+        return get_live_jwt_verifier().verify_bearer_token(token)
+    except (jwt.PyJWTError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Invalid access token: {exc}",
+        ) from exc
+
+
+def get_live_qa_user(authorization: str | None = Header(default=None)) -> QAUser:
+    user = require_verified_user(authorization)
+    return QAUser(user_id=user.user_id, tenant_id=user.tenant_id)
+
+
+def get_live_feedback_user(authorization: str | None = Header(default=None)) -> FeedbackUser:
+    user = require_verified_user(authorization)
+    return FeedbackUser(user_id=user.user_id, tenant_id=user.tenant_id)

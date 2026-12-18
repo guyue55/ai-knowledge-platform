@@ -105,3 +105,30 @@ class OpenFGAAuthzClient:
             if item.get("allowed") is True:
                 allowed.add(doc_id)
         return allowed
+
+    async def write_document_tuples(
+        self, *, document_id: str, project_id: str, folder_id: str | None
+    ) -> None:
+        """为新入库文档写入 OpenFGA 容器继承关系（固定 authorization_model_id）。"""
+        tuples = [
+            {
+                "user": f"project:{project_id}",
+                "relation": "project",
+                "object": f"document:{document_id}",
+            }
+        ]
+        if folder_id:
+            tuples.append(
+                {
+                    "user": f"folder:{folder_id}",
+                    "relation": "folder",
+                    "object": f"document:{document_id}",
+                }
+            )
+        await self._post(
+            f"/stores/{self._store_id}/write",
+            {
+                "authorization_model_id": self._model_id,
+                "writes": {"tuple_keys": tuples},
+            },
+        )

@@ -97,6 +97,9 @@ async def query_knowledge(
         for c in outcome.chunks
     ]
     top_snippet = outcome.chunks[0].content[:400]
+    from api.domains.feedback.router import get_feedback_service
+
+    get_feedback_service().register_trace(trace_id, user.tenant_id, user.user_id)
     return {
         "trace_id": trace_id,
         "refused": False,

@@ -47,3 +47,6 @@ semantic/cube/.cubestore/
 # Logs & Temp
 *.log
 tmp/
+
+# TypeScript incremental build cache
+*.tsbuildinfo

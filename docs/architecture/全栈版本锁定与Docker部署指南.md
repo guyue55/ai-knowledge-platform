@@ -35,7 +35,7 @@
 - **MCP 协议**：`fastmcp >= 4.2.9`、`mcp >= 2.3.x`（⚠️ **强制要求 `pydantic >= 2.12` 与 `opentelemetry-api`**，且模型字段均为 `snake_case`）
 - **文档解析**：`docling >= 2.140.0`（配 `rapidocr` 中文 OCR）、`markitdown`
 - **数据分析与安全**：`duckdb >= 2.0.1`、`sqlglot >= 30.39.0`（语义层由独立 `cubejs/cube:v1.8.35` 容器承载，主后端不引入 `dbt-metricflow`）
-- **异步队列与评测**：`taskiq >= 1.2.x`、`ragas >= 0.4.3`、`deepeval >= 4.3.7`、`langfuse >= 5.3.0`
+- **异步队列与评测**：`taskiq >= 0.12.0`（`0.13.x`）+ `taskiq-redis >= 1.2.x`、`ragas >= 0.4.3`、`deepeval >= 4.3.7`、`langfuse >= 5.3.0`
 
 ### 2. 前端 Web 核心（Node `22 LTS` / `pnpm`）
 - **管理后台与框架**：`Refine`（MIT）

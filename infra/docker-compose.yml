@@ -32,7 +32,7 @@ services:
       context: ./postgres
       dockerfile: Dockerfile
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -87,7 +87,7 @@ services:
     # 标准 Valkey 用于 Taskiq 队列与常规缓存；Phase 3+ 启用语义向量缓存时需切换为 valkey/valkey-bundle
     image: valkey/valkey:8.0
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${VALKEY_HOST_PORT:-6379}:6379"
     volumes:
       - valkey_data:/data
     healthcheck:

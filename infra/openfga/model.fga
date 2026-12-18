@@ -25,7 +25,8 @@ type folder
 
 type document
   relations
-    # 首期统一按项目/文件夹授权，不开放脱离容器的单篇直授，确保粗筛与 BatchCheck 100% 一致
+    # 首期按项目/文件夹容器授权（不开放脱离容器的单篇直授）；
+    # 服务端须约束 folder 与 project 同属一租户/项目，且检索粗筛须同时覆盖可见 project_id 与直授 folder_id，最终逐项经 BatchCheck 裁决
     define folder: [folder]
     define project: [project]
     define editor: editor from folder or editor from project

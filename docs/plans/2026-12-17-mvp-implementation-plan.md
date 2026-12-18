@@ -12,7 +12,7 @@
 | :--- | :--- | :--- |
 | **Phase 0（Day 1–2）** | 首期核心 9 容器实机验收 + 独立依赖锁定 + SDD 规格就绪 | 9 核心容器全绿、独立非超管角色验收、`uv.lock`/`pnpm-lock.yaml` 锁定 |
 | **Phase 1（Week 1）** | 多租户 RLS + OpenFGA 私密项目模型 + OIDC + 向量版本化 Schema + **EDD 种子集** | 并发跨租户 0 泄露、私密项目隔离与撤权单测通过、30–50 题种子集就绪 |
-| **Phase 2（Week 2–3）** | **Walking Skeleton 权限问答闭环** → 通用 Push 入库（`raw`/`distill`/`auto` + `discard`）+ 高精 RAG + Web 只读问答/Wiki | 撤权刷新/重问不可见、外部源直推入库与去噪提炼达标、局部改稿零重嵌、墓碑即时不可见 |
+| **Phase 2（Week 2–3）** | **Walking Skeleton 权限问答闭环** → 通用 Push 入库（`raw`/`distill`/`auto` + `discard`）+ 高精 RAG + Web 只读问答/Wiki | 撤权刷新/重问不可见、外部源直推入库与去噪提炼达标、未变化索引输入零重复调用、墓碑即时不可见 |
 | **Phase 3（Week 4–5）** | 开启 `analytics/gateway/governance/observability` Profile：Cube 统计 + 审核自进化飞轮 + 外部 MCP | Cube（`analytics` schema + RLS）/DuckDB 口径对账 100% 精确、冲突进审核台、MCP 独立鉴权验收 |
 | **Phase 4（Week 6）** | 生产切流 + WAL-G 灾备 + **零停机重索引演练 + Shadow → Canary 灰度** | 回档演练通过、影子模式验证通过、CI 100–200 题全量评测与安全红队全绿 |
 
@@ -23,12 +23,13 @@
 **前置条件**：具备 Docker Engine / Compose 环境的开发机或共享远程 Dev 服务器（推荐 32G+ RAM，单机开发最低 16G 并启用 `infra/clickhouse/low-memory.xml`）。
 
 - **任务清单**：
-  1. **拉起首期核心 9 容器（不强求 18 项齐绿）**：执行 `cd infra && cp .env.example .env`（修改强密码）后运行 `docker compose up -d`，确认 PG17（含 `vector` + 锁定 Tag `pg_bigm 1.2-20261118`）、PgBouncer（`v1.26.2-p0`，拉通后按 digest 固定）、Valkey 8、RustFS + `rustfs-init`（严格建桶不吞错）、Keycloak 26.8、OpenFGA 1.23 + `migrate` 全部健康；按实际连接验证各独立非超级用户角色（`app_migrator`/`app_runtime`/`openfga_user`/`keycloak_user`）的 `current_user` 与权限边界。其余服务以 `--profile observability/analytics/gateway/governance` 在各自阶段启用。
+  1. **拉起首期核心 9 容器（不强求 18 项齐绿）**：执行 `cd infra && cp .env.example .env`（修改强密码）后运行 `docker compose up -d`，确认 PG17（含 `vector` + 锁定 Tag `pg_bigm v1.2-20261118`）、PgBouncer（`v1.26.2-p0`，拉通后按 digest 固定）、Valkey 8、RustFS + `rustfs-init`（严格建桶不吞错）、Keycloak 26.8、OpenFGA 1.23 + `migrate` 全部就绪；按实际连接验证各独立非超级用户角色（`app_migrator`/`app_runtime`/`cube_readonly`/`openfga_user`/`keycloak_user`）的 `current_user`、跨库 `CONNECT` 已被拒绝与权限边界。**已有旧 PG 数据卷升级时**不会自动重跑 `01-init.sh`，须手工执行一次幂等收口脚本：`docker compose exec postgres bash /docker-entrypoint-initdb.d/02-harden-grants.sh`。其余服务以 `--profile observability/analytics/gateway/governance` 在各自阶段启用。
   2. **锁定独立依赖**：分别在 `services/api`、`services/ingestion`、`evals` 运行 `uv lock`；在 `apps/web` 初始化 React 19 + Vite + Tailwind CSS v4 (`@tailwindcss/vite`) + shadcn/ui + Refine v5 + TanStack Table v9 + Assistant-UI 0.15 + Tiptap v3 + ECharts v6 + `oidc-client-ts` / `react-oidc-context` + `@hey-api/openapi-ts`，生成 `pnpm-lock.yaml`。
-  3. **初始化权限模型与认证 Realm**：通过 `fga model validate` 验证并写入 `infra/openfga/model.fga`；在 Keycloak 26.8 创建初始 Realm 与前端 Public SPA Client（Standard Flow + PKCE，关闭 Client authentication，配置精确 Redirect URI 与 Web Origins）。
+  3. **初始化权限模型与认证 Realm**：通过 `fga model validate` 验证并写入 `infra/openfga/model.fga`（附普通成员、私密项目、文件夹直授、管理员、跨项目错误归属与撤权模型测试）；在 Keycloak 26.8 创建初始 Realm 与前端 Public SPA Client（Standard Flow + PKCE，关闭 Client authentication，配置精确 Redirect URI 与 Web Origins）。
 - **验收 Checkpoint**：
-  - 核心 9 容器状态均为 `Up (healthy)` 或 `Exited (0)`（`openfga-migrate`/`rustfs-init`），`curl http://localhost/auth/health/ready` 返回 `200`；
-  - `app_runtime` 无 `CREATE ON SCHEMA public` 与 `BYPASSRLS` 权限；`services/api/uv.lock`、`services/ingestion/uv.lock`、`evals/uv.lock`、`apps/web/pnpm-lock.yaml` 均已生成且零冲突。
+  - **7 个常驻核心容器**（`caddy`、`postgres`、`pgbouncer`、`valkey`、`rustfs`、`keycloak`、`openfga`）均为 `Up (healthy)`，**2 个一次性初始化任务**（`openfga-migrate`、`rustfs-init`）为 `Exited (0)`；
+  - Keycloak 管理口 `9000` `/auth/health/ready` 在容器健康检查中通过，且经 Caddy 入口验证 `curl -sf http://localhost/auth/realms/master/.well-known/openid-configuration` 返回 `200` 与合法 OIDC 元数据；
+  - `app_runtime` 无 `CREATE ON SCHEMA public` 与 `BYPASSRLS` 权限，`cube_readonly` 仅可连 `app_db` 且仅可读 `analytics` schema，服务账号无法跨库 `CONNECT`；`services/api/uv.lock`、`services/ingestion/uv.lock`、`evals/uv.lock`、`apps/web/pnpm-lock.yaml` 均已生成且零冲突。
 
 ---
 
@@ -39,12 +40,12 @@
 - **任务清单**：
   1. **共享安全基建（`shared-py`）**：实现 PgBouncer 事务级连接上下文与强制 `SELECT set_config('app.tenant_id', :tid, true)` 封装、确定性 `UUIDv5` Chunk 指纹工具、OpenTelemetry Trace 透传。
   2. **数据库与 RLS 迁移（含零停机重索引与 `analytics` schema 预设计）**：编写首批 Alembic 迁移（通过 `DIRECT_DATABASE_URL` 直连 `postgres:5432`），建立 `tenants`、`projects`、`folders`、`documents`、`document_state`（含 `(tenant_id, source_system, external_id)` 复合幂等键、`source_updated_at`、`ingest_mode`、`authority_tier`、`provenance`）、`document_chunks`（**强制包含 `embedding_model` 与 `embedding_version` 字段，禁止混用不同模型向量空间**）、`knowledge_reviews`、`audit_events` 及 `analytics.*` 分析视图/表，**全部启用 `ENABLE` + `FORCE ROW LEVEL SECURITY`、Fail-Closed 策略与 `tenant_id` 前导复合索引**。
-  3. **认证与两段式授权**：后端集成 Keycloak JWKS 验签（含外部系统 M2M Service Account / 租户级 API Key 鉴权）与 Subject 构造；实现 `OpenFGA v1.23` 两段式权限助手（容器层级粗过滤 + Top-K `BatchCheck`）与 PG ↔ OpenFGA 事务性 Outbox 同步。
+  3. **认证与两段式授权**：后端集成 Keycloak JWKS 验签（含外部系统 M2M Service Account / 租户级 API Key 鉴权）与 Subject 构造；实现 `OpenFGA v1.23` 两段式权限助手（粗筛同时覆盖可见 `project_id` 与直授 `folder_id` 确保覆盖全部授权文档 + Top-K 逐项 `BatchCheck` 裁决）、写入同归属校验（`folder` 必属同租户同项目）及 PG ↔ OpenFGA 事务性 Outbox 同步。
   4. **前端登录与权限管理骨架**：接入 `oidc-client-ts` + `react-oidc-context`（PKCE）、薄导航壳（Sidebar / Topbar / Command K）与租户/项目成员权限管理界面。
   5. **Eval-Driven Development（EDD）前置建基线**：在写任何复杂 RAG 优化之前，先在 `evals/golden/` 整理 **30–50 道种子黄金评测集**（明确分 4 桶：单跳事实、多跳综合、越界拒答、无权限隔离），打通 `Ragas` 本地运行脚本。
 - **验收 Checkpoint**：
   - 运行 `scripts/check-rls-isolation.py`：并发交替模拟 Tenant A / Tenant B 复用 PgBouncer 同一物理连接，断言跨租户读写 0 泄露；
-  - 缺失 `tenant_id` 的请求在 PG RLS 与 Cube `queryRewrite` 两层均返回 403/空集（Fail-Closed）；
+  - 缺失 `tenant_id` 的请求在 PG RLS 层 Fail-Closed 返回 403/空集；OpenFGA 模型单测覆盖普通成员、私密项目、文件夹直授、管理员、跨项目错误归属与撤权场景；
   - 前端完成 Keycloak PKCE 登录、静默续期与登出闭环；`evals/golden/` 种子集准备完毕。
 
 ---
@@ -69,7 +70,7 @@
      - 上线 `Assistant-UI` 对话工作台（流式 Abort/重生成、强制内联引用高亮溯源、低置信度标黄降级）；
      - 上线 `Tiptap v3` 在线协同知识库（Markdown 双向同步、保存触发增量入库）。
 - **验收 Checkpoint**：
-  - 50 页中文 PDF 修改 1 段重新上传：仅重算变更 Chunk，未变片段零重复调用 LLM/Embedding；
+  - 50 页中文 PDF 修改 1 段重新上传：未变化的索引输入（正文、切块、上下文与 Embedding 版本均未变）零重复调用 LLM/Embedding，受全文上下文或版本变更影响的片段按版本重算；
   - 删除文档后毫秒级从检索消失，执行夜间 GC 后物理记录清零；
   - 无权限文档在混合检索与问答中 0 泄露，有权限回答均带可点击原文溯源；
   - **EDD 对比验收**：相比 Walking Skeleton 基线，Contextual Retrieval + Rerank 上线后种子集 `Faithfulness >= 0.90` 且 `Context Precision` 显著提升。
@@ -94,7 +95,7 @@
      - 实现 Tier 2 有界自主 Agent（`max_steps <= 6` + **Tool Metadata RAG 动态加载 5–8 个工具** + **`CaMeL` 无工具隔离解析器**专防间接提示词注入）；
      - 独立验收 `FastMCP v4` `/mcp` 与 `Agentgateway` 完整认证链路（RFC 9728 资源发现、OAuth 2.1 Token 受众与 Scope、参数钉死 `extra="forbid"` 及目标客户端兼容性）。
 - **验收 Checkpoint**：
-  - 多年销量/业绩对比与趋势分析 100% 由 Cube/DuckDB 确定性计算并渲染 ECharts，零心算误差；
+  - 多年销量/业绩对比与趋势分析 100% 由 Cube/DuckDB 确定性计算并渲染 ECharts，零心算误差；Cube 在开启 `CUBEJS_DEV_MODE=false` + `CUBEJS_ALLOWED_CUBES` 白名单 + `cube_readonly`（`analytics` schema）+ `driverFactory` 事务级 `SET LOCAL` RLS 下，缺失 `tenant_id` 或访问非白名单模型均 Fail-Closed 拒绝；
   - 外部 MCP 客户端（如 Cursor / Claude Desktop）通过单 URL 完成 OAuth 2.1 授权并受同一套 OpenFGA 权限约束；
   - 间接提示词注入红队样题（文档内嵌恶意指令诱导写工具）拦截率 100%；
   - 沟通捕获 → 脱敏 → 冲突标红 → 审核台一键确认 → 旧规则自动作废全链路跑通。

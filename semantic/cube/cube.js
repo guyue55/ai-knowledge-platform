@@ -19,6 +19,20 @@ const collectFilterMembers = (filters, out) => {
   }
 };
 
+const CUBE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+// 可选白名单：生产与 Phase 3 验收时通过环境变量列出允许查询的受控 View/Cube（逗号分隔）
+const getAllowedCubes = () => {
+  const raw = process.env.CUBEJS_ALLOWED_CUBES;
+  if (!raw || !raw.trim()) return null;
+  return new Set(
+    raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+};
+
 module.exports = {
   dbType: 'postgres',
 
@@ -41,14 +55,26 @@ module.exports = {
     ];
     collectFilterMembers(query.filters, members);
 
-    const cubes = new Set(
-      members
-        .filter((m) => typeof m === 'string' && m.includes('.'))
-        .map((m) => m.split('.')[0])
-        .filter(Boolean)
-    );
+    const cubes = new Set();
+    for (const m of members) {
+      if (typeof m !== 'string' || !m.includes('.')) continue;
+      const cubeName = m.split('.')[0];
+      if (!CUBE_IDENT_RE.test(cubeName)) {
+        throw new Error(`Forbidden: invalid Cube identifier "${cubeName}"`);
+      }
+      cubes.add(cubeName);
+    }
     if (cubes.size === 0) {
       throw new Error('Forbidden: Cube query must reference at least one governed cube/view');
+    }
+
+    const allowedCubes = getAllowedCubes();
+    if (allowedCubes) {
+      for (const cubeName of cubes) {
+        if (!allowedCubes.has(cubeName)) {
+          throw new Error(`Forbidden: Cube "${cubeName}" is not in CUBEJS_ALLOWED_CUBES allowlist`);
+        }
+      }
     }
 
     query.filters = query.filters || [];

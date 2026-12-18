@@ -39,34 +39,4 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "postgres" <<-EOSQL
     CREATE DATABASE flagsmith_db OWNER flagsmith_user;
 EOSQL
 
-# 2. 在业务库安装扩展，严格收口 app_runtime（无 CREATE 权限）与 cube_readonly（仅限 analytics schema 只读）
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "app_db" <<-EOSQL
-    CREATE EXTENSION IF NOT EXISTS vector;
-    CREATE EXTENSION IF NOT EXISTS pg_bigm;
-    REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-    GRANT USAGE, CREATE ON SCHEMA public TO app_migrator;
-    GRANT USAGE ON SCHEMA public TO app_runtime;
-    CREATE SCHEMA IF NOT EXISTS analytics AUTHORIZATION app_migrator;
-    GRANT USAGE ON SCHEMA analytics TO app_runtime;
-    GRANT USAGE ON SCHEMA analytics TO cube_readonly;
-    ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA public
-        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_runtime;
-    ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA public
-        GRANT USAGE, SELECT ON SEQUENCES TO app_runtime;
-    ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA analytics
-        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_runtime;
-    ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA analytics
-        GRANT SELECT ON TABLES TO cube_readonly;
-EOSQL
-
-# 3. 为所有逻辑库安装 SECURITY DEFINER 的 user_search 函数供 PgBouncer AUTH_QUERY 动态认证
-for db in postgres app_db openfga_db keycloak_db langfuse_db flagsmith_db; do
-    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$db" <<-EOSQL
-        CREATE OR REPLACE FUNCTION public.user_search(uname TEXT)
-        RETURNS TABLE (usename NAME, passwd TEXT) AS \$\$
-            SELECT usename, passwd FROM pg_shadow WHERE usename = \$1;
-        \$\$ LANGUAGE sql SECURITY DEFINER;
-        REVOKE ALL ON FUNCTION public.user_search(TEXT) FROM PUBLIC;
-        GRANT EXECUTE ON FUNCTION public.user_search(TEXT) TO pgbouncer_auth;
-EOSQL
-done
+# 2. 权限收口与扩展初始化统一由幂等脚本 02-harden-grants.sh 完成（新卷自动顺序执行，旧卷可手工重复执行）

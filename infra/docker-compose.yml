@@ -47,6 +47,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./postgres/01-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+      - ./postgres/02-harden-grants.sh:/docker-entrypoint-initdb.d/02-harden-grants.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
       interval: 5s

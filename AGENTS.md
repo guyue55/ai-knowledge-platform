@@ -19,7 +19,7 @@
 ## 2. 不可违反的架构红线
 1. **开源协议红线**：核心服务端代码与闭源分发链路仅允许集成 **MIT / Apache-2.0 / BSD / PostgreSQL License** 依赖；严禁混编 `AGPL-3.0` / `GPL-3.0`（如 `OpenViking` 服务端核心、`ParadeDB`、`Permify`、`Docmost`、`Garage`、`Unleash v8+`、`NocoBase`），严禁将 `ELv2`/`BSL 1.1` 组件转售为托管服务。
 2. **安全基线版本**：`Keycloak >= v26.7.2`、`Better Auth >= v1.6.5`；任何容器镜像严禁使用 `:latest` 浮动标签，必须锁定版本或 SHA256 Digest。
-3. **权限隔离与连接池铁律**：OpenFGA **项目默认私密**（首期统一按项目/文件夹授权，确保容器粗过滤 + Top-K `BatchCheck` 100% 一致）；PostgreSQL 各服务使用独立 `NOSUPERUSER NOBYPASSRLS` 角色（`app_runtime` 无 `CREATE` 权限）；PgBouncer 事务池模式下**严禁使用会话级 `SET`**，必须用 `SET LOCAL` / `set_config(..., true)` + `FORCE ROW LEVEL SECURITY`。
+3. **权限隔离与连接池铁律**：OpenFGA **项目默认私密**（首期按项目/文件夹容器授权：检索粗筛必须同时覆盖可见 `project_id` 与直授 `folder_id` 确保不漏召回，最终输出逐项经 `BatchCheck` 裁决，且服务端写入须强约束 `folder` 与 `project` 同属一租户/项目）；PostgreSQL 各服务使用独立 `NOSUPERUSER NOBYPASSRLS` 角色且收回数据库级 `PUBLIC CONNECT`（`app_runtime` 无 `CREATE` 权限，`cube_readonly` 仅限 `analytics` schema 只读）；PgBouncer 事务池模式下**严禁使用会话级 `SET`**，必须用 `SET LOCAL` / `set_config(..., true)` + `FORCE ROW LEVEL SECURITY`。
 4. **防间接提示词注入铁律**：解析不可信外部正文/网页的 LLM 必须剥夺工具调用权限；`tenant_id`/`user_id` 等敏感工具参数必须由后端/网关从 Token 强制钉死覆盖，严禁信任模型传入值。
 5. **计算与防幻觉铁律**：统计、聚合、同比、趋势分析必须通过 `Cube` / `DuckDB` + `SQLGlot`（AST 校验只读与 `tenant_id` 条件）+ 隔离沙箱（`OpenSandbox` / `gVisor`）确定性计算，禁止大模型心算。
 6. **通用入库与知识自进化护栏**：平台只暴露源无关的通用推送入库 API（`POST /v1/ingest`），严禁在核心知识库内硬编码具体业务系统的专属渠道代码；过程性低信噪比记录（`ingest_mode=distill`）必须经 `Presidio` 脱敏、质量门禁（无有效结论直接 `discard`）与冲突检测，高影响或与权威条目冲突的候选知识必须经审核台确认后方可进入正式真相层。

@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Lint & Test (api + shared-py + ingestion)
+        working-directory: services/api
+        run: |
+          uv sync --frozen --group dev
+          uv run ruff check src tests ../../packages/shared-py ../../services/ingestion/src ../../services/ingestion/tests ../../scripts/check-rls-isolation.py
+          PYTHONPATH=../../services/ingestion/src uv run pytest tests ../../packages/shared-py/tests ../../services/ingestion/tests -v
+          uv run alembic upgrade head --sql | grep -q "FORCE ROW LEVEL SECURITY"
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: Typecheck & Build
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm build

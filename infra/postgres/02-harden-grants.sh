@@ -7,7 +7,7 @@ set -euo pipefail
 #   docker compose exec postgres bash /docker-entrypoint-initdb.d/02-harden-grants.sh
 # 若旧卷缺少新版独立角色或逻辑库（如 43a3f30 早期测试卷），将在事务首步 Fail-Fast 拒绝，不留部分生效状态。
 
-# 1. 单事务前置校验 + 收回所有逻辑库 PUBLIC CONNECT 并显式授权 + 安全 PgBouncer 认证函数
+# 1. 单事务前置校验（扩展可用性 + 角色 + 逻辑库）+ 收回所有逻辑库 PUBLIC CONNECT 并显式授权 + 安全 PgBouncer 认证函数
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "postgres" <<'EOSQL'
 BEGIN;
 
@@ -15,7 +15,14 @@ DO $$
 DECLARE
     r TEXT;
     d TEXT;
+    ext TEXT;
 BEGIN
+    FOREACH ext IN ARRAY ARRAY['vector', 'pg_bigm'] LOOP
+        IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_available_extensions WHERE name = ext) THEN
+            RAISE EXCEPTION 'Precondition failed: PostgreSQL extension "%" is not installed on server. Aborting before any privilege changes.', ext;
+        END IF;
+    END LOOP;
+
     FOREACH r IN ARRAY ARRAY[
         'app_migrator', 'app_runtime', 'cube_readonly',
         'openfga_user', 'keycloak_user', 'langfuse_user',

@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # 1. 创建各服务独立最小权限非超级用户角色（全部 NOSUPERUSER NOBYPASSRLS）与各自独立逻辑库
-# 使用 psql -v + :'var' + format('%L') 安全传参，杜绝含单引号/特殊字符密码导致的 SQL 注入或语法失败
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "postgres" \
+# 使用 psql -q -v + :'var' + format('%L') 安全传参，且不向 stdout 返回任何密码值（避免容器初始化日志泄露明文）
+psql -q -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "postgres" \
     -v app_migrator_pw="$APP_MIGRATOR_PASSWORD" \
     -v app_runtime_pw="$APP_RUNTIME_PASSWORD" \
     -v cube_readonly_pw="$CUBE_READONLY_PASSWORD" \
@@ -12,14 +12,14 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "postgres" \
     -v langfuse_db_pw="$LANGFUSE_DB_PASSWORD" \
     -v flagsmith_db_pw="$FLAGSMITH_DB_PASSWORD" \
     -v pgbouncer_auth_pw="$PGBOUNCER_AUTH_PASSWORD" <<'EOSQL'
-SELECT set_config('init.app_migrator_pw', :'app_migrator_pw', false);
-SELECT set_config('init.app_runtime_pw', :'app_runtime_pw', false);
-SELECT set_config('init.cube_readonly_pw', :'cube_readonly_pw', false);
-SELECT set_config('init.openfga_db_pw', :'openfga_db_pw', false);
-SELECT set_config('init.keycloak_db_pw', :'keycloak_db_pw', false);
-SELECT set_config('init.langfuse_db_pw', :'langfuse_db_pw', false);
-SELECT set_config('init.flagsmith_db_pw', :'flagsmith_db_pw', false);
-SELECT set_config('init.pgbouncer_auth_pw', :'pgbouncer_auth_pw', false);
+SELECT 1 WHERE set_config('init.app_migrator_pw', :'app_migrator_pw', false) IS NULL;
+SELECT 1 WHERE set_config('init.app_runtime_pw', :'app_runtime_pw', false) IS NULL;
+SELECT 1 WHERE set_config('init.cube_readonly_pw', :'cube_readonly_pw', false) IS NULL;
+SELECT 1 WHERE set_config('init.openfga_db_pw', :'openfga_db_pw', false) IS NULL;
+SELECT 1 WHERE set_config('init.keycloak_db_pw', :'keycloak_db_pw', false) IS NULL;
+SELECT 1 WHERE set_config('init.langfuse_db_pw', :'langfuse_db_pw', false) IS NULL;
+SELECT 1 WHERE set_config('init.flagsmith_db_pw', :'flagsmith_db_pw', false) IS NULL;
+SELECT 1 WHERE set_config('init.pgbouncer_auth_pw', :'pgbouncer_auth_pw', false) IS NULL;
 
 DO $$
 DECLARE

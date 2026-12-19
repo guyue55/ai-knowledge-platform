@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileText, Search, Trash2, Upload } from 'lucide-react';
 import { WorkspaceProjectManager } from './WorkspaceProjectManager';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
@@ -6,12 +6,14 @@ import { apiJson, type DocumentItem, type ProjectItem } from '../../api/client';
 
 export function KnowledgePage({
   token,
+  userScope,
   canManageProjects,
   draft,
   onClearDraft,
   onOpenDocument,
 }: {
   token: string | undefined;
+  userScope?: string;
   canManageProjects?: boolean;
   draft?: { title: string; content: string } | null;
   onClearDraft?: () => void;
@@ -59,22 +61,32 @@ export function KnowledgePage({
     }
   };
 
-  useEffect(() => {
+  const writableRequest = useRef<AbortController | null>(null);
+  const loadWritableProjects = useCallback(() => {
     if (!token) return;
+    writableRequest.current?.abort();
     const controller = new AbortController();
-    setProjects([]);
-    setProjectId('');
+    writableRequest.current = controller;
     setProjectError(false);
     void apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/writable-projects', token, {
       signal: controller.signal,
     }).then(({ projects: writable }) => {
-      if (!controller.signal.aborted) setProjects(writable);
+      if (controller.signal.aborted) return;
+      setProjects(writable);
+      setProjectId((current) => writable.some((item) => item.id === current) ? current : '');
     }).catch(() => {
       if (!controller.signal.aborted) setProjectError(true);
     });
-    void loadData('');
-    return () => controller.abort();
   }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    setProjects([]);
+    setProjectId('');
+    loadWritableProjects();
+    void loadData('');
+    return () => writableRequest.current?.abort();
+  }, [token, loadWritableProjects]);
 
   const handleFileLoad = async (file: File | undefined) => {
     if (!file) return;
@@ -151,13 +163,14 @@ export function KnowledgePage({
 
   return (
     <div className="space-y-5">
-      {token && canManageProjects && <WorkspaceProjectManager token={token} projects={projects}
-        onChanged={(updated) => setProjects((current) => {
-          if (current.some((project) => project.id === updated.id)) {
-            return current.map((project) => project.id === updated.id ? updated : project);
-          }
-          return [updated, ...current];
-        })} />}
+      {token && userScope && canManageProjects && <WorkspaceProjectManager token={token} scope={userScope} projects={projects}
+        onChanged={(updated) => {
+          // 取消变更前发出的读请求，只允许变更后的列表确认覆盖当前状态。
+          loadWritableProjects();
+          setProjects((current) => current.some((project) => project.id === updated.id)
+            ? current.map((project) => project.id === updated.id ? updated : project)
+            : [updated, ...current]);
+        }} />}
       {/* 1. 通用知识入库表单 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
         <div className="flex items-center justify-between">

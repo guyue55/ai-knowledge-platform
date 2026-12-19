@@ -4,6 +4,7 @@ import {
   FolderLock,
   FolderOpen,
   Layers,
+  Loader2,
   Pencil,
   Plus,
   Search,
@@ -126,19 +127,29 @@ export function KnowledgePage({
   const [jobsStatus, setJobsStatus] = useState('');
   const [loadingJobs, setLoadingJobs] = useState(false);
 
+  const foldersCache = useRef<Record<string, FolderItem[]>>({});
+  const foldersRequest = useRef<AbortController | null>(null);
   const loadFolders = useCallback(async (pid: string) => {
+    foldersRequest.current?.abort();
     if (!token || !pid) {
       setFolders([]);
       return;
     }
+    const controller = new AbortController();
+    foldersRequest.current = controller;
     try {
       const res = await apiJson<{ folders: FolderItem[] }>(
         `/api/v1/workspace/projects/${encodeURIComponent(pid)}/folders`,
         token,
+        { signal: controller.signal },
       );
+      if (controller.signal.aborted) return;
+      foldersCache.current[pid] = res.folders;
       setFolders(res.folders);
     } catch {
-      setFolders([]);
+      if (!controller.signal.aborted && !(pid in foldersCache.current)) {
+        setFolders([]);
+      }
     }
   }, [token]);
 
@@ -162,6 +173,7 @@ export function KnowledgePage({
     return () => controller.abort();
   }, [token, movingDocId, moveTargetProjectId]);
 
+  const docsRequest = useRef<AbortController | null>(null);
   const loadData = useCallback(async (
     q: string,
     projFilter: string,
@@ -169,6 +181,9 @@ export function KnowledgePage({
     fldFilter: string,
   ) => {
     if (!token) return;
+    docsRequest.current?.abort();
+    const controller = new AbortController();
+    docsRequest.current = controller;
     setLoadingDocs(true);
     setListError(false);
     try {
@@ -176,8 +191,11 @@ export function KnowledgePage({
       if (projFilter) qs.set('project_id', projFilter);
       if (projFilter && fldFilter) qs.set('folder_id', fldFilter);
       const res = await apiJson<{ documents: DocumentItem[]; total?: number }>(
-        `/api/v1/workspace/documents?${qs.toString()}`, token,
+        `/api/v1/workspace/documents?${qs.toString()}`,
+        token,
+        { signal: controller.signal },
       );
+      if (controller.signal.aborted) return;
       const totalCount = typeof res.total === 'number' ? res.total : res.documents.length;
       if (off > 0 && res.documents.length === 0 && totalCount > 0) {
         const lastValidOffset = Math.max(0, Math.floor((totalCount - 1) / DOC_PAGE_SIZE) * DOC_PAGE_SIZE);
@@ -188,11 +206,15 @@ export function KnowledgePage({
       setDocTotal(totalCount);
       setDocOffset(off);
     } catch {
-      setListError(true);
-      setDocs([]);
-      setDocTotal(0);
+      if (!controller.signal.aborted) {
+        setListError(true);
+        setDocs([]);
+        setDocTotal(0);
+      }
     } finally {
-      setLoadingDocs(false);
+      if (!controller.signal.aborted) {
+        setLoadingDocs(false);
+      }
     }
   }, [token]);
 
@@ -272,14 +294,20 @@ export function KnowledgePage({
     return () => {
       writableRequest.current?.abort();
       visibleRequest.current?.abort();
+      foldersRequest.current?.abort();
+      docsRequest.current?.abort();
     };
   }, [token, loadWritableProjects, loadVisibleProjects, loadFolders, loadData]);
 
   const selectScope = (nextProjectId: string, nextFolderId = '') => {
+    const projectChanged = nextProjectId !== filterProjectId;
     setFilterProjectId(nextProjectId);
     setFilterFolderId(nextFolderId);
     syncKnowledgeUrl(nextProjectId, nextFolderId);
-    if (nextProjectId !== filterProjectId) {
+    if (projectChanged) {
+      setConfirmDeleteId(null);
+      // 先切换至目标库缓存目录（或立即清空），避免短暂残留上一个库的目录树引起闪烁
+      setFolders(nextProjectId ? (foldersCache.current[nextProjectId] ?? []) : []);
       void loadFolders(nextProjectId);
     }
     if (nextProjectId && projects.some((p) => p.id === nextProjectId)) {
@@ -318,6 +346,7 @@ export function KnowledgePage({
   const handleDeleteDoc = async (docId: string) => {
     await apiJson(`/api/v1/workspace/documents/${docId}`, token, { method: 'DELETE' });
     setConfirmDeleteId(null);
+    loadVisibleProjects();
     await loadData(searchQ, filterProjectId, docOffset, filterFolderId);
   };
 
@@ -337,6 +366,7 @@ export function KnowledgePage({
       setMoveTargetProjectId('');
       setMoveTargetFolderId('');
       setNoticeBanner({ text: '已移动文档并同步更新访问权限。' });
+      loadVisibleProjects();
       await loadData(searchQ, filterProjectId, 0, filterFolderId);
     } catch (err) {
       setMoveError(err instanceof Error ? err.message : '移动失败，请稍后重试。');
@@ -364,11 +394,11 @@ export function KnowledgePage({
   return (
     <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
       {/* 左侧分栏：知识库空间 + 当前选中库的目录树（桌面端 sticky） */}
-      <aside className="hidden lg:flex lg:w-[272px] shrink-0 flex-col rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs lg:sticky lg:top-20 max-h-[calc(100vh-6rem)] overflow-y-auto space-y-2">
+      <aside className="hidden lg:flex lg:w-[272px] shrink-0 flex-col rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs lg:sticky lg:top-20 min-h-[260px] max-h-[calc(100vh-6rem)] overflow-y-auto space-y-2">
         <div className="flex items-center justify-between gap-2 px-1 pb-1.5 border-b border-slate-100">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
             <span>知识库空间</span>
-            <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+            <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-500">
               {sidebarProjects.length}
             </span>
           </div>
@@ -404,7 +434,7 @@ export function KnowledgePage({
               <span className="truncate">全部知识库</span>
             </span>
             {sidebarProjects.some((p) => typeof p.doc_count === 'number') && (
-              <span className="shrink-0 rounded-full bg-white/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+              <span className="shrink-0 rounded-full bg-white/80 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-500">
                 {sidebarProjects.reduce((sum, p) => sum + (p.doc_count ?? 0), 0)}
               </span>
             )}
@@ -442,7 +472,7 @@ export function KnowledgePage({
                     {canManageProjects ? (
                       <div className="relative flex shrink-0 items-center">
                         {typeof proj.doc_count === 'number' && (
-                          <span className="rounded-full bg-slate-100/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+                          <span className="rounded-full bg-slate-100/90 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-500 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
                             {proj.doc_count}
                           </span>
                         )}
@@ -473,7 +503,7 @@ export function KnowledgePage({
                       </div>
                     ) : (
                       typeof proj.doc_count === 'number' && (
-                        <span className="shrink-0 rounded-full bg-slate-100/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                        <span className="shrink-0 rounded-full bg-slate-100/90 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-500">
                           {proj.doc_count}
                         </span>
                       )
@@ -530,11 +560,12 @@ export function KnowledgePage({
                     目录：{activeFolder.name}
                   </span>
                 )}
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-600">
+                  {loadingDocs && <Loader2 className="h-3 w-3 animate-spin text-indigo-500" />}
                   共 {docTotal} 篇
                 </span>
               </div>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 truncate text-xs text-slate-500">
                 {activeProject?.description ||
                   '按知识库与目录浏览、筛选、导入或整理文档，上传后自动脱敏并建立语义索引。'}
               </p>
@@ -646,14 +677,24 @@ export function KnowledgePage({
 
           {listError && <p role="alert" className="text-sm text-rose-700">文档加载失败，请重新筛选。</p>}
 
-          {loadingDocs ? (
-            <div className="py-10 text-center text-xs text-slate-400">正在加载文档…</div>
-          ) : docs.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-400">
-              当前范围内暂无文档，可点击右上角「导入知识」添加内容
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
+          <div className="min-h-[320px]">
+            {loadingDocs && docs.length === 0 ? (
+              <div className="space-y-2 py-2" aria-label="正在加载文档">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div key={i} className="h-12 animate-pulse rounded-xl bg-slate-100/80" />
+                ))}
+              </div>
+            ) : !loadingDocs && docs.length === 0 ? (
+              <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 px-4 text-center text-xs text-slate-400">
+                当前范围内暂无文档，可点击右上角「导入知识」添加内容
+              </div>
+            ) : (
+              <div
+                className={`overflow-x-auto transition-opacity duration-150 ${
+                  loadingDocs ? 'pointer-events-none opacity-60' : 'opacity-100'
+                }`}
+                aria-busy={loadingDocs}
+              >
               <table className="w-full min-w-[680px] table-fixed text-left text-xs">
                 <colgroup>
                   <col />
@@ -750,8 +791,9 @@ export function KnowledgePage({
                   ))}
                 </tbody>
               </table>
-            </div>
-          )}
+              </div>
+            )}
+          </div>
 
           {docTotal > DOC_PAGE_SIZE && (
             <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
@@ -900,6 +942,7 @@ export function KnowledgePage({
         onClearDraft={onClearDraft}
         onImported={async (message) => {
           setNoticeBanner({ text: message });
+          loadVisibleProjects();
           await loadData(searchQ, filterProjectId, 0, filterFolderId);
         }}
       />

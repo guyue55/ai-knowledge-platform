@@ -28,6 +28,10 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'folder:delete': '删除目录',
   'document:move': '移动文档',
   'document:delete': '删除文档',
+  'workspace:delete': '删除文档',
+  'ingest:indexed': '文档入库完成',
+  'ingest:discarded': '跳过无关内容',
+  'ingest:failed': '文档入库失败',
   'model:config_update': '更新模型配置',
 };
 
@@ -79,6 +83,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
   const [projectId, setProjectId] = useState('');
   const [projectMembers, setProjectMembers] = useState<{ projectId: string; members: ProjectMember[]; isAdmin: boolean }>();
   const [auditLogs, setAuditLogs] = useState<AuditEventItem[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState('');
   const [govTab, setGovTab] = useState<'members' | 'tenant' | 'credentials' | 'mcp' | 'audit'>('members');
   const [directoryMembers, setDirectoryMembers] = useState<TenantMemberItem[]>([]);
@@ -144,6 +149,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
   useEffect(() => {
     if (!token || govTab !== 'audit') return;
     const controller = new AbortController();
+    setAuditLoading(true);
     const timer = window.setTimeout(() => {
       setAuditError('');
       const params = new URLSearchParams({ limit: String(auditLimit), offset: String(auditOffset) });
@@ -160,7 +166,8 @@ export function GovernancePage({ token }: { token: string | undefined }) {
             setAuditTotal(typeof res.total === 'number' ? res.total : res.items.length);
           }
         })
-        .catch(() => { if (!controller.signal.aborted) setAuditError('审计记录刷新失败。'); });
+        .catch(() => { if (!controller.signal.aborted) setAuditError('审计记录刷新失败。'); })
+        .finally(() => { if (!controller.signal.aborted) setAuditLoading(false); });
     }, 180);
     return () => {
       window.clearTimeout(timer);
@@ -431,6 +438,12 @@ export function GovernancePage({ token }: { token: string | undefined }) {
             <tbody className="divide-y divide-slate-100">
               {auditError ? (
                 <tr><td colSpan={4} className="p-3 text-rose-700" role="alert">{auditError}</td></tr>
+              ) : auditLoading ? (
+                <tr>
+                  <td colSpan={4} className="py-6 text-center text-slate-400">
+                    正在加载操作记录…
+                  </td>
+                </tr>
               ) : auditLogs.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-6 text-center text-slate-400">

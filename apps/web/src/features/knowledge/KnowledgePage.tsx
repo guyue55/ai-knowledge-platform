@@ -41,16 +41,19 @@ export function KnowledgePage({
 
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [searchQ, setSearchQ] = useState('');
+  const [filterProjectId, setFilterProjectId] = useState('');
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const loadData = async (q = searchQ) => {
+  const loadData = async (q = searchQ, projFilter = filterProjectId) => {
     if (!token) return;
     setLoadingDocs(true);
     setListError(false);
     try {
+      const qs = new URLSearchParams({ q, limit: '30' });
+      if (projFilter) qs.set('project_id', projFilter);
       const res = await apiJson<{ documents: DocumentItem[] }>(
-        `/api/v1/workspace/documents?q=${encodeURIComponent(q)}&limit=30`, token
+        `/api/v1/workspace/documents?${qs.toString()}`, token
       );
       setDocs(res.documents);
     } catch {
@@ -265,10 +268,25 @@ export function KnowledgePage({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void loadData(searchQ);
+              void loadData(searchQ, filterProjectId);
             }}
-            className="flex gap-2"
+            className="flex flex-wrap gap-2"
           >
+            <select
+              aria-label="按知识库筛选文档"
+              value={filterProjectId}
+              onChange={(e) => {
+                const next = e.target.value;
+                setFilterProjectId(next);
+                void loadData(searchQ, next);
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+            >
+              <option value="">全部知识库</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
               <input

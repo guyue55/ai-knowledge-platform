@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
-import { streamQA, type Citation, type QAResponse } from '../../api/client';
+import { apiJson, streamQA, type Citation, type ProjectItem, type QAResponse } from '../../api/client';
 import { SimpleMarkdown } from '../../components/ui/SimpleMarkdown';
 
 interface ChatTurn {
@@ -64,6 +64,8 @@ export function ChatPage({
     }
   });
   const [input, setInput] = useState('');
+  const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [projectId, setProjectId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
@@ -86,6 +88,25 @@ export function ChatPage({
     setActiveCitation(null);
     setError(null);
   }, [storageKey, userScope]);
+
+  useEffect(() => {
+    if (!token) {
+      setProjects([]);
+      setProjectId('');
+      return;
+    }
+    const controller = new AbortController();
+    void apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/projects', token, {
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted) setProjects(res.projects);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setProjects([]);
+      });
+    return () => controller.abort();
+  }, [token]);
 
   useEffect(() => {
     if (!userScope) return;
@@ -128,7 +149,7 @@ export function ChatPage({
 
     try {
       await streamQA(
-        { question: q, top_k: 5, history },
+        { question: q, top_k: 5, ...(projectId ? { project_id: projectId } : {}), history },
         token,
         {
           onMeta: (meta) => {
@@ -206,25 +227,40 @@ export function ChatPage({
               在您有权访问的知识中寻找依据，并提供引用。
             </p>
           </div>
-          {turns.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setTurns([]);
-                setActiveCitation(null);
-                setError(null);
-                try {
-                  sessionStorage.removeItem(storageKey);
-                } catch {
-                  // ignore
-                }
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              清空对话
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {token && projects.length > 0 && (
+              <select
+                aria-label="问答知识库范围"
+                value={projectId}
+                onChange={(e) => setProjectId(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+              >
+                <option value="">全部可见知识库</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            )}
+            {turns.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTurns([]);
+                  setActiveCitation(null);
+                  setError(null);
+                  try {
+                    sessionStorage.removeItem(storageKey);
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                清空对话
+              </button>
+            )}
+          </div>
         </div>
         {!token && (
           <div className="mx-5 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">

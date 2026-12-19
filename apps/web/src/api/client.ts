@@ -116,7 +116,12 @@ export interface QAStreamCallbacks {
 
 /** 消费 /api/v1/qa/stream 的 SSE 增量流，支持 AbortSignal 随时中断。 */
 export async function streamQA(
-  payload: { question: string; top_k?: number; history?: { role: string; content: string }[] },
+  payload: {
+    question: string;
+    top_k?: number;
+    project_id?: string;
+    history?: { role: string; content: string }[];
+  },
   token: string | undefined,
   callbacks: QAStreamCallbacks,
   signal?: AbortSignal

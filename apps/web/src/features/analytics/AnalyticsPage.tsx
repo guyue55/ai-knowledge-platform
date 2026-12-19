@@ -1,17 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
 import * as echarts from 'echarts';
 import { BarChart3, Download, ShieldCheck } from 'lucide-react';
-import { apiJson, type AnalyticsResponse } from '../../api/client';
+import { apiJson, type AnalyticsResponse, type ProjectItem } from '../../api/client';
 
 type MetricType = 'by_product' | 'by_status' | 'by_authority';
 
 export function AnalyticsPage({ token }: { token: string | undefined }) {
   const [metric, setMetric] = useState<MetricType>('by_product');
-  const [result, setResult] = useState<{ token: string; response: AnalyticsResponse }>();
-  // 指标或身份改变时立即屏蔽旧数据，图表、表格和导出使用同一份响应。
-  const data = result?.token === token && result?.response.metric === metric ? result.response : null;
+  const [projectId, setProjectId] = useState('');
+  const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [result, setResult] = useState<{ token: string; projectId: string; response: AnalyticsResponse }>();
+  // 指标、知识库或身份改变时立即屏蔽旧数据，图表、表格和导出使用同一份响应。
+  const data =
+    result?.token === token && result?.projectId === projectId && result?.response.metric === metric
+      ? result.response
+      : null;
   const [error, setError] = useState<string | null>(null);
   const chartRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!token) {
+      setProjects([]);
+      setProjectId('');
+      return;
+    }
+    const controller = new AbortController();
+    void apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/projects', token, {
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted) setProjects(res.projects);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setProjects([]);
+      });
+    return () => controller.abort();
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -21,19 +45,19 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
     void apiJson<AnalyticsResponse>('/api/v1/analytics/query', token, {
       method: 'POST',
       signal: controller.signal,
-      body: JSON.stringify({ metric }),
+      body: JSON.stringify({ metric, ...(projectId ? { project_id: projectId } : {}) }),
     }).then((response) => {
       if (controller.signal.aborted) return;
       if (response.metric !== metric) {
         setError('返回的指标与当前选择不一致，请重新查询。');
         return;
       }
-      setResult({ token, response });
+      setResult({ token, projectId, response });
     }).catch(() => {
       if (!controller.signal.aborted) setError('统计查询失败，请切换指标后重试。');
     });
     return () => controller.abort();
-  }, [metric, token]);
+  }, [metric, projectId, token]);
 
   useEffect(() => {
     if (!chartRef.current || !data) return;
@@ -95,7 +119,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
       {/* KPI 卡片 */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-xs text-slate-500">当前租户知识总记录</div>
+          <div className="text-xs text-slate-500">当前范围知识总记录</div>
           <div className="mt-1 text-2xl font-bold text-slate-900">{data?.total_records ?? '—'}</div>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -103,10 +127,10 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
           <div className="mt-1 text-2xl font-bold text-slate-900">{data?.series.length ?? '—'}</div>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-xs text-slate-500">确定性 SQL 安全门禁</div>
+          <div className="text-xs text-slate-500">统计查询安全校验</div>
           <div className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700">
             <ShieldCheck className="h-4 w-4" />
-            {data?.sql_validated ? 'SQLGlot 只读 AST 校验通过' : '等待查询'}
+            {data?.sql_validated ? '只读范围校验已通过' : '等待查询'}
           </div>
         </div>
       </div>
@@ -118,7 +142,18 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
             <BarChart3 className="h-4 w-4 text-indigo-600" />
             知识统计看板
           </div>
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="筛选知识库范围"
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+            >
+              <option value="">全部可见知识库</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
             {(
               [
                 ['by_product', '按产品模块分布'],

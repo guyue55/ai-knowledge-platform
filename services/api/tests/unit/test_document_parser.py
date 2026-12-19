@@ -150,3 +150,36 @@ def test_parse_docx_with_merged_cells() -> None:
     assert "15 分钟" in parsed.text
     assert "网关鉴权" in parsed.text
     assert "20 分钟" in parsed.text
+
+
+def test_parse_mineru_handles_blank_timeout_non_json_and_failed_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    monkeypatch.setenv("MINERU_TIMEOUT_SEC", "")
+
+    non_json_transport = httpx.MockTransport(
+        lambda _req: httpx.Response(200, text="<html>502 Bad Gateway</html>")
+    )
+    with pytest.raises(ScannedDocumentError, match="调用外部 MinerU/OCR 服务失败"):
+        parse_document_bytes(
+            "shot.png",
+            b"\x89PNG",
+            mineru_endpoint="http://mineru.local:8080",
+            mineru_transport=non_json_transport,
+        )
+
+    failed_transport = httpx.MockTransport(
+        lambda _req: httpx.Response(
+            200,
+            json={"status": "completed", "results": {"shot.png": {"status": "failed"}}},
+        )
+    )
+    with pytest.raises(ScannedDocumentError, match="MinerU/OCR 解析错误"):
+        parse_document_bytes(
+            "shot.png",
+            b"\x89PNG",
+            mineru_endpoint="http://mineru.local:8080",
+            mineru_transport=failed_transport,
+        )

@@ -1,5 +1,6 @@
 """已登录用户交互式入库与可见项目查询接口（复用同一套脱敏/门禁/PG17/OpenFGA 管线）。"""
 
+import asyncio
 import re
 import uuid
 from datetime import UTC, datetime
@@ -796,7 +797,7 @@ async def workspace_ingest_file(
         )
 
     try:
-        parsed = parse_document_bytes(filename, raw_bytes)
+        parsed = await asyncio.to_thread(parse_document_bytes, filename, raw_bytes)
     except ScannedDocumentError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

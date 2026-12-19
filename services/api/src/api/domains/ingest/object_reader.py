@@ -1,5 +1,6 @@
 """受控 RustFS/S3 storage_uri 读取与文本提取器（严格校验租户路径隔离 + AWS SigV4）。"""
 
+import asyncio
 import datetime
 import hashlib
 import hmac
@@ -80,4 +81,4 @@ async def fetch_and_extract_storage_uri(
         resp.raise_for_status()
         raw_bytes = resp.content
 
-    return parse_document_bytes(key, raw_bytes).text
+    return (await asyncio.to_thread(parse_document_bytes, key, raw_bytes)).text

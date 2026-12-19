@@ -17,6 +17,7 @@
   - **`Docling`（MIT）**：当前 `services/ingestion/uv.lock` 共锁定 **158 个包**（含 `torch`、`torchvision`、`transformers`、`onnxruntime`、`opencv-python-headless`、`rapidocr` 等），仅作独立解析 Worker 按需部署，内存峰值估算 2–4 GiB。
 - **业务影响**：不阻塞当前基于文本/工单/在线文档的问答与管理闭环；若后续接入大量扫描合同、发票或带复杂表格的 SOP PDF，则成为必做项。
 - **启动门槛**：准备 5–10 份真实脱敏样本（扫描 PDF、跨页表、Word），同卷对比数值准确率、页码锚点、合并单元格保真、单份耗时和峰值内存后再选型。
+- **已拍板结论（2026-12-19）**：暂不在当前 Mac（仅剩约 `16 GiB` 空间）安装本地 `MinerU` / `Docling` / `RapidOCR` / `WeKnora DocReader`（且 `flagsmith`、`centrifugo` 业务代码 0 行调用、`DocReader` 无 gRPC 客户端且自身不跑 OCR，均不启用）。待有真实扫描件或强对齐复杂表格需求时，优先部署独立算力机 `MinerU` HTTP 服务（`/file_parse`），填入 Web「模型配置 → 文档 OCR」热生效。
 
 ## 2. 外部数据源连接器与 Outbox 定时调度
 

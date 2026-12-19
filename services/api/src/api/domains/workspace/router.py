@@ -181,9 +181,14 @@ async def _list_workspace_projects(
         rows = (
             await session.execute(
                 text(
-                    "SELECT id, name, description, is_public FROM public.projects "
-                    "WHERE tenant_id = :tenant_id AND id = ANY(CAST(:ids AS text[])) "
-                    "ORDER BY created_at DESC, id ASC"
+                    "SELECT p.id, p.name, p.description, p.is_public, "
+                    "       CAST(COALESCE(COUNT(d.id), 0) AS integer) AS doc_count "
+                    "FROM public.projects p "
+                    "LEFT JOIN public.documents d "
+                    "  ON d.tenant_id = p.tenant_id AND d.project_id = p.id AND d.status = 'active' "
+                    "WHERE p.tenant_id = :tenant_id AND p.id = ANY(CAST(:ids AS text[])) "
+                    "GROUP BY p.id, p.name, p.description, p.is_public, p.created_at "
+                    "ORDER BY p.created_at DESC, p.id ASC"
                 ),
                 {"tenant_id": user.tenant_id, "ids": proj_ids},
             )

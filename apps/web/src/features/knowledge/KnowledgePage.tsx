@@ -393,14 +393,21 @@ export function KnowledgePage({
           <button
             type="button"
             onClick={() => selectScope('', '')}
-            className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition ${
+            className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition ${
               !filterProjectId
                 ? 'bg-indigo-50 font-semibold text-indigo-700'
                 : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
-            <Layers className="h-3.5 w-3.5 shrink-0 opacity-80" />
-            <span className="truncate">全部知识库</span>
+            <span className="flex min-w-0 items-center gap-2">
+              <Layers className="h-3.5 w-3.5 shrink-0 opacity-80" />
+              <span className="truncate">全部知识库</span>
+            </span>
+            {sidebarProjects.some((p) => typeof p.doc_count === 'number') && (
+              <span className="shrink-0 rounded-full bg-white/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                {sidebarProjects.reduce((sum, p) => sum + (p.doc_count ?? 0), 0)}
+              </span>
+            )}
           </button>
 
           {sidebarProjects.length === 0 ? (
@@ -432,29 +439,44 @@ export function KnowledgePage({
                       )}
                       <span className="truncate">{proj.name}</span>
                     </button>
-                    {canManageProjects && (
-                      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                        <button
-                          type="button"
-                          title="编辑知识库"
-                          aria-label={`编辑 ${proj.name}`}
-                          disabled={projectBusy}
-                          onClick={() => setProjectModal({ open: true, mode: 'edit', project: proj })}
-                          className="rounded-md p-1 text-slate-400 hover:bg-white hover:text-indigo-600"
-                        >
-                          <Pencil className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          title="删除空知识库"
-                          aria-label={`删除 ${proj.name}`}
-                          disabled={projectBusy}
-                          onClick={() => void handleDeleteProject(proj)}
-                          className="rounded-md p-1 text-slate-400 hover:bg-white hover:text-rose-600"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
+                    {canManageProjects ? (
+                      <div className="relative flex shrink-0 items-center">
+                        {typeof proj.doc_count === 'number' && (
+                          <span className="rounded-full bg-slate-100/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+                            {proj.doc_count}
+                          </span>
+                        )}
+                        <div className={`absolute right-0 flex items-center gap-0.5 rounded-md pl-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 ${
+                          isSelected ? 'bg-indigo-50' : 'bg-slate-100'
+                        }`}>
+                          <button
+                            type="button"
+                            title="编辑知识库"
+                            aria-label={`编辑 ${proj.name}`}
+                            disabled={projectBusy}
+                            onClick={() => setProjectModal({ open: true, mode: 'edit', project: proj })}
+                            className="rounded-md p-1 text-slate-400 hover:bg-white hover:text-indigo-600"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="删除空知识库"
+                            aria-label={`删除 ${proj.name}`}
+                            disabled={projectBusy}
+                            onClick={() => void handleDeleteProject(proj)}
+                            className="rounded-md p-1 text-slate-400 hover:bg-white hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
                       </div>
+                    ) : (
+                      typeof proj.doc_count === 'number' && (
+                        <span className="shrink-0 rounded-full bg-slate-100/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                          {proj.doc_count}
+                        </span>
+                      )
                     )}
                   </div>
 

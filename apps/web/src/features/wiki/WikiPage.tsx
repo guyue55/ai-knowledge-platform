@@ -134,30 +134,32 @@ export function WikiPage({
   }
 
   async function saveDraft() {
-    if (!token || !draft || saving || !draft.projectId || !draft.title.trim() || !draft.content.trim()) return;
+    if (!token || !draft || saving || !draft.projectId || !draft.content.trim()) return;
     setSaving(true);
     setSaveStatus(undefined);
     try {
-      const result = await apiJson<{ status: string; document_id?: string }>('/api/v1/workspace/ingest', token, {
+      const result = await apiJson<{ status: string; document_id?: string; title?: string }>('/api/v1/workspace/ingest', token, {
         method: 'POST',
         body: JSON.stringify({
           project_id: draft.projectId,
-          title: draft.title.trim(),
+          title: draft.title.trim() || null,
           content: draft.content,
           ingest_mode: 'raw',
           external_id: draft.externalId,
         }),
       });
-      setDraft(undefined);
       if (result.status === 'indexed' && result.document_id) {
+        setDraft(undefined);
         setSaveStatus({ message: '文档已入库。', documentId: result.document_id });
         // 刷新目录回到第 1 页并更新总数，保留已确认的入库结果。
         setDocsOffset(0);
         setRefresh((v) => v + 1);
+      } else if (result.status === 'pending_review') {
+        setDraft(undefined);
+        setSaveStatus({ message: '文档已提交审核。' });
       } else {
-        const message = result.status === 'pending_review'
-          ? '文档已提交审核。' : result.status === 'discarded'
-            ? '本次内容未进入知识库。' : '入库状态待确认，请勿重复提交。';
+        const message = result.status === 'discarded'
+          ? '本次内容未进入知识库，请修改后重试。' : '入库状态待确认，请勿重复提交。';
         setSaveStatus({ message });
       }
     } catch {
@@ -365,9 +367,10 @@ export function WikiPage({
                       {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
                     </select>
                   </label>
-                  <label className="grid gap-1 text-sm">文档标题
+                  <label className="grid gap-1 text-sm">标题 <span className="font-normal text-slate-400">（选填，留空将自动提取）</span>
                     <input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-                      className="rounded-lg border border-slate-300 p-2" required maxLength={500} />
+                      placeholder="留空时优先取首行标题"
+                      className="rounded-lg border border-slate-300 p-2" maxLength={500} />
                   </label>
                   <label className="grid gap-1 text-sm">Markdown 正文
                     <textarea value={draft.content} onChange={(event) => setDraft({ ...draft, content: event.target.value })}

@@ -25,7 +25,7 @@
 4. **防间接提示词注入铁律**：解析不可信外部正文/网页的 LLM 必须剥夺工具调用权限；`tenant_id`/`user_id` 等敏感工具参数必须由后端/网关从 Token 强制钉死覆盖，严禁信任模型传入值。
 5. **计算与防幻觉铁律**：统计、聚合、同比、趋势分析必须通过 `Cube` / `DuckDB` + `SQLGlot`（AST 校验只读与 `tenant_id` 条件）+ 隔离沙箱（`OpenSandbox` / `gVisor`）确定性计算，禁止大模型心算。
 6. **通用入库与知识自进化护栏**：平台只暴露源无关的通用推送入库 API（`POST /api/v1/ingest`），严禁在核心知识库内硬编码具体业务系统的专属渠道代码；过程性低信噪比记录（`ingest_mode=distill`）必须经 `Presidio` 脱敏、质量门禁（无有效结论直接 `discard`）与冲突检测，高影响或与权威条目冲突的候选知识必须经审核台确认后方可进入正式真相层。工作台交互入库（`/api/v1/workspace/ingest` 与 `/ingest-file`）默认使用 `ingest_mode=auto`，`title` 选填并支持确定性自动提炼。
-7. **文档解析复用边界**：文档解析统一走 `services/api/src/api/domains/ingest/parser.py` 薄适配层，复用成熟开源库（`markitdown[docx]`、`pdfplumber`、`beautifulsoup4` + `markdownify`、`charset_normalizer`），严禁自研格式解析轮子或将 `torch`/`transformers` 等重型框架塞入主 API 进程。PDF 扫描页采用「图片面积占比 ≥ 0.5 或可见字符 < 10」判定，全扫描件显式拒绝、混合 PDF 返回告警；扫描 PDF/图片 OCR 与跨页复杂表格在具备真实样本前按 [deferred-heavy-items.md](docs/plans/deferred-heavy-items.md) 暂缓，后续按需外挂 `MinerU` API、独立 `RapidOCR`/`Docling` 或 `WeKnora DocReader`。
+7. **文档解析复用边界**：文档解析统一走 `services/api/src/api/domains/ingest/parser.py` 薄适配层，复用成熟开源库（`markitdown[docx]`、`pdfplumber`、`beautifulsoup4` + `markdownify`、`charset_normalizer`），严禁自研格式解析轮子或将 `torch`/`transformers` 等重型框架塞入主 API 进程。PDF 扫描页采用「图片面积占比 ≥ 0.5 或可见字符 < 10」判定，全扫描件显式拒绝、混合 PDF 返回告警；扫描 PDF/图片 OCR 通过 `tenant_model_configs` 的 `ocr` 项（迁移 `0012_ocr_model_type`，Web 热配置）或 `MINERU_API_URL` 按需外挂 `MinerU` 服务，未配置时严格 fail-closed 返回 422；跨页复杂表格在具备真实样本前按 [deferred-heavy-items.md](docs/plans/deferred-heavy-items.md) 暂缓，后续按需对比 `MinerU` API、独立 `RapidOCR`/`Docling` 或 `WeKnora DocReader`。
 
 ## 3. 迭代与开发工作流（Spec-Driven + Eval-Driven）
 - **重要选型变更**：必须在 `docs/adr/` 新增或更新 ADR 记录原因与边界，不得静默推翻既有架构。

@@ -227,8 +227,8 @@ const MODEL_META: Record<
     ],
   },
   ocr: {
-    title: '文档 OCR / 扫描件解析（MinerU）',
-    subtitle: '用于扫描件 PDF 与图片 OCR，保存后实时生效（无需重启 API）；普通文字 PDF/DOCX 仍走轻量本地解析。',
+    title: '文档 OCR / 扫描件解析',
+    subtitle: '用于扫描件 PDF 与图片 OCR（自建 MinerU / 外部服务），保存后实时生效无需重启 API。',
     presets: [
       {
         label: '自建 MinerU HTTP 服务',

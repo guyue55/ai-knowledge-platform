@@ -22,6 +22,7 @@ const JOB_STATUS_LABELS: Record<string, string> = {
   indexed: '已完成',
   failed: '失败',
   discarded: '已忽略',
+  deleted: '已删除',
 };
 
 export function formatAuthorityTier(tier: string): string {
@@ -38,4 +39,10 @@ export function formatSourceSystem(source: string): string {
 
 export function formatJobStatus(status: string): string {
   return JOB_STATUS_LABELS[status] ?? status;
+}
+
+export function formatAnalyticsLabel(metric: string, label: string): string {
+  if (metric === 'by_authority') return formatAuthorityTier(label);
+  if (metric === 'by_status') return formatJobStatus(label);
+  return label;
 }

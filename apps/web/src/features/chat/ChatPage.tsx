@@ -486,7 +486,9 @@ export function ChatPage({
                   {t.qa && (
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
                       <span className="font-mono">
-                        模型：{t.qa.model_used || 'local'} · 最高相关度 {t.qa.top_score.toFixed(2)}
+                        {t.qa.model_used === 'history'
+                          ? '历史对话记录'
+                          : `模型：${t.qa.model_used || 'local'} · 最高相关度 ${t.qa.top_score.toFixed(2)}`}
                       </span>
                       {!t.qa.refused && (
                         <div className="flex flex-wrap items-center gap-1.5">

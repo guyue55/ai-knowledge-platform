@@ -14,7 +14,13 @@ import {
 import { apiJson } from '../../api/client';
 
 type ModelType = 'llm' | 'embedding' | 'rerank';
-type ProviderType = 'openai_compatible' | 'ollama' | 'rerank_http';
+type ProviderType = 'openai_compatible' | 'ollama' | 'anthropic' | 'rerank_http' | 'huggingface_tei';
+
+interface ModelDiscoverResult {
+  supported: boolean;
+  models: string[];
+  detail: string;
+}
 
 interface ModelConfigItem {
   model_type: ModelType;
@@ -79,9 +85,27 @@ const MODEL_META: Record<
       },
       {
         label: '本地 Docker Ollama',
-        provider: 'openai_compatible',
+        provider: 'ollama',
         base_url: 'http://127.0.0.1:11434/v1',
         model_name: 'qwen3:4b',
+      },
+      {
+        label: 'Anthropic Claude',
+        provider: 'anthropic',
+        base_url: 'https://api.anthropic.com',
+        model_name: 'claude-sonnet-4-20250514',
+      },
+      {
+        label: '通义千问 (百炼兼容)',
+        provider: 'openai_compatible',
+        base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        model_name: 'qwen-plus',
+      },
+      {
+        label: '硅基流动 (SiliconFlow)',
+        provider: 'openai_compatible',
+        base_url: 'https://api.siliconflow.cn/v1',
+        model_name: 'deepseek-ai/DeepSeek-V3',
       },
     ],
   },
@@ -119,6 +143,12 @@ const MODEL_META: Record<
         base_url: 'http://127.0.0.1:11435',
         model_name: 'jinaai/jina-reranker-v2-base-multilingual',
       },
+      {
+        label: 'HuggingFace TEI Rerank',
+        provider: 'huggingface_tei',
+        base_url: 'http://127.0.0.1:8088',
+        model_name: 'BAAI/bge-reranker-large',
+      },
     ],
   },
 };
@@ -140,13 +170,15 @@ export function ModelsPage({ token }: { token?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<ModelType | null>(null);
   const [testing, setTesting] = useState<ModelType | null>(null);
+  const [discovering, setDiscovering] = useState<ModelType | null>(null);
+  const [discovered, setDiscovered] = useState<Partial<Record<ModelType, ModelDiscoverResult>>>({});
   const [testResults, setTestResults] = useState<Partial<Record<ModelType, ModelTestResult>>>({});
   const [saveNotice, setSaveNotice] = useState<Partial<Record<ModelType, string>>>({});
   const [reindexing, setReindexing] = useState(false);
   const [selectedType, setSelectedType] = useState<ModelType>('llm');
   const [reindexMsg, setReindexMsg] = useState<string | null>(null);
 
-  const operationBusy = loading || saving !== null || testing !== null || reindexing;
+  const operationBusy = loading || saving !== null || testing !== null || discovering !== null || reindexing;
   const savedEmbedding = data?.models.embedding;
   const embedding = forms.embedding;
   // 重建读取服务端已保存配置，不能把表单草稿当成重建目标。
@@ -210,6 +242,32 @@ export function ModelsPage({ token }: { token?: string }) {
     }));
     setSaveNotice((prev) => ({ ...prev, [mt]: undefined }));
     setTestResults((prev) => ({ ...prev, [mt]: undefined }));
+  };
+
+  const handleDiscover = async (mt: ModelType) => {
+    if (!token || operationBusy || !data) return;
+    const f = forms[mt];
+    setDiscovering(mt);
+    setDiscovered((prev) => ({ ...prev, [mt]: undefined }));
+    try {
+      const res = await apiJson<ModelDiscoverResult>('/api/v1/models/discover', token, {
+        method: 'POST',
+        body: JSON.stringify({
+          model_type: mt,
+          provider: f.provider,
+          base_url: f.base_url,
+          api_key: f.api_key || null,
+        }),
+      });
+      setDiscovered((prev) => ({ ...prev, [mt]: res }));
+    } catch (e) {
+      setDiscovered((prev) => ({
+        ...prev,
+        [mt]: { supported: false, models: [], detail: e instanceof Error ? e.message : String(e) },
+      }));
+    } finally {
+      setDiscovering(null);
+    }
   };
 
   const handleTest = async (mt: ModelType) => {
@@ -488,9 +546,11 @@ export function ModelsPage({ token }: { token?: string }) {
                       onChange={(e) => updateField(mt, 'provider', e.target.value as ProviderType)}
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-indigo-400"
                     >
-                      <option value="openai_compatible">OpenAI 兼容接口</option>
-                      <option value="ollama">Ollama（本地免 Key）</option>
-                      <option value="rerank_http">标准 HTTP Rerank (TEI / Cohere / 本地)</option>
+                      <option value="openai_compatible">OpenAI 兼容接口（DeepSeek / 通义 / 智谱 / vLLM / LiteLLM）</option>
+                      <option value="anthropic">Anthropic Messages 原生协议（Claude）</option>
+                      <option value="ollama">Ollama（本地免 Key · /api/tags）</option>
+                      <option value="rerank_http">通用 HTTP Rerank（Cohere / Jina / 本地 ONNX）</option>
+                      <option value="huggingface_tei">HuggingFace TEI Rerank（texts 字段格式）</option>
                     </select>
                   </div>
 
@@ -505,13 +565,59 @@ export function ModelsPage({ token }: { token?: string }) {
                   </div>
 
                   <div>
-                    <label className="mb-1 block font-medium text-slate-700">模型名称（Model ID）</label>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label className="font-medium text-slate-700">模型名称（支持手填或自动获取）</label>
+                      <button
+                        type="button"
+                        disabled={operationBusy || !form.base_url.trim()}
+                        onClick={() => void handleDiscover(mt)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-50"
+                      >
+                        {discovering === mt ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3 w-3" />
+                        )}
+                        获取模型列表
+                      </button>
+                    </div>
                     <input
+                      list={`models-datalist-${mt}`}
                       value={form.model_name}
                       onChange={(e) => updateField(mt, 'model_name', e.target.value)}
                       placeholder="例如 qwen3-embedding:0.6b"
                       className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-400"
                     />
+                    <datalist id={`models-datalist-${mt}`}>
+                      {(discovered[mt]?.models ?? []).map((name) => (
+                        <option key={name} value={name} />
+                      ))}
+                    </datalist>
+                    {discovered[mt] && (
+                      <div className="mt-1.5 space-y-1.5">
+                        <div className={`text-[11px] ${discovered[mt]!.supported ? 'text-emerald-700' : 'text-amber-700'}`}>
+                          {discovered[mt]!.detail}
+                        </div>
+                        {discovered[mt]!.models.length > 0 && (
+                          <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
+                            {discovered[mt]!.models.slice(0, 30).map((name) => (
+                              <button
+                                key={name}
+                                type="button"
+                                onClick={() => updateField(mt, 'model_name', name)}
+                                className={`rounded-md border px-2 py-0.5 font-mono text-[10px] transition ${
+                                  form.model_name === name
+                                    ? 'border-indigo-400 bg-indigo-50 text-indigo-700'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700'
+                                }`}
+                              >
+                                {name}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div>

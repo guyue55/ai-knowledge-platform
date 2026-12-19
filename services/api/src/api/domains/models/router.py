@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from api.auth.jwt import VerifiedUser
 from api.authz.openfga_client import OpenFGAAuthzClient
 from api.rag.model_client import (
+    discover_models,
     embed_text,
     format_pgvector,
     test_model_connection,
@@ -31,10 +32,13 @@ from api.rag.model_config import (
 router = APIRouter(prefix="/api/v1/models", tags=["models"])
 
 
+ProviderType = Literal["openai_compatible", "ollama", "anthropic", "rerank_http", "huggingface_tei"]
+
+
 class ModelConfigUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    provider: Literal["openai_compatible", "ollama", "rerank_http"] = "openai_compatible"
+    provider: ProviderType = "openai_compatible"
     base_url: str = Field(default="", max_length=500)
     model_name: str = Field(default="", max_length=200)
     api_key: str | None = Field(default=None, max_length=500)
@@ -47,9 +51,18 @@ class ModelTestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     model_type: ModelType
-    provider: Literal["openai_compatible", "ollama", "rerank_http"] = "openai_compatible"
+    provider: ProviderType = "openai_compatible"
     base_url: str = Field(min_length=1, max_length=500)
     model_name: str = Field(min_length=1, max_length=200)
+    api_key: str | None = Field(default=None, max_length=500)
+
+
+class ModelDiscoverRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model_type: ModelType
+    provider: ProviderType = "openai_compatible"
+    base_url: str = Field(min_length=1, max_length=500)
     api_key: str | None = Field(default=None, max_length=500)
 
 
@@ -272,6 +285,39 @@ async def test_model_endpoint(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+
+@router.post("/discover")
+async def discover_model_list(
+    body: ModelDiscoverRequest,
+    user: ModelsUserDep,
+    sf: ModelsSfDep,
+    fga: ModelsFgaDep,
+) -> dict[str, Any]:
+    """动态从上游服务拉取可选模型列表（仅租户管理员，且仅当 Base URL 一致时复用已存 Key）。"""
+    await _require_tenant_admin(user, fga)
+    try:
+        target_url = validate_model_base_url(body.base_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+    effective_key = (body.api_key or "").strip()
+    if not effective_key:
+        configs = await load_tenant_model_configs(
+            tenant_id=user.tenant_id,
+            session_factory=sf,
+            bypass_cache=True,
+        )
+        stored = configs[body.model_type]
+        stored_url = validate_model_base_url(stored.base_url) if stored.base_url else ""
+        if stored_url and stored_url == target_url:
+            effective_key = stored.api_key
+
+    return await discover_models(
+        provider=body.provider,
+        base_url=target_url,
+        api_key=effective_key,
+    )
 
 
 @router.post("/reindex")

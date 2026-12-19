@@ -39,7 +39,14 @@ def get_live_session_factory() -> async_sessionmaker:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="DATABASE_URL is not configured",
         )
-    engine = create_async_engine(db_url, pool_size=5, max_overflow=5)
+    engine = create_async_engine(
+        db_url,
+        pool_size=5,
+        max_overflow=5,
+        pool_pre_ping=True,
+        pool_recycle=180,
+        connect_args={"statement_cache_size": 0},
+    )
     return async_sessionmaker(engine, expire_on_commit=False)
 
 

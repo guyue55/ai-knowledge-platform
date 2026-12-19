@@ -12,6 +12,7 @@ const INGEST_MODE_LABELS: Record<string, string> = {
 
 const SOURCE_SYSTEM_LABELS: Record<string, string> = {
   web_workspace: '工作台导入',
+  file_upload: '文件上传',
   nexusflow_tickets: 'NexusFlow 工单',
 };
 

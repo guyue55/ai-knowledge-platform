@@ -77,6 +77,56 @@ export function SimpleMarkdown({ content, onCitationClick }: SimpleMarkdownProps
       continue;
     }
 
+    // Markdown 表格（| col1 | col2 | + | --- | --- |）
+    if (
+      line.trim().startsWith('|') &&
+      i + 1 < lines.length &&
+      /^\s*\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$/.test(lines[i + 1])
+    ) {
+      const parseRow = (r: string) =>
+        r
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((cell) => cell.trim());
+      const headers = parseRow(line);
+      const start = i;
+      i += 2;
+      const bodyRows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        bodyRows.push(parseRow(lines[i]));
+        i += 1;
+      }
+      blocks.push(
+        <div key={`tbl-${start}`} className="my-2 overflow-x-auto rounded-xl border border-slate-200">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-100/80 text-slate-700">
+              <tr>
+                {headers.map((h, idx) => (
+                  <th key={`th-${start}-${idx}`} className="px-3 py-2 font-semibold border-b border-slate-200">
+                    {renderInline(h, `th-${start}-${idx}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white">
+              {bodyRows.map((row, rIdx) => (
+                <tr key={`tr-${start}-${rIdx}`} className="hover:bg-slate-50/60">
+                  {headers.map((_, cIdx) => (
+                    <td key={`td-${start}-${rIdx}-${cIdx}`} className="px-3 py-1.5 text-slate-700">
+                      {renderInline(row[cIdx] ?? '', `td-${start}-${rIdx}-${cIdx}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
     // 标题
     const hMatch = /^(#{1,3})\s+(.+)$/.exec(line);
     if (hMatch) {

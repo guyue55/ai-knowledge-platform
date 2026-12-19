@@ -6,6 +6,7 @@ import {
   FileText,
   LogIn,
   LogOut,
+  Menu,
   MessageSquare,
   Search,
   Shield,
@@ -36,6 +37,7 @@ const NAV_ITEMS: { key: TabKey; label: string; icon: typeof MessageSquare }[] = 
 export function AppShell() {
   const auth = useAuth();
   const [activeTab, setActiveTab] = useState<TabKey>('chat');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
   const [cmdDocs, setCmdDocs] = useState<DocumentItem[]>([]);
@@ -75,7 +77,15 @@ export function AppShell() {
   return (
     <div className="min-h-screen bg-slate-100/70 text-slate-900 flex flex-col">
       <header className="sticky top-0 z-10 h-14 border-b border-slate-200 bg-white/95 backdrop-blur px-5 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            aria-label="展开导航菜单"
+            onClick={() => setMobileNavOpen((prev) => !prev)}
+            className="md:hidden rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-slate-900 text-xs font-bold text-white shadow-sm">
             KB
           </span>
@@ -113,7 +123,14 @@ export function AppShell() {
               </span>
               <button
                 type="button"
-                onClick={() => void auth.signoutRedirect()}
+                onClick={() => {
+                  try {
+                    sessionStorage.removeItem('ai_kb_chat_turns_v1');
+                  } catch {
+                    // ignore
+                  }
+                  void auth.signoutRedirect();
+                }}
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 <LogOut className="h-3.5 w-3.5" />
@@ -133,8 +150,8 @@ export function AppShell() {
         </div>
       </header>
 
-      <div className="flex flex-1">
-        <aside className="w-56 shrink-0 border-r border-slate-200 bg-white p-3 space-y-1">
+      <div className="flex flex-1 relative">
+        <aside className="hidden md:block w-56 shrink-0 border-r border-slate-200 bg-white p-3 space-y-1">
           {NAV_ITEMS.map(({ key, label, icon: Icon }) => (
             <button
               key={key}
@@ -151,6 +168,47 @@ export function AppShell() {
             </button>
           ))}
         </aside>
+
+        {mobileNavOpen && (
+          <div
+            className="fixed inset-0 z-40 bg-slate-900/40 md:hidden"
+            onClick={() => setMobileNavOpen(false)}
+          >
+            <aside
+              className="h-full w-64 bg-white p-3 space-y-1 shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-2 py-2 mb-2 border-b border-slate-100">
+                <span className="text-sm font-semibold text-slate-900">导航菜单</span>
+                <button
+                  type="button"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="rounded-md p-1 text-slate-400 hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              {NAV_ITEMS.map(({ key, label, icon: Icon }) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(key);
+                    setMobileNavOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition ${
+                    activeTab === key
+                      ? 'bg-slate-900 text-white font-medium shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                </button>
+              ))}
+            </aside>
+          </div>
+        )}
 
         <main className="flex-1 p-5 overflow-x-hidden">
           <div className="mx-auto max-w-6xl">

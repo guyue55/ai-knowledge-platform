@@ -33,6 +33,8 @@ const STARTER_PROMPTS = [
   '请预测明年 Q4 公司股价走势',
 ];
 
+const CHAT_STORAGE_KEY = 'ai_kb_chat_turns_v1';
+
 export function ChatPage({
   token,
   initialPrompt,
@@ -44,7 +46,14 @@ export function ChatPage({
   onClearInitialPrompt?: () => void;
   onSaveAsKnowledge?: (title: string, content: string) => void;
 }) {
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [turns, setTurns] = useState<ChatTurn[]>(() => {
+    try {
+      const saved = sessionStorage.getItem(CHAT_STORAGE_KEY);
+      return saved ? (JSON.parse(saved) as ChatTurn[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +61,14 @@ export function ChatPage({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(turns.slice(-20)));
+    } catch {
+      // ignore quota errors
+    }
+  }, [turns]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -166,6 +183,11 @@ export function ChatPage({
                 setTurns([]);
                 setActiveCitation(null);
                 setError(null);
+                try {
+                  sessionStorage.removeItem(CHAT_STORAGE_KEY);
+                } catch {
+                  // ignore
+                }
               }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
             >

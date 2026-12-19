@@ -25,6 +25,7 @@ from api.domains.ingest.parser import (
     parse_document_bytes,
 )
 from api.domains.ingest.pg_repository import PgKnowledgeRepository
+from api.rag.model_config import load_tenant_model_configs
 
 router = APIRouter(prefix="/api/v1/workspace", tags=["workspace"])
 
@@ -769,6 +770,7 @@ _MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 async def workspace_ingest_file(
     user: WsUserDep,
     repo: WsRepoDep,
+    sf: WsSfDep,
     fga: WsFgaDep,
     project_id: Annotated[str, Form(min_length=1, max_length=64)],
     file: Annotated[UploadFile, File()],
@@ -796,8 +798,20 @@ async def workspace_ingest_file(
             detail="文件不能为空且大小不能超过 10 MB",
         )
 
+    ocr_cfg = (
+        await load_tenant_model_configs(tenant_id=user.tenant_id, session_factory=sf)
+    )["ocr"]
+    mineru_url = ocr_cfg.base_url if ocr_cfg.enabled else ""
+    mineru_token = ocr_cfg.api_key if ocr_cfg.enabled else ""
+
     try:
-        parsed = await asyncio.to_thread(parse_document_bytes, filename, raw_bytes)
+        parsed = await asyncio.to_thread(
+            parse_document_bytes,
+            filename,
+            raw_bytes,
+            mineru_endpoint=mineru_url,
+            mineru_token=mineru_token,
+        )
     except ScannedDocumentError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

@@ -13,14 +13,15 @@ import {
 } from 'lucide-react';
 import { apiJson } from '../../api/client';
 
-type ModelType = 'llm' | 'embedding' | 'rerank';
+type ModelType = 'llm' | 'embedding' | 'rerank' | 'ocr';
 type ProviderType =
   | 'openai_compatible'
   | 'openai_responses'
   | 'ollama'
   | 'anthropic'
   | 'rerank_http'
-  | 'huggingface_tei';
+  | 'huggingface_tei'
+  | 'mineru_http';
 
 const PROTOCOL_OPTIONS: Record<
   ModelType,
@@ -78,6 +79,14 @@ const PROTOCOL_OPTIONS: Record<
       label: 'HuggingFace TEI Rerank',
       desc: '调用 /rerank（texts 字段，返回数组）；用于 Text Embeddings Inference 服务。',
       placeholder: 'http://127.0.0.1:8088',
+    },
+  ],
+  ocr: [
+    {
+      value: 'mineru_http',
+      label: '自建 MinerU / 外部 OCR（/file_parse）',
+      desc: '仅在上传扫描件 PDF 或图片时调用 POST /file_parse；留空或关闭则安全拒绝并提示。',
+      placeholder: 'http://127.0.0.1:8090',
     },
   ],
 };
@@ -217,6 +226,18 @@ const MODEL_META: Record<
       },
     ],
   },
+  ocr: {
+    title: '文档 OCR / 扫描件解析（MinerU）',
+    subtitle: '用于扫描件 PDF 与图片 OCR，保存后实时生效（无需重启 API）；普通文字 PDF/DOCX 仍走轻量本地解析。',
+    presets: [
+      {
+        label: '自建 MinerU HTTP 服务',
+        provider: 'mineru_http',
+        base_url: 'http://127.0.0.1:8090',
+        model_name: 'mineru',
+      },
+    ],
+  },
 };
 
 const SOURCE_BADGE: Record<ModelConfigItem['source'], { label: string; cls: string }> = {
@@ -231,6 +252,7 @@ export function ModelsPage({ token }: { token?: string }) {
     llm: { provider: 'openai_compatible', base_url: '', model_name: '', api_key: '', clear_api_key: false, enabled: true },
     embedding: { provider: 'ollama', base_url: '', model_name: '', api_key: '', clear_api_key: false, enabled: true },
     rerank: { provider: 'rerank_http', base_url: '', model_name: '', api_key: '', clear_api_key: false, enabled: true },
+    ocr: { provider: 'mineru_http', base_url: '', model_name: 'mineru', api_key: '', clear_api_key: false, enabled: false },
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -288,6 +310,16 @@ export function ModelsPage({ token }: { token?: string }) {
           clear_api_key: false,
           enabled: res.models.rerank.enabled,
         },
+        ocr: res.models.ocr
+          ? {
+              provider: res.models.ocr.provider,
+              base_url: res.models.ocr.base_url,
+              model_name: res.models.ocr.model_name,
+              api_key: '',
+              clear_api_key: false,
+              enabled: res.models.ocr.enabled,
+            }
+          : { provider: 'mineru_http', base_url: '', model_name: 'mineru', api_key: '', clear_api_key: false, enabled: false },
       });
     } catch (e) {
       setData(null);
@@ -523,7 +555,7 @@ export function ModelsPage({ token }: { token?: string }) {
       {/* 左侧模型类型切页 + 右侧清爽单列宽表单（参考 WeKnora SettingsModalShell 布局） */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-[220px_1fr]">
         <nav className="flex flex-row md:flex-col gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-xs h-fit">
-          {(['llm', 'embedding', 'rerank'] as ModelType[]).map((mt) => {
+          {(['llm', 'embedding', 'rerank', 'ocr'] as ModelType[]).map((mt) => {
             const meta = MODEL_META[mt];
             const serverCfg = data?.models[mt];
             const active = selectedType === mt;
@@ -663,7 +695,9 @@ export function ModelsPage({ token }: { token?: string }) {
                           ? '例如 deepseek-chat 或 gpt-5-mini'
                           : mt === 'embedding'
                             ? '例如 qwen3-embedding:0.6b'
-                            : '例如 BAAI/bge-reranker-base'
+                            : mt === 'ocr'
+                              ? '例如 mineru'
+                              : '例如 BAAI/bge-reranker-base'
                       }
                       className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-400"
                     />

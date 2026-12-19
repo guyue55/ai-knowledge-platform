@@ -16,8 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 logger = logging.getLogger(__name__)
 
-ModelType = Literal["llm", "embedding", "rerank"]
-MODEL_TYPES: tuple[ModelType, ...] = ("llm", "embedding", "rerank")
+ModelType = Literal["llm", "embedding", "rerank", "ocr"]
+MODEL_TYPES: tuple[ModelType, ...] = ("llm", "embedding", "rerank", "ocr")
 
 _CACHE_TTL_SECONDS = 10.0
 _CACHE: dict[str, tuple[float, dict[ModelType, "ResolvedModelConfig"]]] = {}
@@ -113,6 +113,19 @@ def env_model_config(model_type: ModelType) -> ResolvedModelConfig:
             model_name=model_name,
             api_key=api_key,
             dimensions=768,
+            enabled=bool(base_url),
+            source="env" if base_url else "fallback",
+        )
+    if model_type == "ocr":
+        base_url = os.environ.get("MINERU_API_URL", "").strip()
+        api_key = os.environ.get("MINERU_API_TOKEN", "").strip()
+        return ResolvedModelConfig(
+            model_type="ocr",
+            provider="mineru_http",
+            base_url=base_url,
+            model_name="mineru",
+            api_key=api_key,
+            dimensions=0,
             enabled=bool(base_url),
             source="env" if base_url else "fallback",
         )

@@ -32,7 +32,14 @@ from api.rag.model_config import (
 router = APIRouter(prefix="/api/v1/models", tags=["models"])
 
 
-ProviderType = Literal["openai_compatible", "ollama", "anthropic", "rerank_http", "huggingface_tei"]
+ProviderType = Literal[
+    "openai_compatible",
+    "openai_responses",
+    "ollama",
+    "anthropic",
+    "rerank_http",
+    "huggingface_tei",
+]
 
 
 class ModelConfigUpdateRequest(BaseModel):

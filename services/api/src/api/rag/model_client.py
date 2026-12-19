@@ -135,7 +135,37 @@ async def synthesize_grounded_answer(
                 "content": f"当前问题：{question}\n\n【已授权证据】\n{context_block}",
             }
         )
-        if cfg.provider == "anthropic":
+        if cfg.provider == "openai_responses":
+            resp_headers: dict[str, str] = {"Content-Type": "application/json"}
+            if cfg.api_key:
+                resp_headers["Authorization"] = f"Bearer {cfg.api_key}"
+            try:
+                async with httpx.AsyncClient(timeout=25.0) as client:
+                    resp = await client.post(
+                        f"{cfg.base_url.rstrip('/')}/responses",
+                        headers=resp_headers,
+                        json={
+                            "model": cfg.model_name,
+                            "instructions": messages[0]["content"],
+                            "input": messages[-1]["content"],
+                            "max_output_tokens": 800,
+                        },
+                    )
+                    resp.raise_for_status()
+                    payload = resp.json()
+                    text_out = str(payload.get("output_text") or "").strip()
+                    if not text_out:
+                        parts: list[str] = []
+                        for item in payload.get("output") or []:
+                            for block in item.get("content") or []:
+                                if block.get("type") in {"output_text", "text"}:
+                                    parts.append(str(block.get("text", "")))
+                        text_out = "".join(parts).strip()
+                    if text_out:
+                        return text_out, cfg.model_name
+            except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
+                pass
+        elif cfg.provider == "anthropic":
             anth_headers: dict[str, str] = {
                 "Content-Type": "application/json",
                 "anthropic-version": "2023-06-01",
@@ -226,7 +256,7 @@ async def stream_grounded_answer(
                 "content": f"当前问题：{question}\n\n【已授权证据】\n{context_block}",
             }
         )
-        if cfg.provider == "anthropic":
+        if cfg.provider in {"anthropic", "openai_responses"}:
             text_out, used_model = await synthesize_grounded_answer(
                 question=question, citations=citations, history=history, config=cfg
             )
@@ -343,6 +373,26 @@ async def test_model_connection(
     started = time.perf_counter()
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
+            if model_type == "llm" and provider == "openai_responses":
+                resp = await client.post(
+                    f"{cleaned_url}/responses",
+                    headers=headers,
+                    json={"model": model_name.strip(), "input": "请回复OK", "max_output_tokens": 16},
+                )
+                resp.raise_for_status()
+                payload = resp.json()
+                reply = str(payload.get("output_text") or "").strip()
+                if not reply:
+                    for item in payload.get("output") or []:
+                        for block in item.get("content") or []:
+                            if block.get("type") in {"output_text", "text"}:
+                                reply += str(block.get("text", ""))
+                latency_ms = round((time.perf_counter() - started) * 1000, 1)
+                return {
+                    "ok": True,
+                    "latency_ms": latency_ms,
+                    "detail": f"连接成功，模型回复：{reply.strip()[:40]}",
+                }
             if model_type == "llm" and provider == "anthropic":
                 anth_headers = {"Content-Type": "application/json", "anthropic-version": "2023-06-01"}
                 if api_key.strip():

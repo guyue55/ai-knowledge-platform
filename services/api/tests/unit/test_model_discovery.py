@@ -121,3 +121,38 @@ async def test_tei_rerank_and_anthropic_synthesis_wire_format(monkeypatch: pytes
     assert captured[1]["url"] == "https://api.anthropic.com/v1/messages"
     assert captured[1]["headers"]["x-api-key"] == "sk-ant-key"
     assert json.dumps(captured[1]["json"])  # 确保可序列化
+
+
+@pytest.mark.asyncio
+async def test_openai_responses_wire_format(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[dict] = []
+
+    async def _fake_post(self, url, headers=None, json=None, **kwargs):
+        captured.append({"url": str(url), "headers": dict(headers or {}), "json": json})
+        return httpx.Response(
+            200,
+            json={"output": [{"content": [{"type": "output_text", "text": "Responses 回答 [1]"}]}]},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _fake_post)
+    cfg = ResolvedModelConfig(
+        model_type="llm",
+        provider="openai_responses",
+        base_url="https://api.openai.com/v1",
+        model_name="gpt-5-mini",
+        api_key="sk-resp-123",
+        dimensions=0,
+        enabled=True,
+        source="tenant_db",
+    )
+    text_out, used = await synthesize_grounded_answer(
+        question="怎么排查",
+        citations=[{"authority_tier": "official", "snippet": "查看日志"}],
+        config=cfg,
+    )
+    assert text_out == "Responses 回答 [1]"
+    assert used == "gpt-5-mini"
+    assert captured[0]["url"] == "https://api.openai.com/v1/responses"
+    assert captured[0]["headers"]["Authorization"] == "Bearer sk-resp-123"
+    assert "instructions" in captured[0]["json"] and "input" in captured[0]["json"]

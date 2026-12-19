@@ -28,7 +28,7 @@ def main() -> None:
     else:
         cases = raw_cases
 
-    with httpx.Client(base_url=base_url, timeout=15.0) as client:
+    with httpx.Client(base_url=base_url, timeout=45.0) as client:
         def get_token(username: str, password: str) -> str:
             r = client.post(
                 "/auth/realms/ai-kb/protocol/openid-connect/token",

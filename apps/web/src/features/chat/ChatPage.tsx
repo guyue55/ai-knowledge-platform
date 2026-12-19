@@ -307,21 +307,21 @@ export function ChatPage({
     <div className="flex h-[calc(100vh-7.5rem)] gap-4">
       {/* 左侧主对话区 */}
       <div className="flex flex-1 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+          <div className="min-w-0">
             <h1 className="text-base font-semibold text-slate-900">AI 知识问答台</h1>
-            <p className="text-xs text-slate-500">
+            <p className="truncate text-xs text-slate-500">
               在您有权访问的知识中寻找依据，并提供引用。
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {token && sessions.length > 0 && (
               <div className="inline-flex items-center gap-1">
                 <select
                   aria-label="切换历史会话"
                   value={activeSessionId}
                   onChange={(e) => void selectSession(e.target.value)}
-                  className="max-w-[160px] rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600"
+                  className="h-8 max-w-[180px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-600"
                 >
                   <option value="">新对话</option>
                   {sessions.map((s) => (
@@ -345,7 +345,7 @@ export function ChatPage({
                         setActiveCitation(null);
                       }).catch(() => setError('删除会话失败。'));
                     }}
-                    className="rounded-lg border border-slate-200 p-1 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -357,7 +357,7 @@ export function ChatPage({
                 aria-label="问答知识库范围"
                 value={projectId}
                 onChange={(e) => setProjectId(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
               >
                 <option value="">全部可见知识库</option>
                 {projects.map((p) => (

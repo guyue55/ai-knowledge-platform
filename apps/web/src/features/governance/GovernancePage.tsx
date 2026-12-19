@@ -347,10 +347,18 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           ) : (
             Object.entries(
               members.reduce<Record<string, ('viewer' | 'editor' | 'admin')[]>>((acc, m) => {
-                (acc[m.user_id] ||= []).push(m.relation);
+                const list = (acc[m.user_id] ||= []);
+                if (!list.includes(m.relation)) list.push(m.relation);
                 return acc;
               }, {}),
-            ).map(([userId, relations]) => (
+            )
+              .map(([userId, relations]) => [
+                userId,
+                relations.sort(
+                  (a, b) => ['admin', 'editor', 'viewer'].indexOf(a) - ['admin', 'editor', 'viewer'].indexOf(b),
+                ),
+              ] as const)
+              .map(([userId, relations]) => (
               <div key={userId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-slate-800">{userId}</span>

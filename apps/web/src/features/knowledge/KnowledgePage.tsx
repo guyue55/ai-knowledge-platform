@@ -2,7 +2,15 @@ import { useEffect, useState } from 'react';
 import { FileText, Search, Trash2, Upload } from 'lucide-react';
 import { apiJson, type DocumentItem, type ProjectItem } from '../../api/client';
 
-export function KnowledgePage({ token }: { token: string | undefined }) {
+export function KnowledgePage({
+  token,
+  draft,
+  onClearDraft,
+}: {
+  token: string | undefined;
+  draft?: { title: string; content: string } | null;
+  onClearDraft?: () => void;
+}) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [projectId, setProjectId] = useState('');
   const [title, setTitle] = useState('');
@@ -10,6 +18,16 @@ export function KnowledgePage({ token }: { token: string | undefined }) {
   const [mode, setMode] = useState<'distill' | 'raw' | 'auto'>('distill');
   const [submitting, setSubmitting] = useState(false);
   const [ingestBanner, setIngestBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (draft) {
+      setTitle(draft.title);
+      setContent(draft.content);
+      setMode('raw');
+      setIngestBanner('已从 AI 问答台带入草稿，确认后点击「提交沉淀入库」即可入库');
+      onClearDraft?.();
+    }
+  }, [draft]);
 
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [searchQ, setSearchQ] = useState('');

@@ -53,6 +53,16 @@ export interface ProjectMember {
   relation: 'viewer' | 'editor' | 'admin';
 }
 
+export interface AuditEventItem {
+  id: string;
+  actor_id: string;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  detail: Record<string, unknown> | null;
+  created_at: string | null;
+}
+
 export interface ReviewItem {
   id: string;
   document_id: string;

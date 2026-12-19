@@ -1,8 +1,12 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookmarkPlus,
   BookOpen,
+  Check,
+  Copy,
   ExternalLink,
+  RefreshCw,
   RotateCcw,
   Send,
   Sparkles,
@@ -12,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { streamQA, type Citation, type QAResponse } from '../../api/client';
+import { SimpleMarkdown } from '../../components/ui/SimpleMarkdown';
 
 interface ChatTurn {
   id: string;
@@ -28,13 +33,36 @@ const STARTER_PROMPTS = [
   '请预测明年 Q4 公司股价走势',
 ];
 
-export function ChatPage({ token }: { token: string | undefined }) {
+export function ChatPage({
+  token,
+  initialPrompt,
+  onClearInitialPrompt,
+  onSaveAsKnowledge,
+}: {
+  token: string | undefined;
+  initialPrompt?: string | null;
+  onClearInitialPrompt?: () => void;
+  onSaveAsKnowledge?: (title: string, content: string) => void;
+}) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [turns, loading]);
+
+  useEffect(() => {
+    if (initialPrompt && initialPrompt.trim()) {
+      void sendQuestion(initialPrompt);
+      onClearInitialPrompt?.();
+    }
+  }, [initialPrompt]);
 
   const sendQuestion = async (rawQuestion: string) => {
     const q = rawQuestion.trim();
@@ -195,7 +223,15 @@ export function ChatPage({ token }: { token: string | undefined }) {
                     </div>
                   )}
 
-                  <div className="whitespace-pre-wrap leading-relaxed">{t.content}</div>
+                  <div className="leading-relaxed">
+                    <SimpleMarkdown
+                      content={t.content || (loading ? '正在检索与生成…' : '')}
+                      onCitationClick={(idx) => {
+                        const target = t.qa?.citations[idx];
+                        if (target) setActiveCitation(target);
+                      }}
+                    />
+                  </div>
 
                   {t.qa && t.qa.citations.length > 0 && (
                     <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-200/80 pt-2.5">
@@ -223,7 +259,51 @@ export function ChatPage({ token }: { token: string | undefined }) {
                         模型：{t.qa.model_used || 'local'} · 最高相关度 {t.qa.top_score.toFixed(2)}
                       </span>
                       {!t.qa.refused && (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(t.content);
+                              setCopiedId(t.id);
+                              setTimeout(() => setCopiedId((prev) => (prev === t.id ? null : prev)), 1500);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-slate-600 hover:bg-slate-100"
+                          >
+                            {copiedId === t.id ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-600" /> 已复制
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" /> 复制
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={loading}
+                            onClick={() => {
+                              const idx = turns.findIndex((x) => x.id === t.id);
+                              const prevUser = idx > 0 ? turns[idx - 1] : null;
+                              if (prevUser?.role === 'user') void sendQuestion(prevUser.content);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                          >
+                            <RefreshCw className="h-3 w-3" /> 重生成
+                          </button>
+                          {onSaveAsKnowledge && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const idx = turns.findIndex((x) => x.id === t.id);
+                                const prevUser = idx > 0 ? turns[idx - 1] : null;
+                                onSaveAsKnowledge(prevUser?.content || 'AI 问答沉淀', t.content);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/70 px-2 py-0.5 text-indigo-700 hover:bg-indigo-100"
+                            >
+                              <BookmarkPlus className="h-3 w-3" /> 沉淀为知识
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => void handleFeedback(t.id, t.qa!.trace_id, 'up')}
@@ -260,6 +340,7 @@ export function ChatPage({ token }: { token: string | undefined }) {
               请求失败：{error}
             </div>
           )}
+          <div ref={bottomRef} />
         </div>
 
         <form

@@ -1,15 +1,34 @@
 import { useEffect, useState } from 'react';
-import { Shield, UserMinus, UserPlus } from 'lucide-react';
-import { apiJson, type ProjectItem, type ProjectMember } from '../../api/client';
+import { History, RefreshCw, Shield, UserMinus, UserPlus } from 'lucide-react';
+import {
+  apiJson,
+  type AuditEventItem,
+  type ProjectItem,
+  type ProjectMember,
+} from '../../api/client';
 
 export function GovernancePage({ token }: { token: string | undefined }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [projectId, setProjectId] = useState('');
   const [members, setMembers] = useState<ProjectMember[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditEventItem[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [targetUser, setTargetUser] = useState('');
   const [relation, setRelation] = useState<'viewer' | 'editor' | 'admin'>('viewer');
   const [banner, setBanner] = useState<string | null>(null);
+
+  const loadAuditLogs = async () => {
+    if (!token) return;
+    try {
+      const res = await apiJson<{ items: AuditEventItem[] }>(
+        '/api/v1/governance/audit-logs?limit=20',
+        token
+      );
+      setAuditLogs(res.items);
+    } catch {
+      setAuditLogs([]);
+    }
+  };
 
   const loadMembers = async (pid: string) => {
     if (!token || !pid) return;
@@ -29,6 +48,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
         setProjectId(res.projects[0].id);
         void loadMembers(res.projects[0].id);
       }
+      void loadAuditLogs();
     });
   }, [token]);
 
@@ -42,7 +62,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
       });
       setBanner(`已授予 ${targetUser.trim()} 在该项目上的 ${relation} 权限（实时生效并落审计日志）`);
       setTargetUser('');
-      await loadMembers(projectId);
+      await Promise.all([loadMembers(projectId), loadAuditLogs()]);
     } catch (err) {
       setBanner(`授权失败：${err instanceof Error ? err.message : String(err)}`);
     }
@@ -57,7 +77,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
         { method: 'DELETE' }
       );
       setBanner(`已即时撤销 ${uid} 的 ${rel} 权限（刷新与重问立即可见拦截）`);
-      await loadMembers(projectId);
+      await Promise.all([loadMembers(projectId), loadAuditLogs()]);
     } catch (err) {
       setBanner(`撤权失败：${err instanceof Error ? err.message : String(err)}`);
     }
@@ -150,6 +170,67 @@ export function GovernancePage({ token }: { token: string | undefined }) {
               </div>
             ))
           )}
+        </div>
+      </section>
+
+      {/* PG17 不可篡改审计流水 */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+              <History className="h-4 w-4 text-indigo-600" />
+              实时不可篡改审计流水（PG17 audit.audit_events）
+            </h2>
+            <p className="text-xs text-slate-500">
+              运行角色仅具备 INSERT/SELECT 权限，禁止 UPDATE/DELETE 篡改历史记录
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadAuditLogs()}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-50"
+          >
+            <RefreshCw className="h-3 w-3" /> 刷新
+          </button>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-100 text-slate-500">
+                <th className="py-2 pr-3 font-medium">动作</th>
+                <th className="py-2 px-3 font-medium">操作主体</th>
+                <th className="py-2 px-3 font-medium">目标资源</th>
+                <th className="py-2 pl-3 text-right font-medium">时间</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {auditLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="py-6 text-center text-slate-400">
+                    暂无审计流水
+                  </td>
+                </tr>
+              ) : (
+                auditLogs.map((ev) => (
+                  <tr key={ev.id} className="hover:bg-slate-50/70">
+                    <td className="py-2 pr-3">
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700">
+                        {ev.action}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 font-mono text-slate-600">{ev.actor_id}</td>
+                    <td className="py-2 px-3 font-mono text-slate-500">
+                      {ev.resource_type}:{ev.resource_id}
+                    </td>
+                    <td className="py-2 pl-3 text-right font-mono text-[11px] text-slate-400">
+                      {ev.created_at ? ev.created_at.replace('T', ' ').slice(0, 19) : '—'}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </section>
     </div>

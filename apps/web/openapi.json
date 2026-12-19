@@ -54,6 +54,7 @@
           "ingest"
         ],
         "summary": "Ingest Batch",
+        "description": "批量推送入库（207 Multi-Status）：逐条鉴权并复用单条生产异步/同步管线。",
         "operationId": "ingest_batch_api_v1_ingest_batch_post",
         "requestBody": {
           "content": {
@@ -960,6 +961,52 @@
         }
       }
     },
+    "/api/v1/governance/audit-logs": {
+      "get": {
+        "tags": [
+          "governance"
+        ],
+        "summary": "List Recent Audit Logs",
+        "description": "查询当前租户近期不可篡改审计日志（严格在 PG17 RLS 事务内只读返回）。",
+        "operationId": "list_recent_audit_logs_api_v1_governance_audit_logs_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 25,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Recent Audit Logs Api V1 Governance Audit Logs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mcp/server-card.json": {
       "get": {
         "tags": [
@@ -1123,6 +1170,12 @@
             "minLength": 1,
             "title": "Project Id"
           },
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
           "ingest_mode": {
             "type": "string",
             "enum": [
@@ -1132,12 +1185,6 @@
             ],
             "title": "Ingest Mode",
             "default": "raw"
-          },
-          "file": {
-            "type": "string",
-            "format": "binary",
-            "contentMediaType": "application/octet-stream",
-            "title": "File"
           }
         },
         "type": "object",

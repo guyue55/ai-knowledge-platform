@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as echarts from 'echarts';
-import { BarChart3, ShieldCheck } from 'lucide-react';
+import { BarChart3, Download, ShieldCheck } from 'lucide-react';
 import { apiJson, type AnalyticsResponse } from '../../api/client';
 
 type MetricType = 'by_product' | 'by_status' | 'by_authority';
@@ -26,9 +26,12 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
     if (!chartRef.current || !data) return;
     const chart = echarts.init(chartRef.current);
     const items = [...data.series].reverse();
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     chart.setOption({
+      animation: !reduceMotion,
+      animationDuration: 240,
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-      grid: { left: 16, right: 28, top: 12, bottom: 12, containLabel: true },
+      grid: { left: 16, right: 44, top: 12, bottom: 12, containLabel: true },
       xAxis: { type: 'value', splitLine: { lineStyle: { color: '#f1f5f9' } } },
       yAxis: {
         type: 'category',
@@ -47,11 +50,53 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
     });
     const onResize = () => chart.resize();
     window.addEventListener('resize', onResize);
-    return () => {
+    const exportCsv = () => {
+    if (!data) return;
+    const rows = [
+      ['维度', '数量', '占比'],
+      ...data.series.map((s) => [
+        `"${s.label.replace(/"/g, '""')}"`,
+        String(s.count),
+        data.total_records ? `${((s.count / data.total_records) * 100).toFixed(1)}%` : '0%',
+      ]),
+    ];
+    const blob = new Blob([`\ufeff${rows.map((r) => r.join(',')).join('\n')}`], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `analytics-${metric}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return () => {
       window.removeEventListener('resize', onResize);
       chart.dispose();
     };
   }, [data]);
+
+  const exportCsv = () => {
+    if (!data) return;
+    const rows = [
+      ['维度', '数量', '占比'],
+      ...data.series.map((s) => [
+        `"${s.label.replace(/"/g, '""')}"`,
+        String(s.count),
+        data.total_records ? `${((s.count / data.total_records) * 100).toFixed(1)}%` : '0%',
+      ]),
+    ];
+    const blob = new Blob([`\ufeff${rows.map((r) => r.join(',')).join('\n')}`], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `analytics-${metric}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="space-y-5">
@@ -102,6 +147,14 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
                 {label}
               </button>
             ))}
+            <button
+              type="button"
+              disabled={!data || data.series.length === 0}
+              onClick={exportCsv}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+            >
+              <Download className="h-3.5 w-3.5" /> CSV
+            </button>
           </div>
         </div>
 
@@ -110,6 +163,31 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
         )}
 
         <div ref={chartRef} className="h-96 w-full" />
+
+        {data && data.series.length > 0 && (
+          <div className="overflow-x-auto border-t border-slate-100 pt-3">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="text-slate-500">
+                  <th className="py-1.5 pr-3 font-medium">分组名称</th>
+                  <th className="py-1.5 px-3 text-right font-medium">记录数</th>
+                  <th className="py-1.5 pl-3 text-right font-medium">占比</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {data.series.slice(0, 10).map((s) => (
+                  <tr key={s.label}>
+                    <td className="py-1.5 pr-3 text-slate-700">{s.label}</td>
+                    <td className="py-1.5 px-3 text-right font-mono font-medium text-slate-900">{s.count}</td>
+                    <td className="py-1.5 pl-3 text-right font-mono text-slate-500">
+                      {data.total_records ? `${((s.count / data.total_records) * 100).toFixed(1)}%` : '0%'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

@@ -1,19 +1,29 @@
 import { useEffect, useState } from 'react';
-import { BookMarked, FilePlus2, Save } from 'lucide-react';
+import { BookMarked, Columns2, Eye, FilePlus2, Pencil, Save } from 'lucide-react';
 import {
   apiJson,
   type DocumentDetail,
   type DocumentItem,
   type ProjectItem,
 } from '../../api/client';
+import { SimpleMarkdown } from '../../components/ui/SimpleMarkdown';
 
-export function WikiPage({ token }: { token: string | undefined }) {
+export function WikiPage({
+  token,
+  initialDocId,
+  onClearInitialDoc,
+}: {
+  token: string | undefined;
+  initialDocId?: string | null;
+  onClearInitialDoc?: () => void;
+}) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [projectId, setProjectId] = useState('');
   const [externalId, setExternalId] = useState('');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
+  const [viewMode, setViewMode] = useState<'split' | 'edit' | 'preview'>('split');
   const [saving, setSaving] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
 
@@ -31,6 +41,13 @@ export function WikiPage({ token }: { token: string | undefined }) {
   useEffect(() => {
     void loadList();
   }, [token]);
+
+  useEffect(() => {
+    if (initialDocId && token) {
+      void openDocument(initialDocId);
+      onClearInitialDoc?.();
+    }
+  }, [initialDocId, token]);
 
   const openDocument = async (docId: string) => {
     if (!token) return;
@@ -127,6 +144,26 @@ export function WikiPage({ token }: { token: string | undefined }) {
             placeholder="输入 Wiki 文档标题…"
             className="flex-1 min-w-[200px] rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium"
           />
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+            {(
+              [
+                ['edit', '编辑', Pencil],
+                ['split', '分栏', Columns2],
+                ['preview', '阅读', Eye],
+              ] as const
+            ).map(([m, label, Icon]) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setViewMode(m)}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition ${
+                  viewMode === m ? 'bg-white text-slate-900 font-medium shadow-xs' : 'text-slate-500'
+                }`}
+              >
+                <Icon className="h-3 w-3" /> {label}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             disabled={saving || !projectId || !title.trim() || !content.trim()}
@@ -144,16 +181,28 @@ export function WikiPage({ token }: { token: string | undefined }) {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1 min-h-0">
-          <textarea
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            placeholder="Markdown 编辑区…"
-            className="h-full w-full resize-none rounded-xl border border-slate-200 bg-slate-50/40 p-3 font-mono text-xs leading-relaxed focus:border-indigo-400 focus:outline-none"
-          />
-          <div className="h-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-sm leading-relaxed text-slate-800 whitespace-pre-wrap">
-            {content || <span className="text-slate-400 text-xs">右侧实时预览区域…</span>}
-          </div>
+        <div
+          className={`grid gap-3 flex-1 min-h-0 ${
+            viewMode === 'split' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
+          }`}
+        >
+          {viewMode !== 'preview' && (
+            <textarea
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              placeholder="Markdown 编辑区…"
+              className="h-full w-full resize-none rounded-xl border border-slate-200 bg-slate-50/40 p-3 font-mono text-xs leading-relaxed focus:border-indigo-400 focus:outline-none"
+            />
+          )}
+          {viewMode !== 'edit' && (
+            <div className="h-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-slate-800">
+              {content ? (
+                <SimpleMarkdown content={content} />
+              ) : (
+                <span className="text-slate-400 text-xs">右侧实时 Markdown 排版预览…</span>
+              )}
+            </div>
+          )}
         </div>
       </section>
     </div>

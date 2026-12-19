@@ -1,15 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   BarChart3,
   BookMarked,
   Database,
+  FileText,
   LogIn,
   LogOut,
   MessageSquare,
+  Search,
   Shield,
   ShieldCheck,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import { useAuth } from 'react-oidc-context';
+import { apiJson, type DocumentItem } from '../api/client';
 import { AnalyticsPage } from '../features/analytics/AnalyticsPage';
 import { ChatPage } from '../features/chat/ChatPage';
 import { GovernancePage } from '../features/governance/GovernancePage';
@@ -31,12 +36,45 @@ const NAV_ITEMS: { key: TabKey; label: string; icon: typeof MessageSquare }[] = 
 export function AppShell() {
   const auth = useAuth();
   const [activeTab, setActiveTab] = useState<TabKey>('chat');
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState('');
+  const [cmdDocs, setCmdDocs] = useState<DocumentItem[]>([]);
+  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const [pendingWikiDocId, setPendingWikiDocId] = useState<string | null>(null);
+  const [pendingDraft, setPendingDraft] = useState<{ title: string; content: string } | null>(null);
+
   const token = auth.user?.access_token;
   const tenantId = (auth.user?.profile as Record<string, unknown> | undefined)?.tenant_id;
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        setCmdOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!cmdOpen || !token) return;
+    const timer = setTimeout(() => {
+      void apiJson<{ documents: DocumentItem[] }>(
+        `/api/v1/workspace/documents?q=${encodeURIComponent(cmdQuery)}&limit=8`,
+        token
+      )
+        .then((res) => setCmdDocs(res.documents))
+        .catch(() => setCmdDocs([]));
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [cmdOpen, cmdQuery, token]);
+
   return (
     <div className="min-h-screen bg-slate-100/70 text-slate-900 flex flex-col">
-      <header className="sticky top-0 z-10 h-14 border-b border-slate-200 bg-white/95 backdrop-blur px-5 flex items-center justify-between">
+      <header className="sticky top-0 z-10 h-14 border-b border-slate-200 bg-white/95 backdrop-blur px-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-slate-900 text-xs font-bold text-white shadow-sm">
             KB
@@ -47,7 +85,20 @@ export function AppShell() {
           </span>
         </div>
 
-        <div className="flex items-center gap-3 text-sm">
+        <button
+          type="button"
+          onClick={() => setCmdOpen(true)}
+          className="hidden md:flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-xs text-slate-500 hover:border-slate-300 hover:bg-slate-100/80 transition min-w-[240px] justify-between"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Search className="h-3.5 w-3.5" /> 快速检索文档、切页或提问…
+          </span>
+          <kbd className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-400 ring-1 ring-slate-200">
+            ⌘K
+          </kbd>
+        </button>
+
+        <div className="flex items-center gap-2.5 text-sm">
           {auth.isLoading ? (
             <span className="text-xs text-slate-400">正在检查登录态…</span>
           ) : auth.isAuthenticated ? (
@@ -108,15 +159,143 @@ export function AppShell() {
                 OIDC 状态提示：{auth.error.message}
               </div>
             )}
-            {activeTab === 'chat' && <ChatPage token={token} />}
-            {activeTab === 'knowledge' && <KnowledgePage token={token} />}
-            {activeTab === 'wiki' && <WikiPage token={token} />}
+            {activeTab === 'chat' && (
+              <ChatPage
+                token={token}
+                initialPrompt={pendingPrompt}
+                onClearInitialPrompt={() => setPendingPrompt(null)}
+                onSaveAsKnowledge={(title, content) => {
+                  setPendingDraft({ title, content });
+                  setActiveTab('knowledge');
+                }}
+              />
+            )}
+            {activeTab === 'knowledge' && (
+              <KnowledgePage
+                token={token}
+                draft={pendingDraft}
+                onClearDraft={() => setPendingDraft(null)}
+              />
+            )}
+            {activeTab === 'wiki' && (
+              <WikiPage
+                token={token}
+                initialDocId={pendingWikiDocId}
+                onClearInitialDoc={() => setPendingWikiDocId(null)}
+              />
+            )}
             {activeTab === 'review' && <ReviewPage token={token} />}
             {activeTab === 'analytics' && <AnalyticsPage token={token} />}
             {activeTab === 'governance' && <GovernancePage token={token} />}
           </div>
         </main>
       </div>
+
+      {/* 全局 Command-K 快捷面板 */}
+      {cmdOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 pt-20 px-4 backdrop-blur-xs"
+          onClick={() => setCmdOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
+              <Search className="h-4 w-4 text-slate-400" />
+              <input
+                autoFocus
+                value={cmdQuery}
+                onChange={(e) => setCmdQuery(e.target.value)}
+                placeholder="输入关键词搜索已授权文档，或回车直接向 AI 提问…"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && cmdQuery.trim()) {
+                    setPendingPrompt(cmdQuery.trim());
+                    setActiveTab('chat');
+                    setCmdOpen(false);
+                    setCmdQuery('');
+                  }
+                }}
+                className="flex-1 text-sm outline-none placeholder:text-slate-400"
+              />
+              <button
+                type="button"
+                onClick={() => setCmdOpen(false)}
+                className="rounded-md p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="max-h-80 overflow-y-auto p-2 space-y-2 text-xs">
+              {cmdQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingPrompt(cmdQuery.trim());
+                    setActiveTab('chat');
+                    setCmdOpen(false);
+                    setCmdQuery('');
+                  }}
+                  className="w-full flex items-center gap-2 rounded-xl bg-indigo-50 px-3 py-2 text-left text-indigo-700 hover:bg-indigo-100"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  向 AI 问答台提问：「{cmdQuery.trim()}」
+                </button>
+              )}
+
+              <div>
+                <div className="px-2 py-1 text-[11px] font-medium text-slate-400">快速切换工作台</div>
+                <div className="grid grid-cols-2 gap-1">
+                  {NAV_ITEMS.map(({ key, label, icon: Icon }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(key);
+                        setCmdOpen(false);
+                      }}
+                      className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-700 hover:bg-slate-100"
+                    >
+                      <Icon className="h-3.5 w-3.5 text-slate-500" />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {cmdDocs.length > 0 && (
+                <div>
+                  <div className="px-2 py-1 text-[11px] font-medium text-slate-400">
+                    已授权文档（点击直达在线 Wiki）
+                  </div>
+                  <div className="space-y-0.5">
+                    {cmdDocs.map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => {
+                          setPendingWikiDocId(d.id);
+                          setActiveTab('wiki');
+                          setCmdOpen(false);
+                        }}
+                        className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-slate-100"
+                      >
+                        <span className="inline-flex items-center gap-2 truncate text-slate-700">
+                          <FileText className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
+                          <span className="truncate">{d.title}</span>
+                        </span>
+                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                          {d.authority_tier}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

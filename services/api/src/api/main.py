@@ -10,7 +10,7 @@ from api.domains.analytics.router import (
     get_analytics_user,
 )
 from api.domains.analytics.router import router as analytics_router
-from api.domains.feedback.router import get_feedback_user
+from api.domains.feedback.router import get_feedback_session_factory, get_feedback_user
 from api.domains.feedback.router import router as feedback_router
 from api.domains.governance.router import (
     get_gov_fga,
@@ -84,6 +84,7 @@ app.include_router(mcp_discovery_router)
 if os.environ.get("DATABASE_URL"):
     app.dependency_overrides[get_qa_user] = get_live_qa_user
     app.dependency_overrides[get_feedback_user] = get_live_feedback_user
+    app.dependency_overrides[get_feedback_session_factory] = get_live_session_factory
     app.dependency_overrides[get_pg_repo] = get_live_pg_repo
     app.dependency_overrides[get_openfga_client] = get_live_openfga_client
     app.dependency_overrides[get_review_user] = require_verified_user

@@ -43,7 +43,7 @@ echo "=== 3. Backend Lint, Alembic RLS SQL & Pytest ==="
   cd services/api
   uv run ruff check src tests ../../packages/shared-py ../../services/ingestion/src ../../services/ingestion/tests ../../scripts/check-rls-isolation.py ../../scripts/publish-openfga-model.py ../../scripts/init-keycloak-realm.py
   RLS_CNT=$(uv run alembic upgrade head --sql | grep -c "FORCE ROW LEVEL SECURITY")
-  test "$RLS_CNT" -eq 10
+  test "$RLS_CNT" -eq 12
   PYTHONPATH=../../services/ingestion/src uv run pytest tests ../../packages/shared-py/tests ../../services/ingestion/tests -v
 )
 

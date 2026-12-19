@@ -1,10 +1,15 @@
 """后端验权反馈闭环路由（浏览器不持 Langfuse 密钥；校验 Trace 归属并单人去重）。"""
 
+import uuid
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
+from shared_py.db.rls import tenant_transaction
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 router = APIRouter(prefix="/api/v1/feedback", tags=["feedback"])
 
@@ -65,16 +70,79 @@ def get_feedback_user() -> FeedbackUser:
     )
 
 
+def get_feedback_session_factory() -> async_sessionmaker[AsyncSession] | None:
+    return None
+
+
+async def record_qa_trace(
+    sf: async_sessionmaker[AsyncSession] | None,
+    *,
+    trace_id: str,
+    tenant_id: str,
+    user_id: str,
+) -> None:
+    """将问答 trace 归属持久化到 PG17，支持多副本与重启后接收反馈。"""
+    get_feedback_service().register_trace(trace_id, tenant_id, user_id)
+    if sf is None:
+        return
+    async with tenant_transaction(sf, tenant_id) as session:
+        await session.execute(
+            text(
+                "INSERT INTO public.qa_traces (trace_id, tenant_id, user_id) "
+                "VALUES (:tr, :t, :u) ON CONFLICT (trace_id) DO NOTHING"
+            ),
+            {"tr": trace_id, "t": tenant_id, "u": user_id},
+        )
+
+
 UserDep = Annotated[FeedbackUser, Depends(get_feedback_user)]
 FeedbackSvcDep = Annotated[FeedbackService, Depends(get_feedback_service)]
+FeedbackSfDep = Annotated[async_sessionmaker[AsyncSession] | None, Depends(get_feedback_session_factory)]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def submit_feedback(
+async def submit_feedback(
     body: FeedbackRequest,
     user: UserDep,
     svc: FeedbackSvcDep,
+    sf: FeedbackSfDep,
 ) -> dict[str, Any]:
+    if sf is not None:
+        score = 1.0 if body.vote == "up" else 0.0
+        async with tenant_transaction(sf, user.tenant_id) as session:
+            owner = (
+                await session.execute(
+                    text("SELECT user_id FROM public.qa_traces WHERE trace_id = :tr"),
+                    {"tr": body.trace_id},
+                )
+            ).scalar_one_or_none()
+            if owner is None or str(owner) != user.user_id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Trace does not belong to current authenticated user/tenant",
+                )
+            try:
+                await session.execute(
+                    text(
+                        "INSERT INTO public.qa_feedback (id, tenant_id, trace_id, user_id, score, comment) "
+                        "VALUES (:id, :t, :tr, :u, :s, :c)"
+                    ),
+                    {
+                        "id": f"fb_{uuid.uuid4().hex[:16]}",
+                        "t": user.tenant_id,
+                        "tr": body.trace_id,
+                        "u": user.user_id,
+                        "s": score,
+                        "c": body.comment,
+                    },
+                )
+            except IntegrityError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Duplicate feedback for this trace is not allowed",
+                ) from exc
+        return {"status": "recorded", "trace_id": body.trace_id, "score": score}
+
     try:
         return svc.submit(user, body)
     except PermissionError as exc:

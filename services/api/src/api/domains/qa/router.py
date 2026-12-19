@@ -173,9 +173,14 @@ async def query_knowledge(
         history=body.history,
         config=model_cfgs["llm"],
     )
-    from api.domains.feedback.router import get_feedback_service
+    from api.domains.feedback.router import record_qa_trace
 
-    get_feedback_service().register_trace(trace_id, user.tenant_id, user.user_id)
+    await record_qa_trace(
+        getattr(repo, "_session_factory", None),
+        trace_id=trace_id,
+        tenant_id=user.tenant_id,
+        user_id=user.user_id,
+    )
     return {
         "trace_id": trace_id,
         "refused": False,
@@ -228,9 +233,14 @@ async def stream_knowledge(
             }
             for c in outcome.chunks
         ]
-        from api.domains.feedback.router import get_feedback_service
+        from api.domains.feedback.router import record_qa_trace
 
-        get_feedback_service().register_trace(trace_id, user.tenant_id, user.user_id)
+        await record_qa_trace(
+            getattr(repo, "_session_factory", None),
+            trace_id=trace_id,
+            tenant_id=user.tenant_id,
+            user_id=user.user_id,
+        )
         yield _sse(
             "meta",
             {

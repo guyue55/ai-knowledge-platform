@@ -73,8 +73,14 @@ export function KnowledgePage({
       const res = await apiJson<{ documents: DocumentItem[]; total?: number }>(
         `/api/v1/workspace/documents?${qs.toString()}`, token
       );
+      const totalCount = typeof res.total === 'number' ? res.total : res.documents.length;
+      if (off > 0 && res.documents.length === 0 && totalCount > 0) {
+        const lastValidOffset = Math.max(0, Math.floor((totalCount - 1) / DOC_PAGE_SIZE) * DOC_PAGE_SIZE);
+        await loadData(q, projFilter, lastValidOffset);
+        return;
+      }
       setDocs(res.documents);
-      setDocTotal(typeof res.total === 'number' ? res.total : res.documents.length);
+      setDocTotal(totalCount);
       setDocOffset(off);
     } catch {
       setListError(true);
@@ -380,7 +386,7 @@ export function KnowledgePage({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void loadData(searchQ, filterProjectId);
+              void loadData(searchQ, filterProjectId, 0);
             }}
             className="flex flex-wrap gap-2"
           >
@@ -390,7 +396,7 @@ export function KnowledgePage({
               onChange={(e) => {
                 const next = e.target.value;
                 setFilterProjectId(next);
-                void loadData(searchQ, next);
+                void loadData(searchQ, next, 0);
               }}
               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
             >

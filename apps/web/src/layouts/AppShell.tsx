@@ -322,20 +322,24 @@ export function AppShell() {
 
       <div className="flex flex-1 relative">
         <aside
-          className={`hidden md:flex sticky top-14 h-[calc(100vh-3.5rem)] shrink-0 flex-col border-r border-slate-200/80 bg-white py-3 transition-all duration-200 ${
-            sidebarCollapsed ? 'w-14 px-2' : 'w-56 px-3'
+          className={`hidden md:flex sticky top-14 h-[calc(100vh-3.5rem)] shrink-0 flex-col overflow-x-hidden border-r border-slate-200/80 bg-white px-2.5 py-3 transition-[width] duration-200 ease-out ${
+            sidebarCollapsed ? 'w-[56px]' : 'w-[224px]'
           }`}
         >
-          <div className={`mb-2 flex items-center ${sidebarCollapsed ? 'justify-center' : 'justify-between px-2'}`}>
-            {!sidebarCollapsed && (
-              <span className="text-[11px] font-medium tracking-wide text-slate-400">功能导航</span>
-            )}
+          <div className="mb-2 flex h-8 items-center justify-between pl-2.5 pr-1">
+            <span
+              className={`whitespace-nowrap text-[11px] font-medium tracking-wide text-slate-400 transition-opacity duration-150 ${
+                sidebarCollapsed ? 'w-0 overflow-hidden opacity-0' : 'opacity-100'
+              }`}
+            >
+              功能导航
+            </span>
             <button
               type="button"
               aria-label={sidebarCollapsed ? '展开左侧菜单' : '收起左侧菜单'}
               title={sidebarCollapsed ? '展开侧栏 (⌘B / Ctrl+B)' : '收起侧栏 (⌘B / Ctrl+B)'}
               onClick={toggleSidebar}
-              className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800"
+              className="shrink-0 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-800"
             >
               {sidebarCollapsed ? (
                 <PanelLeftOpen className="h-4 w-4" />
@@ -344,14 +348,23 @@ export function AppShell() {
               )}
             </button>
           </div>
-          <nav className="flex-1 overflow-y-auto space-y-4">
+          <nav className="flex-1 overflow-y-auto overflow-x-hidden space-y-3">
             {NAV_GROUPS.map((group) => (
               <div key={group.title} className="space-y-1">
-                {!sidebarCollapsed && (
-                  <div className="px-2.5 pb-0.5 text-[11px] font-medium tracking-wide text-slate-400">
+                <div className="relative flex h-5 items-center px-2.5">
+                  <span
+                    className={`whitespace-nowrap text-[11px] font-medium tracking-wide text-slate-400 transition-opacity duration-150 ${
+                      sidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                    }`}
+                  >
                     {group.title}
-                  </div>
-                )}
+                  </span>
+                  <span
+                    className={`absolute left-2 right-2 h-px bg-slate-100 transition-opacity duration-150 ${
+                      sidebarCollapsed ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                    }`}
+                  />
+                </div>
                 {group.items.map(({ key, label, icon: Icon }) => {
                   const active = isNavItemActive(key, activeTab);
                   return (
@@ -360,16 +373,20 @@ export function AppShell() {
                       type="button"
                       title={sidebarCollapsed ? label : undefined}
                       onClick={() => navigate(key)}
-                      className={`w-full flex items-center rounded-xl py-2 text-left text-[13px] transition ${
-                        sidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
-                      } ${
+                      className={`flex h-9 w-full items-center gap-2.5 overflow-hidden rounded-xl px-2.5 text-left text-[13px] transition-colors ${
                         active
                           ? 'bg-indigo-50 text-indigo-700 font-medium'
                           : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                       }`}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
-                      {!sidebarCollapsed && <span className="truncate">{label}</span>}
+                      <span
+                        className={`whitespace-nowrap transition-opacity duration-150 ${
+                          sidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                        }`}
+                      >
+                        {label}
+                      </span>
                     </button>
                   );
                 })}

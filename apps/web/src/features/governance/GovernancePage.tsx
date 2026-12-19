@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { History, RefreshCw, Shield, UserMinus, UserPlus } from 'lucide-react';
+import { History, KeyRound, RefreshCw, Shield, UserMinus, UserPlus, Users } from 'lucide-react';
 import {
   apiJson,
   type AuditEventItem,
@@ -7,6 +7,8 @@ import {
   type ProjectMember,
 } from '../../api/client';
 import { PageHeader, PanelCard } from '../../components/ui/Primitives';
+import { CredentialsPanel } from './CredentialsPanel';
+import { TenantMembersPanel, type TenantMemberItem } from './TenantMembersPanel';
 
 export function GovernancePage({ token }: { token: string | undefined }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
@@ -14,7 +16,8 @@ export function GovernancePage({ token }: { token: string | undefined }) {
   const [projectMembers, setProjectMembers] = useState<{ projectId: string; members: ProjectMember[]; isAdmin: boolean }>();
   const [auditLogs, setAuditLogs] = useState<AuditEventItem[]>([]);
   const [auditError, setAuditError] = useState('');
-  const [govTab, setGovTab] = useState<'members' | 'audit'>('members');
+  const [govTab, setGovTab] = useState<'members' | 'tenant' | 'credentials' | 'audit'>('members');
+  const [directoryMembers, setDirectoryMembers] = useState<TenantMemberItem[]>([]);
   const [auditAction, setAuditAction] = useState('');
   const [auditQuery, setAuditQuery] = useState('');
   const [auditLimit, setAuditLimit] = useState(20);
@@ -31,6 +34,20 @@ export function GovernancePage({ token }: { token: string | undefined }) {
   const currentMembers = projectMembers?.projectId === projectId ? projectMembers : undefined;
   const members = currentMembers?.members ?? [];
   const isAdmin = currentMembers?.isAdmin ?? false;
+
+  useEffect(() => {
+    if (!token) {
+      setDirectoryMembers([]);
+      return;
+    }
+    const controller = new AbortController();
+    void apiJson<{ items: TenantMemberItem[] }>('/api/v1/governance/tenant-members', token, {
+      signal: controller.signal,
+    })
+      .then((res) => { if (!controller.signal.aborted) setDirectoryMembers(res.items); })
+      .catch(() => { /* 非空间管理员无权读取目录，保留手动输入 */ });
+    return () => controller.abort();
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -119,7 +136,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
 
   return (
     <div className="space-y-4">
-      <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+      <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
         <button
           type="button"
           onClick={() => setGovTab('members')}
@@ -128,7 +145,27 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           }`}
         >
           <Shield className="h-3.5 w-3.5" />
-          成员与授权
+          知识库授权
+        </button>
+        <button
+          type="button"
+          onClick={() => setGovTab('tenant')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+            govTab === 'tenant' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Users className="h-3.5 w-3.5" />
+          空间成员
+        </button>
+        <button
+          type="button"
+          onClick={() => setGovTab('credentials')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+            govTab === 'credentials' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <KeyRound className="h-3.5 w-3.5" />
+          接入凭据
         </button>
         <button
           type="button"
@@ -141,6 +178,9 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           操作审计日志
         </button>
       </div>
+
+      {govTab === 'tenant' && <TenantMembersPanel token={token} onLoaded={setDirectoryMembers} />}
+      {govTab === 'credentials' && <CredentialsPanel token={token} />}
 
       {govTab === 'members' && (
       <PanelCard className="p-5 space-y-4">
@@ -177,8 +217,16 @@ export function GovernancePage({ token }: { token: string | undefined }) {
               value={targetUser}
               onChange={(e) => setTargetUser(e.target.value)}
               placeholder="目标用户名（例如 bob）"
+              list="tenant-members-datalist"
               className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
             />
+            <datalist id="tenant-members-datalist">
+              {directoryMembers.map((m) => (
+                <option key={m.user_id} value={m.user_id}>
+                  {m.display_name}
+                </option>
+              ))}
+            </datalist>
             <select
               value={relation}
               onChange={(e) => setRelation(e.target.value as 'viewer' | 'editor' | 'admin')}

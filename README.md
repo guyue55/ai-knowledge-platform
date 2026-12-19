@@ -1,6 +1,8 @@
 # AI知识库 — 企业级 AI-Native Web 知识与数据分析平台
 
 [![CI](https://github.com/guyue55/ai-knowledge-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/guyue55/ai-knowledge-platform/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/guyue55/ai-knowledge-platform)](https://github.com/guyue55/ai-knowledge-platform/releases)
+[![Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-6366f1)](https://guyue55.github.io/ai-knowledge-platform/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 本项目旨在构建一套**商业协议安全（核心 MIT / Apache-2.0 / BSD / PG License）、100% Dev/Prod 同构、高精防幻觉、知识可持续自进化**的企业级 AI-Native Web 平台，同时覆盖：

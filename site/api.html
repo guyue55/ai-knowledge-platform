@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>API 文档 — AI知识库</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui.css" />
+  <style>
+    body { margin: 0; background: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; }
+    .topbar-custom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 24px;
+      background: #0b1020;
+      color: #e2e8f0;
+      font-size: 14px;
+    }
+    .topbar-custom a { color: #a5b4fc; text-decoration: none; margin-left: 16px; }
+    .topbar-custom a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="topbar-custom">
+    <strong>AI知识库 · OpenAPI 交互式文档</strong>
+    <div>
+      <a href="./">返回首页</a>
+      <a href="./openapi.json">下载 openapi.json</a>
+      <a href="https://github.com/guyue55/ai-knowledge-platform">GitHub</a>
+    </div>
+  </div>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui-bundle.js"></script>
+  <script>
+    window.addEventListener("load", () => {
+      SwaggerUIBundle({
+        url: "./openapi.json",
+        dom_id: "#swagger-ui",
+        deepLinking: true,
+        docExpansion: "list",
+        defaultModelsExpandDepth: 1
+      });
+    });
+  </script>
+</body>
+</html>

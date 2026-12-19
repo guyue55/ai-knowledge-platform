@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI知识库 — 企业级 AI-Native Web 知识与数据分析平台</title>
+  <meta name="description" content="商业协议安全（MIT）、100% Dev/Prod 同构、高精防幻觉的多租户企业级知识库与确定性分析平台。" />
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #121a30;
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #6366f1;
+      --accent-hover: #818cf8;
+      --green: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(circle at top right, rgba(99, 102, 241, 0.16), transparent 45%), var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    a { color: inherit; text-decoration: none; }
+    .container { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+    header { padding: 72px 0 48px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+    .badge {
+      font-size: 12px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(18, 26, 48, 0.85);
+      color: var(--muted);
+    }
+    .badge.ok { color: var(--green); border-color: rgba(52, 211, 153, 0.35); }
+    h1 { font-size: clamp(30px, 5vw, 48px); margin: 0 0 16px; letter-spacing: -0.02em; line-height: 1.2; }
+    .lead { font-size: 18px; color: var(--muted); max-width: 760px; margin: 0 0 28px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 11px 20px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      transition: 0.15s ease;
+    }
+    .btn:hover { border-color: var(--accent-hover); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.primary:hover { background: var(--accent-hover); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; margin: 36px 0; }
+    .card {
+      background: rgba(18, 26, 48, 0.88);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 16px; }
+    .card p { margin: 0; color: var(--muted); font-size: 14px; }
+    section { padding: 12px 0 40px; }
+    h2 { font-size: 22px; margin: 0 0 14px; }
+    pre {
+      background: #070b16;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.6;
+      color: #cbd5e1;
+    }
+    .note {
+      border-left: 3px solid var(--accent);
+      background: rgba(99, 102, 241, 0.08);
+      padding: 12px 16px;
+      border-radius: 0 10px 10px 0;
+      font-size: 14px;
+      color: var(--muted);
+      margin-top: 20px;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0 48px;
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="badges">
+        <span class="badge ok">Release v0.1.0</span>
+        <span class="badge">MIT License</span>
+        <span class="badge">PG17 + pgvector + OpenFGA + Keycloak</span>
+        <span class="badge">FastAPI + React 19</span>
+      </div>
+      <h1>AI知识库</h1>
+      <p class="lead">
+        企业级 AI-Native Web 知识与数据分析平台：两段式多租户权限隔离、分栏式知识库工作台、轻量统一文档解析与热配置 OCR、确定性 Cube 语义分析与全链路治理审计。
+      </p>
+      <div class="actions">
+        <a class="btn primary" href="./api.html">浏览交互式 API 文档</a>
+        <a class="btn" href="https://github.com/guyue55/ai-knowledge-platform">GitHub 仓库</a>
+        <a class="btn" href="https://github.com/guyue55/ai-knowledge-platform/releases/tag/v0.1.0">下载 Release v0.1.0</a>
+        <a class="btn" href="https://github.com/guyue55/ai-knowledge-platform/blob/main/docs/releasing.md">版本发布指南</a>
+      </div>
+    </header>
+
+    <section>
+      <div class="grid">
+        <div class="card">
+          <h3>🔒 多租户与两段式权限隔离</h3>
+          <p>PostgreSQL 17（Alembic <code>0001</code>–<code>0012</code> 共 16 处 <code>FORCE ROW LEVEL SECURITY</code>）叠加 OpenFGA 细粒度授权、Keycloak OIDC 与停用成员实时 <code>403</code> 拦截。</p>
+        </div>
+        <div class="card">
+          <h3>📚 分栏式知识库与轻量解析</h3>
+          <p>Master–Detail 左右分栏、纵向目录树、拖拽上传与自动草稿保存；复用 <code>markitdown[docx]</code> / <code>pdfplumber</code> / <code>markdownify</code>，支持 Web 热配置外部 MinerU OCR。</p>
+        </div>
+        <div class="card">
+          <h3>📊 确定性分析与全链路治理</h3>
+          <p>Cube 语义层 Fail-Closed 多租户保护、DuckDB + SQLGlot AST 校验、ECharts 可视化；内置 M2M 哈希凭据、中文操作审计、全空间反馈看板与 Wiki 版本恢复。</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>快速部署（GHCR 镜像 / Docker Compose）</h2>
+      <pre><code>git clone https://github.com/guyue55/ai-knowledge-platform.git
+cd ai-knowledge-platform/infra
+cp .env.example .env
+# 重要：非本地部署前必须替换 .env 中的所有默认密钥与密码
+
+# 1. 启动默认核心 9 服务（PG17 / PgBouncer / Valkey / RustFS / Keycloak / OpenFGA / Caddy）
+docker compose up -d
+
+# 2. 或使用已发布的 GHCR 镜像（v0.1.0）
+docker pull ghcr.io/guyue55/ai-knowledge-platform/api:0.1.0
+docker pull ghcr.io/guyue55/ai-knowledge-platform/web:0.1.0</code></pre>
+      <div class="note">
+        <strong>部署说明：</strong>本页面由 GitHub Pages 自动免费托管，仅展示开源文档与交互式 OpenAPI 契约（来自 <code>apps/web/openapi.json</code>）。完整多租户运行时依赖带 <code>pgvector</code>/<code>pg_bigm</code> 的 PostgreSQL 17、OpenFGA 与 Keycloak，请使用 Docker Compose 或 GHCR 镜像自托管部署。
+      </div>
+    </section>
+
+    <footer>
+      <span>© 2026 guyue55 · AI知识库（MIT License）</span>
+      <span>
+        <a href="https://github.com/guyue55/ai-knowledge-platform/blob/main/CHANGELOG.md">更新日志</a> ·
+        <a href="https://github.com/guyue55/ai-knowledge-platform/blob/main/SECURITY.md">安全政策</a> ·
+        <a href="https://github.com/guyue55/ai-knowledge-platform/blob/main/CONTRIBUTING.md">贡献指南</a> ·
+        <a href="./openapi.json">OpenAPI JSON</a>
+      </span>
+    </footer>
+  </div>
+</body>
+</html>

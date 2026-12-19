@@ -14,7 +14,73 @@ import {
 import { apiJson } from '../../api/client';
 
 type ModelType = 'llm' | 'embedding' | 'rerank';
-type ProviderType = 'openai_compatible' | 'ollama' | 'anthropic' | 'rerank_http' | 'huggingface_tei';
+type ProviderType =
+  | 'openai_compatible'
+  | 'openai_responses'
+  | 'ollama'
+  | 'anthropic'
+  | 'rerank_http'
+  | 'huggingface_tei';
+
+const PROTOCOL_OPTIONS: Record<
+  ModelType,
+  { value: ProviderType; label: string; desc: string; placeholder: string }[]
+> = {
+  llm: [
+    {
+      value: 'openai_compatible',
+      label: 'OpenAI Chat 兼容',
+      desc: '调用 /chat/completions；兼容 DeepSeek、通义、智谱、硅基流动、vLLM、LiteLLM 及 Ollama /v1。',
+      placeholder: 'https://api.openai.com/v1',
+    },
+    {
+      value: 'openai_responses',
+      label: 'OpenAI Responses',
+      desc: '调用 /responses；用于新版 OpenAI 推理/工具接口及支持 Responses API 的网关。',
+      placeholder: 'https://api.openai.com/v1',
+    },
+    {
+      value: 'anthropic',
+      label: 'Anthropic Messages',
+      desc: '调用 /v1/messages（x-api-key）；用于 Claude 官方及原生兼容接口。',
+      placeholder: 'https://api.anthropic.com',
+    },
+    {
+      value: 'ollama',
+      label: 'Ollama 本地服务',
+      desc: '调用 /v1/chat/completions，获取模型列表走 /api/tags（免 Key）。',
+      placeholder: 'http://127.0.0.1:11434/v1',
+    },
+  ],
+  embedding: [
+    {
+      value: 'openai_compatible',
+      label: 'OpenAI Embeddings 兼容',
+      desc: '调用 /embeddings；兼容 OpenAI、通义、硅基流动、vLLM 及本地 ONNX 服务。',
+      placeholder: 'http://127.0.0.1:11435/v1',
+    },
+    {
+      value: 'ollama',
+      label: 'Ollama Embeddings',
+      desc: '调用 /v1/embeddings，获取模型列表走 /api/tags（免 Key）。',
+      placeholder: 'http://127.0.0.1:11434/v1',
+    },
+  ],
+  rerank: [
+    {
+      value: 'rerank_http',
+      label: '通用 Rerank（Cohere / Jina）',
+      desc: '调用 /rerank（documents 字段）；兼容 Cohere、Jina、本地 ONNX Reranker。',
+      placeholder: 'http://127.0.0.1:11435',
+    },
+    {
+      value: 'huggingface_tei',
+      label: 'HuggingFace TEI Rerank',
+      desc: '调用 /rerank（texts 字段，返回数组）；用于 Text Embeddings Inference 服务。',
+      placeholder: 'http://127.0.0.1:8088',
+    },
+  ],
+};
 
 interface ModelDiscoverResult {
   supported: boolean;
@@ -550,12 +616,15 @@ export function ModelsPage({ token }: { token?: string }) {
                       onChange={(e) => updateField(mt, 'provider', e.target.value as ProviderType)}
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-indigo-400"
                     >
-                      <option value="openai_compatible">OpenAI 兼容接口（DeepSeek / 通义 / 智谱 / vLLM / LiteLLM）</option>
-                      <option value="anthropic">Anthropic Messages 原生协议（Claude）</option>
-                      <option value="ollama">Ollama（本地免 Key · /api/tags）</option>
-                      <option value="rerank_http">通用 HTTP Rerank（Cohere / Jina / 本地 ONNX）</option>
-                      <option value="huggingface_tei">HuggingFace TEI Rerank（texts 字段格式）</option>
+                      {PROTOCOL_OPTIONS[mt].map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                      {(PROTOCOL_OPTIONS[mt].find((opt) => opt.value === form.provider) ?? PROTOCOL_OPTIONS[mt][0]).desc}
+                    </p>
                   </div>
 
                   <div>
@@ -563,7 +632,7 @@ export function ModelsPage({ token }: { token?: string }) {
                     <input
                       value={form.base_url}
                       onChange={(e) => updateField(mt, 'base_url', e.target.value)}
-                      placeholder="例如 http://127.0.0.1:11434/v1"
+                      placeholder={(PROTOCOL_OPTIONS[mt].find((opt) => opt.value === form.provider) ?? PROTOCOL_OPTIONS[mt][0]).placeholder}
                       className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-400"
                     />
                   </div>

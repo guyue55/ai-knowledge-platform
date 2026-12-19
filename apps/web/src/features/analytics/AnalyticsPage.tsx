@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as echarts from 'echarts';
 import { BarChart3, Download, ShieldCheck } from 'lucide-react';
 import { apiJson, type AnalyticsResponse, type ProjectItem } from '../../api/client';
+import { formatAnalyticsLabel } from '../../api/documentLabels';
 
 type MetricType = 'by_product' | 'by_status' | 'by_authority';
 
@@ -93,7 +94,10 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
       xAxis: { type: 'value', splitLine: { lineStyle: { color: '#f1f5f9' } } },
       yAxis: {
         type: 'category',
-        data: items.map((s) => (s.label.length > 26 ? `${s.label.slice(0, 26)}…` : s.label)),
+        data: items.map((s) => {
+          const text = formatAnalyticsLabel(data.metric, s.label);
+          return text.length > 26 ? `${text.slice(0, 26)}…` : text;
+        }),
         axisLabel: { color: '#334155', fontSize: 12 },
       },
       series: [
@@ -119,7 +123,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
     const rows = [
       ['维度', '数量', '占比'],
       ...data.series.map((s) => [
-        `"${s.label.replace(/"/g, '""')}"`,
+        `"${formatAnalyticsLabel(data.metric, s.label).replace(/"/g, '""')}"`,
         String(s.count),
         data.total_records ? `${((s.count / data.total_records) * 100).toFixed(1)}%` : '0%',
       ]),
@@ -228,7 +232,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
               <tbody className="divide-y divide-slate-100">
                 {data.series.map((s) => (
                   <tr key={s.label}>
-                    <td className="py-1.5 pr-3 text-slate-700">{s.label}</td>
+                    <td className="py-1.5 pr-3 text-slate-700">{formatAnalyticsLabel(data.metric, s.label)}</td>
                     <td className="py-1.5 px-3 text-right font-mono font-medium text-slate-900">{s.count}</td>
                     <td className="py-1.5 pl-3 text-right font-mono text-slate-500">
                       {data.total_records ? `${((s.count / data.total_records) * 100).toFixed(1)}%` : '0%'}

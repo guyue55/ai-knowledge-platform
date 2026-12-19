@@ -62,11 +62,15 @@ def test_mcp_jsonrpc_lifecycle() -> None:
     notif = client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"})
     assert notif.status_code == 202
 
+    ping_resp = client.post("/mcp", json={"jsonrpc": "2.0", "id": 9, "method": "ping"})
+    assert ping_resp.status_code == 200 and ping_resp.json()["result"] == {}
+
     tools_resp = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     assert tools_resp.status_code == 200
     tools = tools_resp.json()["result"]["tools"]
-    assert [t["name"] for t in tools] == ["search_knowledge"]
+    assert [t["name"] for t in tools] == ["search_knowledge", "list_projects", "get_document", "query_analytics"]
     assert "question" in tools[0]["inputSchema"]["properties"]
+    assert "project_id" in tools[0]["inputSchema"]["properties"]
 
     call_resp = client.post(
         "/mcp",

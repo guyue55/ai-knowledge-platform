@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { History, KeyRound, RefreshCw, Shield, UserMinus, UserPlus, Users } from 'lucide-react';
+import { History, KeyRound, Plug, RefreshCw, Shield, UserMinus, UserPlus, Users } from 'lucide-react';
 import {
   apiJson,
   type AuditEventItem,
@@ -8,6 +8,7 @@ import {
 } from '../../api/client';
 import { PageHeader, PanelCard } from '../../components/ui/Primitives';
 import { CredentialsPanel } from './CredentialsPanel';
+import { McpPanel } from './McpPanel';
 import { TenantMembersPanel, type TenantMemberItem } from './TenantMembersPanel';
 
 export function GovernancePage({ token }: { token: string | undefined }) {
@@ -16,7 +17,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
   const [projectMembers, setProjectMembers] = useState<{ projectId: string; members: ProjectMember[]; isAdmin: boolean }>();
   const [auditLogs, setAuditLogs] = useState<AuditEventItem[]>([]);
   const [auditError, setAuditError] = useState('');
-  const [govTab, setGovTab] = useState<'members' | 'tenant' | 'credentials' | 'audit'>('members');
+  const [govTab, setGovTab] = useState<'members' | 'tenant' | 'credentials' | 'mcp' | 'audit'>('members');
   const [directoryMembers, setDirectoryMembers] = useState<TenantMemberItem[]>([]);
   const [auditAction, setAuditAction] = useState('');
   const [auditQuery, setAuditQuery] = useState('');
@@ -169,6 +170,16 @@ export function GovernancePage({ token }: { token: string | undefined }) {
         </button>
         <button
           type="button"
+          onClick={() => setGovTab('mcp')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+            govTab === 'mcp' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Plug className="h-3.5 w-3.5" />
+          MCP 接入
+        </button>
+        <button
+          type="button"
           onClick={() => setGovTab('audit')}
           className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
             govTab === 'audit' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
@@ -181,6 +192,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
 
       {govTab === 'tenant' && <TenantMembersPanel token={token} onLoaded={setDirectoryMembers} />}
       {govTab === 'credentials' && <CredentialsPanel token={token} />}
+      {govTab === 'mcp' && <McpPanel />}
 
       {govTab === 'members' && (
       <PanelCard className="p-5 space-y-4">

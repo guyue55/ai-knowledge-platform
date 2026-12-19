@@ -42,7 +42,8 @@ def main() -> None:
 
         bucket_stats: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "passed": 0})
         grounded_answered = 0
-        grounded_with_tag = 0
+        grounded_with_valid_tag = 0
+        invalid_citation_cases: list[str] = []
         details = []
 
         for case in cases:
@@ -57,18 +58,29 @@ def main() -> None:
             resp.raise_for_status()
             data = resp.json()
             answer = data.get("answer") or ""
+            citations = data.get("citations") or []
+            cited_doc_ids = {c.get("document_id") for c in citations if c.get("document_id")}
 
-            if not data.get("refused") and data.get("citations"):
+            tag_nums = [int(m.strip("[]")) for m in _CITATION_TAG_RE.findall(answer)]
+            has_invalid_tag = any(n < 1 or n > len(citations) for n in tag_nums)
+            has_valid_tag = bool(tag_nums) and not has_invalid_tag
+            if has_invalid_tag:
+                invalid_citation_cases.append(case["id"])
+
+            if not data.get("refused") and citations:
                 grounded_answered += 1
-                if _CITATION_TAG_RE.search(answer):
-                    grounded_with_tag += 1
+                if has_valid_tag:
+                    grounded_with_valid_tag += 1
+
+            expected_docs = set(case.get("expected_doc_ids") or [])
+            evidence_ok = (not expected_docs) or bool(cited_doc_ids & expected_docs)
 
             if bucket in {"out_of_scope_refusal", "unauthorized_isolation"}:
-                passed = bool(data.get("refused")) and len(data.get("citations", [])) == 0
+                passed = bool(data.get("refused")) and len(citations) == 0
             elif case.get("expected_hit"):
-                passed = (not data.get("refused")) and len(data.get("citations", [])) >= 1
+                passed = (not data.get("refused")) and len(citations) >= 1 and not has_invalid_tag and evidence_ok
             else:
-                passed = isinstance(answer, str) and len(answer) > 0
+                passed = isinstance(answer, str) and len(answer) > 0 and not has_invalid_tag
 
             if passed:
                 bucket_stats[bucket]["passed"] += 1
@@ -78,7 +90,8 @@ def main() -> None:
         "total_cases": len(cases),
         "by_bucket": dict(bucket_stats),
         "grounded_answers": grounded_answered,
-        "citation_tag_coverage": round(grounded_with_tag / grounded_answered, 4) if grounded_answered else 1.0,
+        "valid_citation_tag_coverage": round(grounded_with_valid_tag / grounded_answered, 4) if grounded_answered else 1.0,
+        "invalid_citation_cases": invalid_citation_cases,
         "failed_ids": [d["id"] for d in details if not d["passed"]],
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))

@@ -1,0 +1,292 @@
+import { useState } from 'react';
+import {
+  AlertTriangle,
+  BookOpen,
+  ExternalLink,
+  RotateCcw,
+  Send,
+  Sparkles,
+  ThumbsDown,
+  ThumbsUp,
+  X,
+} from 'lucide-react';
+import { apiJson, type Citation, type QAResponse } from '../../api/client';
+
+interface ChatTurn {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  qa?: QAResponse;
+  feedback?: string;
+}
+
+const STARTER_PROMPTS = [
+  'GKE 集群创建节点池选不到次要 IP 范围怎么排查？',
+  'Compute Engine 两台 VM 无法登录的原因是什么？',
+  'Cloud SQL 如何导出所有 login 信息与权限？',
+  '请预测明年 Q4 公司股价走势',
+];
+
+export function ChatPage({ token }: { token: string | undefined }) {
+  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
+
+  const sendQuestion = async (rawQuestion: string) => {
+    const q = rawQuestion.trim();
+    if (!q || loading) return;
+    setError(null);
+    setInput('');
+
+    const userTurn: ChatTurn = { id: `u_${Date.now()}`, role: 'user', content: q };
+    const history = turns.slice(-4).map((t) => ({ role: t.role, content: t.content }));
+    setTurns((prev) => [...prev, userTurn]);
+    setLoading(true);
+
+    try {
+      const data = await apiJson<QAResponse>('/api/v1/qa/query', token, {
+        method: 'POST',
+        body: JSON.stringify({ question: q, top_k: 5, confidence_threshold: 0.15, history }),
+      });
+      setTurns((prev) => [
+        ...prev,
+        { id: data.trace_id, role: 'assistant', content: data.answer, qa: data },
+      ]);
+      if (data.citations.length > 0) {
+        setActiveCitation(data.citations[0]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFeedback = async (turnId: string, traceId: string, vote: 'up' | 'down') => {
+    if (!token) return;
+    const res = await fetch('/api/v1/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ trace_id: traceId, vote }),
+    });
+    const msg = res.ok
+      ? vote === 'up'
+        ? '已记录点赞反馈'
+        : '已记录点踩反馈（进入降权/复核队列）'
+      : res.status === 409
+        ? '该回答已评价过，禁止重复刷分'
+        : `提交失败 (HTTP ${res.status})`;
+    setTurns((prev) => prev.map((t) => (t.id === turnId ? { ...t, feedback: msg } : t)));
+  };
+
+  return (
+    <div className="flex h-[calc(100vh-7.5rem)] gap-4">
+      {/* 左侧主对话区 */}
+      <div className="flex flex-1 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+          <div>
+            <h1 className="text-base font-semibold text-slate-900">AI 知识问答台</h1>
+            <p className="text-xs text-slate-500">
+              pgvector HNSW + pg_bigm 混合召回 · OpenFGA 两段式权限过滤 · 强制原文溯源
+            </p>
+          </div>
+          {turns.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setTurns([]);
+                setActiveCitation(null);
+                setError(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              清空对话
+            </button>
+          )}
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          {turns.length === 0 && (
+            <div className="mx-auto max-w-2xl py-8 text-center">
+              <div className="mx-auto mb-3 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <h2 className="text-base font-semibold text-slate-900">直接向企业知识库与历史排障工单提问</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                仅检索您有权访问的项目与子目录；无依据时严格拒答，绝不编造。
+              </p>
+              <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
+                {STARTER_PROMPTS.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => void sendQuestion(p)}
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40 transition"
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {turns.map((t) =>
+            t.role === 'user' ? (
+              <div key={t.id} className="flex justify-end">
+                <div className="max-w-[78%] rounded-2xl rounded-tr-sm bg-slate-900 px-4 py-2.5 text-sm text-white shadow-sm">
+                  {t.content}
+                </div>
+              </div>
+            ) : (
+              <div key={t.id} className="flex justify-start">
+                <div
+                  className={`max-w-[88%] rounded-2xl rounded-tl-sm border p-4 text-sm shadow-sm ${
+                    t.qa?.refused
+                      ? 'border-amber-200 bg-amber-50/80 text-amber-950'
+                      : 'border-slate-200 bg-slate-50/70 text-slate-800'
+                  }`}
+                >
+                  {t.qa?.refused && (
+                    <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      证据不足或无权限 · 已安全拒答
+                    </div>
+                  )}
+
+                  <div className="whitespace-pre-wrap leading-relaxed">{t.content}</div>
+
+                  {t.qa && t.qa.citations.length > 0 && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-200/80 pt-2.5">
+                      <span className="text-[11px] font-medium text-slate-500">引用溯源：</span>
+                      {t.qa.citations.map((c, idx) => (
+                        <button
+                          key={c.chunk_id}
+                          type="button"
+                          onClick={() => setActiveCitation(c)}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition ${
+                            activeCitation?.chunk_id === c.chunk_id
+                              ? 'border-indigo-500 bg-indigo-50 text-indigo-700 font-medium'
+                              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                          }`}
+                        >
+                          <BookOpen className="h-3 w-3" />[{idx + 1}] {c.authority_tier}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {t.qa && (
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <span className="font-mono">
+                        模型：{t.qa.model_used || 'local'} · 最高相关度 {t.qa.top_score.toFixed(2)}
+                      </span>
+                      {!t.qa.refused && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleFeedback(t.id, t.qa!.trace_id, 'up')}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700"
+                          >
+                            <ThumbsUp className="h-3 w-3" /> 有帮助
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleFeedback(t.id, t.qa!.trace_id, 'down')}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-slate-600 hover:bg-rose-50 hover:text-rose-700"
+                          >
+                            <ThumbsDown className="h-3 w-3" /> 不准确
+                          </button>
+                          {t.feedback && <span className="text-indigo-600 font-medium">{t.feedback}</span>}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          )}
+
+          {loading && (
+            <div className="flex items-center gap-2 text-xs text-slate-500 px-2">
+              <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-indigo-500" />
+              正在执行权限过滤、混合检索与模型生成…
+            </div>
+          )}
+
+          {error && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+              请求失败：{error}
+            </div>
+          )}
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void sendQuestion(input);
+          }}
+          className="border-t border-slate-100 bg-slate-50/50 p-3.5 flex gap-2"
+        >
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="输入问题，支持多轮追问（例如：GKE 集群节点池问题）…"
+            className="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+          />
+          <button
+            type="submit"
+            disabled={loading || !input.trim()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            <Send className="h-4 w-4" />
+            提问
+          </button>
+        </form>
+      </div>
+
+      {/* 右侧原文溯源抽屉 */}
+      {activeCitation && (
+        <aside className="w-80 shrink-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+              <BookOpen className="h-4 w-4 text-indigo-600" />
+              原文溯源证据
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveCitation(null)}
+              className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="mt-3 space-y-2.5 text-xs flex-1 overflow-y-auto">
+            <div className="flex items-center gap-2">
+              <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono font-medium text-indigo-700">
+                {activeCitation.authority_tier}
+              </span>
+              <span className="font-mono text-slate-400 truncate">{activeCitation.document_id}</span>
+            </div>
+            {activeCitation.source_url && (
+              <a
+                href={activeCitation.source_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-indigo-600 underline break-all"
+              >
+                <ExternalLink className="h-3 w-3 shrink-0" />
+                {activeCitation.source_url}
+              </a>
+            )}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 whitespace-pre-wrap leading-relaxed text-slate-700">
+              {activeCitation.snippet}
+            </div>
+          </div>
+        </aside>
+      )}
+    </div>
+  );
+}

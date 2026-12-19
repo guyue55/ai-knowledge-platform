@@ -470,6 +470,60 @@ async def update_tenant_member(
     }
 
 
+@router.get("/feedback-summary")
+async def get_tenant_feedback_summary(
+    user: GovUserDep,
+    sf: GovSfDep,
+    fga: GovFgaDep,
+    vote: Literal["all", "down", "up"] = "all",
+    limit: int = 30,
+) -> dict[str, Any]:
+    """全空间问答反馈汇总（仅空间管理员可见，便于定位点踩问题补齐知识库）。"""
+    await _require_tenant_admin(user, fga)
+    capped = max(1, min(limit, 100))
+    where_sql = ""
+    if vote == "down":
+        where_sql = "WHERE score < 0.5 "
+    elif vote == "up":
+        where_sql = "WHERE score >= 0.5 "
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        agg = (
+            await session.execute(
+                text(
+                    "SELECT "
+                    "  COUNT(*) FILTER (WHERE score >= 0.5) AS up_cnt, "
+                    "  COUNT(*) FILTER (WHERE score < 0.5) AS down_cnt "
+                    "FROM public.qa_feedback"
+                )
+            )
+        ).mappings().one()
+        rows = (
+            await session.execute(
+                text(
+                    f"SELECT id, trace_id, user_id, score, comment, created_at "
+                    f"FROM public.qa_feedback {where_sql}"
+                    "ORDER BY created_at DESC LIMIT :lim"
+                ),
+                {"lim": capped},
+            )
+        ).mappings().all()
+    return {
+        "up_count": int(agg["up_cnt"] or 0),
+        "down_count": int(agg["down_cnt"] or 0),
+        "items": [
+            {
+                "id": str(r["id"]),
+                "trace_id": str(r["trace_id"]),
+                "user_id": str(r["user_id"]),
+                "vote": "up" if float(r["score"]) >= 0.5 else "down",
+                "comment": str(r["comment"] or ""),
+                "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+            }
+            for r in rows
+        ],
+    }
+
+
 @router.post("/tenant-members/{target_user_id}/reset-password")
 async def reset_tenant_member_password(
     target_user_id: str,

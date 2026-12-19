@@ -17,10 +17,13 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
       ? result.response
       : null;
   const [error, setError] = useState<string | null>(null);
+  const [feedbackScope, setFeedbackScope] = useState<'mine' | 'all'>('mine');
+  const [feedbackVote, setFeedbackVote] = useState<'all' | 'down'>('all');
+  const [feedbackError, setFeedbackError] = useState('');
   const [feedback, setFeedback] = useState<{
     up_count: number;
     down_count: number;
-    items: { id: string; trace_id: string; vote: 'up' | 'down'; comment: string; created_at: string | null }[];
+    items: { id: string; trace_id: string; user_id?: string; vote: 'up' | 'down'; comment: string; created_at: string | null }[];
   } | null>(null);
   const chartRef = useRef<HTMLDivElement | null>(null);
 
@@ -30,15 +33,28 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
       return;
     }
     const controller = new AbortController();
+    setFeedbackError('');
+    const url =
+      feedbackScope === 'all'
+        ? `/api/v1/governance/feedback-summary?vote=${feedbackVote}&limit=30`
+        : '/api/v1/feedback/summary?limit=15';
     void apiJson<{
       up_count: number;
       down_count: number;
-      items: { id: string; trace_id: string; vote: 'up' | 'down'; comment: string; created_at: string | null }[];
-    }>('/api/v1/feedback/summary?limit=15', token, { signal: controller.signal })
+      items: { id: string; trace_id: string; user_id?: string; vote: 'up' | 'down'; comment: string; created_at: string | null }[];
+    }>(url, token, { signal: controller.signal })
       .then((res) => { if (!controller.signal.aborted) setFeedback(res); })
-      .catch(() => { if (!controller.signal.aborted) setFeedback(null); });
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setFeedback(null);
+        setFeedbackError(
+          feedbackScope === 'all' && err instanceof Error && err.message.includes('403')
+            ? '仅空间管理员可查看全空间问答反馈汇总。'
+            : '反馈记录加载失败。',
+        );
+      });
     return () => controller.abort();
-  }, [token]);
+  }, [token, feedbackScope, feedbackVote]);
 
   useEffect(() => {
     if (!token) {
@@ -248,23 +264,55 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">我的问答反馈记录</h2>
-            <p className="text-xs text-slate-500">展示当前登录用户在当前空间提交的点赞/点踩记录</p>
+            <h2 className="text-sm font-semibold text-slate-900">
+              {feedbackScope === 'all' ? '全空间问答反馈汇总' : '我的问答反馈记录'}
+            </h2>
+            <p className="text-xs text-slate-500">
+              {feedbackScope === 'all'
+                ? '管理员可筛选「需改进」记录，快速定位待补充的知识盲区'
+                : '展示当前登录用户在当前空间提交的点赞/点踩记录'}
+            </p>
           </div>
-          {feedback && (
-            <div className="flex items-center gap-2 text-xs">
-              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-700">
-                有帮助 {feedback.up_count}
-              </span>
-              <span className="rounded-full bg-rose-50 px-2.5 py-0.5 font-medium text-rose-700">
-                需改进 {feedback.down_count}
-              </span>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select
+              aria-label="切换反馈范围"
+              value={feedbackScope}
+              onChange={(e) => setFeedbackScope(e.target.value as 'mine' | 'all')}
+              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+            >
+              <option value="mine">我的反馈</option>
+              <option value="all">全空间（管理员）</option>
+            </select>
+            {feedbackScope === 'all' && (
+              <select
+                aria-label="筛选反馈结果"
+                value={feedbackVote}
+                onChange={(e) => setFeedbackVote(e.target.value as 'all' | 'down')}
+                className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+              >
+                <option value="all">全部评价</option>
+                <option value="down">仅看需改进</option>
+              </select>
+            )}
+            {feedback && (
+              <>
+                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-700">
+                  有帮助 {feedback.up_count}
+                </span>
+                <span className="rounded-full bg-rose-50 px-2.5 py-0.5 font-medium text-rose-700">
+                  需改进 {feedback.down_count}
+                </span>
+              </>
+            )}
+          </div>
         </div>
-        {!feedback || feedback.items.length === 0 ? (
+        {feedbackError ? (
+          <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            {feedbackError}
+          </div>
+        ) : !feedback || feedback.items.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-xs text-slate-400">
-            暂无问答反馈记录，在 AI 问答台点击点赞/点踩后会在此展示
+            暂无匹配的问答反馈记录
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -272,6 +320,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
               <thead>
                 <tr className="border-b border-slate-100 text-slate-500">
                   <th className="py-1.5 pr-3 font-medium">结果</th>
+                  {feedbackScope === 'all' && <th className="py-1.5 px-3 font-medium">提交人</th>}
                   <th className="py-1.5 px-3 font-medium">追踪 ID</th>
                   <th className="py-1.5 px-3 font-medium">备注</th>
                   <th className="py-1.5 pl-3 text-right font-medium">时间</th>
@@ -285,6 +334,9 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
                         item.vote === 'up' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
                       }`}>{item.vote === 'up' ? '有帮助' : '需改进'}</span>
                     </td>
+                    {feedbackScope === 'all' && (
+                      <td className="py-2 px-3 font-mono text-[11px] text-slate-600">{item.user_id || '—'}</td>
+                    )}
                     <td className="py-2 px-3 font-mono text-[11px] text-slate-500">{item.trace_id}</td>
                     <td className="py-2 px-3 text-slate-700">{item.comment || '—'}</td>
                     <td className="py-2 pl-3 text-right font-mono text-[11px] text-slate-400">

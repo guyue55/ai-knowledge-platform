@@ -385,6 +385,11 @@ export function KnowledgeImportModal({
                 可写知识库加载失败，请刷新重试。
               </p>
             )}
+            {!projectError && projects.length === 0 && (
+              <p className="mt-1 text-xs text-amber-700">
+                当前暂无可写入的知识库，请联系空间管理员授予编辑权限。
+              </p>
+            )}
           </div>
 
           {/* 方式切换 Tab */}

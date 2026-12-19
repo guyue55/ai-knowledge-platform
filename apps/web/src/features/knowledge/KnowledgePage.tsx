@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, Plus, Search, Trash2, Upload, X } from 'lucide-react';
+import { FileText, Plus, Search, Trash2, X } from 'lucide-react';
+import { KnowledgeImportModal } from '../../components/knowledge/KnowledgeImportModal';
 import { WorkspaceProjectManager } from './WorkspaceProjectManager';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
 import { apiJson, type DocumentItem, type ProjectItem } from '../../api/client';
@@ -30,22 +31,10 @@ export function KnowledgePage({
   const [projectId, setProjectId] = useState('');
   const [projectError, setProjectError] = useState(false);
   const [listError, setListError] = useState(false);
-  const [title, setTitle] = useState('');
-  const [content, setContent] = useState('');
-  const [mode, setMode] = useState<'distill' | 'raw' | 'auto'>('distill');
   const [showIngest, setShowIngest] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [ingestBanner, setIngestBanner] = useState<string | null>(null);
 
   useEffect(() => {
-    if (draft) {
-      setTitle(draft.title);
-      setContent(draft.content);
-      setMode('raw');
-      setShowIngest(true);
-      setIngestBanner('已从 AI 问答台带入草稿，确认后点击「提交沉淀入库」即可入库');
-      onClearDraft?.();
-    }
+    if (draft) setShowIngest(true);
   }, [draft]);
 
   const [docs, setDocs] = useState<DocumentItem[]>([]);
@@ -182,73 +171,6 @@ export function KnowledgePage({
     };
   }, [token, loadWritableProjects]);
 
-  const handleFileLoad = async (file: File | undefined) => {
-    if (!file) return;
-    const lower = file.name.toLowerCase();
-    if (lower.endsWith('.md') || lower.endsWith('.txt') || lower.endsWith('.markdown')) {
-      const text = await file.text();
-      setTitle((prev) => prev || file.name.replace(/\.[^.]+$/, ''));
-      setContent(text.slice(0, 20000));
-      if (lower.endsWith('.md') || lower.endsWith('.markdown')) setMode('raw');
-      return;
-    }
-    if (!projectId) {
-      setIngestBanner('请先选择目标知识库后再上传文件');
-      return;
-    }
-    setSubmitting(true);
-    setIngestBanner(null);
-    try {
-      const form = new FormData();
-      form.append('project_id', projectId);
-      form.append('ingest_mode', mode);
-      form.append('file', file);
-      const res = await fetch('/api/v1/workspace/ingest-file', {
-        method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        body: form,
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
-      const data = (await res.json()) as Record<string, unknown>;
-      setIngestBanner(
-        `文件解析入库完成：${String(data.filename)} · 状态=${String(data.status)} · 文档=${String(data.document_id)}`
-      );
-      await loadData(searchQ);
-    } catch (err) {
-      setIngestBanner(`文件上传失败：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleIngest = async () => {
-    if (!projectId || !title.trim() || !content.trim()) return;
-    setSubmitting(true);
-    setIngestBanner(null);
-    try {
-      const res = await apiJson<Record<string, unknown>>('/api/v1/workspace/ingest', token, {
-        method: 'POST',
-        body: JSON.stringify({
-          project_id: projectId,
-          title: title.trim(),
-          content,
-          ingest_mode: mode,
-          ticket_status: 'done',
-        }),
-      });
-      setIngestBanner(
-        `入库完成：状态=${String(res.status)} · 模式=${String(res.resolved_mode)} · 文档=${String(res.document_id)}`
-      );
-      setTitle('');
-      setContent('');
-      await loadData(searchQ);
-    } catch (err) {
-      setIngestBanner(`入库失败：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const handleDelete = async (docId: string) => {
     await apiJson(`/api/v1/workspace/documents/${docId}`, token, { method: 'DELETE' });
     setConfirmDeleteId(null);
@@ -302,100 +224,29 @@ export function KnowledgePage({
         </div>
         <button
           type="button"
-          onClick={() => setShowIngest((prev) => !prev)}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium shadow-xs transition ${
-            showIngest
-              ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              : 'bg-indigo-600 text-white hover:bg-indigo-700'
-          }`}
+          onClick={() => setShowIngest(true)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white shadow-xs transition hover:bg-indigo-700"
         >
-          {showIngest ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-          {showIngest ? '收起导入表单' : '导入知识'}
+          <Plus className="h-3.5 w-3.5" />
+          导入知识
         </button>
       </div>
-      {showIngest && (
-      <section className="rounded-2xl border border-indigo-100 bg-white p-5 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">导入文档或提炼工单</h2>
-            <p className="text-xs text-slate-500">
-              支持上传 Markdown、纯文本、PDF 或 Word 文件，自动脱敏并整理入库
-            </p>
-          </div>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
-            <Upload className="h-3.5 w-3.5" />
-            导入 .md / .txt / .pdf / .docx
-            <input
-              type="file"
-              accept=".md,.txt,.markdown,.pdf,.docx,.html,.csv"
-              className="hidden"
-              onChange={(e) => void handleFileLoad(e.target.files?.[0])}
-            />
-          </label>
-        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">目标知识库</label>
-            <select
-              aria-label="目标知识库"
-              value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-            >
-              <option value="">请选择可写知识库</option>
-              {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-            </select>
-            {projectError && <p role="alert" className="mt-1 text-xs text-rose-700">可写知识库加载失败，请刷新重试。</p>}
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">文档 / 工单标题</label>
-            <input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如：数据库连接超时排障指南"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">处理模式</label>
-            <select
-              value={mode}
-              onChange={(e) => setMode(e.target.value as 'distill' | 'raw' | 'auto')}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-            >
-              <option value="distill">智能提炼（工单/对话自动脱敏）</option>
-              <option value="raw">原文保留（制度/SOP/手册）</option>
-              <option value="auto">自动识别</option>
-            </select>
-          </div>
-        </div>
-
-        <textarea
-          rows={4}
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          placeholder="粘贴工单排障过程或正式 Markdown 文档（手机号/邮箱/密钥将自动脱敏）…"
-          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
-        />
-
-        <div className="flex items-center justify-between gap-3">
-          <button
-            type="button"
-            disabled={submitting || !projectId || !title.trim() || !content.trim()}
-            onClick={() => void handleIngest()}
-            className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            {submitting ? '正在脱敏并索引…' : '提交沉淀入库'}
-          </button>
-          {ingestBanner && (
-            <div className="flex-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-              {ingestBanner}
-            </div>
-          )}
-        </div>
-      </section>
-      )}
+      <KnowledgeImportModal
+        open={showIngest}
+        onClose={() => setShowIngest(false)}
+        token={token}
+        userScope={userScope}
+        projects={projects}
+        projectError={projectError}
+        initialProjectId={projectId}
+        draft={draft}
+        onClearDraft={onClearDraft}
+        onImported={async (message) => {
+          setMoveBanner(message);
+          await loadData(searchQ, filterProjectId, 0);
+        }}
+      />
 
       {listError && <p role="alert" className="text-sm text-rose-700">文档加载失败，请重新筛选。</p>}
       {moveBanner && (

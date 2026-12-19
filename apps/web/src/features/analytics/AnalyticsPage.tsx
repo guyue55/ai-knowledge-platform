@@ -116,7 +116,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-base font-semibold text-slate-900">
             <BarChart3 className="h-4 w-4 text-indigo-600" />
-            确定性统计分析（Apache ECharts v6 + DuckDB 2.0）
+            知识统计看板
           </div>
           <div className="flex gap-1.5">
             {(

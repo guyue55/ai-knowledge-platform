@@ -100,10 +100,10 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           <div>
             <h1 className="text-base font-semibold text-slate-900 flex items-center gap-2">
               <Shield className="h-4 w-4 text-indigo-600" />
-              私密项目与成员权限治理（OpenFGA ReBAC）
+              知识库与成员权限管理
             </h1>
             <p className="text-xs text-slate-500">
-              项目默认私密；所有授/撤权直接写入固定版本 OpenFGA 模型并记录 PG17 不可篡改审计日志
+              新建知识库默认私密；所有成员授/撤权即时生效并记录操作审计日志
             </p>
           </div>
           <select
@@ -201,7 +201,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           <div>
             <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
               <History className="h-4 w-4 text-indigo-600" />
-              实时不可篡改审计流水（PG17 audit.audit_events）
+              操作审计日志
             </h2>
             <p className="text-xs text-slate-500">
               运行角色仅具备 INSERT/SELECT 权限，禁止 UPDATE/DELETE 篡改历史记录

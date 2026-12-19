@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   BookMarked,
+  ChevronDown,
   Cpu,
   Database,
   FileText,
@@ -60,6 +61,8 @@ export function AppShell() {
 
   const signIn = () => void auth.signinRedirect({ state: window.location.search });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
   const commandDialog = useRef<HTMLDialogElement>(null);
   const [cmdQuery, setCmdQuery] = useState('');
@@ -97,10 +100,20 @@ export function AppShell() {
         setCmdOpen((prev) => !prev);
       } else if (e.key === 'Escape') {
         setCmdOpen(false);
+        setUserMenuOpen(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mousedown', onPointerDown);
+    };
   }, []);
 
   useEffect(() => {
@@ -165,41 +178,84 @@ export function AppShell() {
           {auth.isLoading ? (
             <span className="text-xs text-slate-400">正在检查登录态…</span>
           ) : auth.isAuthenticated ? (
-            <details key={userScope} className="relative">
-              <summary className="cursor-pointer rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-700">
-                {currentIdentity?.workspace_name || '当前空间'} · {displayName}
-              </summary>
-              <div className="absolute right-0 mt-2 grid w-52 gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
-                <span className="text-xs text-slate-600">
-                  {currentIdentity?.role === 'admin' ? '空间管理员' : currentIdentity?.role === 'member' ? '空间成员' : '空间角色待确认'}
-                </span>
-                <button type="button" className="text-left text-xs"
-                  onClick={(event) => {
-                    const menu = event.currentTarget.closest('details');
-                    if (menu) menu.open = false;
-                    navigate('governance');
-                  }}>
-                  权限与成员治理
-                </button>
+            <div ref={userMenuRef} className="relative">
               <button
                 type="button"
-                onClick={() => {
-                  try {
-                    Object.keys(sessionStorage)
-                      .filter((k) => k.startsWith('ai_kb_chat_turns_v1'))
-                      .forEach((k) => sessionStorage.removeItem(k));
-                  } catch {
-                    // ignore
-                  }
-                  void auth.signoutRedirect();
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                aria-expanded={userMenuOpen}
+                onClick={() => setUserMenuOpen((prev) => !prev)}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs transition hover:border-slate-300 hover:bg-slate-50"
               >
-                <LogOut className="h-3.5 w-3.5" />
-                退出登录
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-semibold text-white uppercase">
+                  {(displayName || 'U').slice(0, 1)}
+                </span>
+                <span className="hidden sm:inline max-w-[140px] truncate">
+                  {currentIdentity?.workspace_name || '当前空间'} · {displayName}
+                </span>
+                <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition ${userMenuOpen ? 'rotate-180' : ''}`} />
               </button>
-              </div>
-            </details>
+              {userMenuOpen && (
+                <div className="absolute right-0 z-30 mt-2 w-60 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+                  <div className="border-b border-slate-100 bg-slate-50/70 px-4 py-3">
+                    <div className="truncate text-xs font-semibold text-slate-900">{displayName}</div>
+                    <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+                      <span className="truncate">{currentIdentity?.workspace_name || '当前空间'}</span>
+                      <span>·</span>
+                      <span className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+                        {currentIdentity?.role === 'admin'
+                          ? '空间管理员'
+                          : currentIdentity?.role === 'member'
+                            ? '空间成员'
+                            : '角色待确认'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="p-1.5 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        navigate('governance');
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-100"
+                    >
+                      <Shield className="h-3.5 w-3.5 text-slate-400" />
+                      权限与成员治理
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        navigate('models');
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-100"
+                    >
+                      <Cpu className="h-3.5 w-3.5 text-slate-400" />
+                      模型与服务配置
+                    </button>
+                  </div>
+                  <div className="border-t border-slate-100 p-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        try {
+                          Object.keys(sessionStorage)
+                            .filter((k) => k.startsWith('ai_kb_chat_turns_v1'))
+                            .forEach((k) => sessionStorage.removeItem(k));
+                        } catch {
+                          // ignore
+                        }
+                        void auth.signoutRedirect();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      退出登录
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
             <button
               type="button"
@@ -277,7 +333,7 @@ export function AppShell() {
           <div className="mx-auto max-w-6xl">
             {auth.error && (
               <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-                OIDC 状态提示：{auth.error.message}
+                登录状态提示：{auth.error.message}
               </div>
             )}
             {activeTab === 'chat' && (

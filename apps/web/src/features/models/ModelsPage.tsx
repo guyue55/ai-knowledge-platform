@@ -87,7 +87,7 @@ const MODEL_META: Record<
   },
   embedding: {
     title: '向量检索模型（Embedding）',
-    subtitle: '用于语义召回，支持 Ollama / OpenAI 协议，自动按 MRL 对齐到 768 维 HNSW 索引。',
+    subtitle: '用于知识库语义召回，兼容 Ollama 与 OpenAI 接口，自动对齐 768 维向量索引。',
     presets: [
       {
         label: 'Docker 本地 ONNX · Jina 中英双语 768 维',
@@ -105,7 +105,7 @@ const MODEL_META: Record<
   },
   rerank: {
     title: '结果重排模型（Rerank）',
-    subtitle: '仅在 OpenFGA 权限校验通过后对授权候选精排；兼容本地 ONNX Reranker、TEI、Cohere、硅基流动。',
+    subtitle: '仅对当前用户有权查看的候选结果进行智能重排；兼容本地服务、TEI、Cohere 等接口。',
     presets: [
       {
         label: 'Docker 本地 Reranker · BGE-Reranker-Base (MIT)',

@@ -347,6 +347,46 @@
         }
       }
     },
+    "/api/v1/qa/stream": {
+      "post": {
+        "tags": [
+          "qa"
+        ],
+        "summary": "Stream Knowledge",
+        "description": "AG-UI 兼容 SSE 流式问答：先下发授权引用元数据，再逐分片流式推送回答，最后发 done。",
+        "operationId": "stream_knowledge_api_v1_qa_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QAQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/reviews": {
       "get": {
         "tags": [
@@ -625,6 +665,49 @@
       }
     },
     "/api/v1/workspace/documents/{document_id}": {
+      "get": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Get Authorized Document",
+        "description": "读取单篇已授权文档的合并正文（供在线 Wiki 编辑与增量保存）。",
+        "operationId": "get_authorized_document_api_v1_workspace_documents__document_id__get",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Authorized Document Api V1 Workspace Documents  Document Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "workspace"
@@ -652,6 +735,170 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Delete Authorized Document Api V1 Workspace Documents  Document Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/governance/projects/{project_id}/members": {
+      "get": {
+        "tags": [
+          "governance"
+        ],
+        "summary": "List Project Members",
+        "description": "查看项目成员权限列表（仅项目可见成员可读取，并标注当前用户是否为 owner）。",
+        "operationId": "list_project_members_api_v1_governance_projects__project_id__members_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Project Members Api V1 Governance Projects  Project Id  Members Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "governance"
+        ],
+        "summary": "Grant Project Member",
+        "description": "授予项目成员权限（仅项目 owner 可执行，强制写 audit.audit_events）。",
+        "operationId": "grant_project_member_api_v1_governance_projects__project_id__members_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberGrantRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Grant Project Member Api V1 Governance Projects  Project Id  Members Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "governance"
+        ],
+        "summary": "Revoke Project Member",
+        "description": "撤销项目成员权限（仅项目 owner 可执行；禁止撤销自身 owner 防止项目无主）。",
+        "operationId": "revoke_project_member_api_v1_governance_projects__project_id__members_delete",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "target_user_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Target User Id"
+            }
+          },
+          {
+            "name": "relation",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "viewer",
+                "editor",
+                "owner"
+              ],
+              "type": "string",
+              "title": "Relation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Revoke Project Member Api V1 Governance Projects  Project Id  Members Delete"
                 }
               }
             }
@@ -1001,6 +1248,32 @@
         ],
         "title": "MCPToolCallRequest"
       },
+      "MemberGrantRequest": {
+        "properties": {
+          "target_user_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Target User Id"
+          },
+          "relation": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "editor",
+              "owner"
+            ],
+            "title": "Relation",
+            "default": "viewer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "target_user_id"
+        ],
+        "title": "MemberGrantRequest"
+      },
       "QAQueryRequest": {
         "properties": {
           "question": {
@@ -1122,6 +1395,18 @@
             "maxLength": 500,
             "title": "Source Url",
             "default": ""
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
           }
         },
         "additionalProperties": false,

@@ -31,9 +31,26 @@ export interface DocumentItem {
   authority_tier: string;
   current_version: number;
   source_system: string;
+  external_id?: string;
   ingest_mode: string;
   source_url: string;
   updated_at: string | null;
+}
+
+export interface DocumentDetail {
+  id: string;
+  title: string;
+  project_id: string;
+  authority_tier: string;
+  current_version: number;
+  external_id: string;
+  ingest_mode: string;
+  content: string;
+}
+
+export interface ProjectMember {
+  user_id: string;
+  relation: 'viewer' | 'editor' | 'owner';
 }
 
 export interface ReviewItem {
@@ -71,4 +88,62 @@ export async function apiJson<T>(
     throw new Error(`HTTP ${res.status}: ${detail}`);
   }
   return (await res.json()) as T;
+}
+
+export interface QAStreamCallbacks {
+  onMeta: (meta: {
+    trace_id: string;
+    refused: boolean;
+    model_used: string;
+    top_score: number;
+    citations: Citation[];
+  }) => void;
+  onDelta: (delta: string) => void;
+  onDone: (done: { trace_id: string; refused: boolean; model_used: string }) => void;
+}
+
+/** 消费 /api/v1/qa/stream 的 SSE 增量流，支持 AbortSignal 随时中断。 */
+export async function streamQA(
+  payload: { question: string; top_k?: number; history?: { role: string; content: string }[] },
+  token: string | undefined,
+  callbacks: QAStreamCallbacks,
+  signal?: AbortSignal
+): Promise<void> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch('/api/v1/qa/stream', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    const detail = await res.text();
+    throw new Error(`HTTP ${res.status}: ${detail}`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split('\n\n');
+    buffer = frames.pop() ?? '';
+    for (const frame of frames) {
+      let eventName = 'message';
+      const dataLines: string[] = [];
+      for (const line of frame.split('\n')) {
+        if (line.startsWith('event:')) eventName = line.slice(6).trim();
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+      }
+      if (dataLines.length === 0) continue;
+      const parsed = JSON.parse(dataLines.join('\n'));
+      if (eventName === 'meta') callbacks.onMeta(parsed);
+      else if (eventName === 'delta') callbacks.onDelta(parsed.content || '');
+      else if (eventName === 'done') callbacks.onDone(parsed);
+    }
+  }
 }

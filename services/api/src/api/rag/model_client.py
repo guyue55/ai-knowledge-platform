@@ -1,9 +1,11 @@
 """可插拔模型接入客户端（支持 OpenAI 兼容 LLM/Embedding API 与零依赖本地确定性降级）。"""
 
 import hashlib
+import json
 import math
 import os
 import re
+from collections.abc import AsyncIterator
 
 import httpx
 
@@ -118,3 +120,84 @@ async def synthesize_grounded_answer(
         f"依据您有权访问的知识库记录（{top.get('authority_tier', 'reference')}）：\n{top.get('snippet', '')}",
         "grounded-excerpt-fallback",
     )
+
+
+async def stream_grounded_answer(
+    *,
+    question: str,
+    citations: list[dict[str, str]],
+    history: list[dict[str, str]] | None = None,
+) -> AsyncIterator[tuple[str, str]]:
+    """逐分片流式生成中文回答，yield (delta_text, model_used)；无网关或异常时自动降级。"""
+    base_url = os.environ.get("LLM_BASE_URL", "").strip()
+    api_key = os.environ.get("LLM_API_KEY", "").strip()
+    model = os.environ.get("LLM_MODEL", "dsh-account/deepseek-flash").strip()
+    if base_url and citations:
+        context_block = "\n\n".join(
+            f"[{i + 1}] ({c.get('authority_tier', 'reference')}) {c.get('snippet', '')}"
+            for i, c in enumerate(citations[:5])
+        )
+        messages: list[dict[str, str]] = [
+            {
+                "role": "system",
+                "content": (
+                    "你是企业级 AI 知识库助手。请严格仅依据下方【已授权证据】用清晰简洁的中文分点回答，"
+                    "严禁编造证据中未出现的内容，并在关键结论后标注引用编号如 [1]。"
+                ),
+            }
+        ]
+        if history:
+            for msg in history[-4:]:
+                role = msg.get("role")
+                content = (msg.get("content") or "").strip()
+                if role in {"user", "assistant"} and content:
+                    messages.append({"role": role, "content": content[:600]})
+        messages.append(
+            {
+                "role": "user",
+                "content": f"当前问题：{question}\n\n【已授权证据】\n{context_block}",
+            }
+        )
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        emitted = False
+        try:
+            async with (
+                httpx.AsyncClient(timeout=40.0) as client,
+                client.stream(
+                    "POST",
+                    f"{base_url.rstrip('/')}/chat/completions",
+                    headers=headers,
+                    json={
+                        "model": model,
+                        "temperature": 0.1,
+                        "max_tokens": 800,
+                        "stream": True,
+                        "messages": messages,
+                    },
+                ) as resp,
+            ):
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    if not line or not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(payload)
+                        delta = chunk["choices"][0].get("delta", {}).get("content")
+                    except (ValueError, KeyError, IndexError):
+                        continue
+                    if delta:
+                        emitted = True
+                        yield delta, model
+            if emitted:
+                return
+        except httpx.HTTPError:
+            pass
+
+    top = citations[0]
+    fallback = f"依据您有权访问的知识库记录（{top.get('authority_tier', 'reference')}）：\n{top.get('snippet', '')}"
+    yield fallback, "grounded-excerpt-fallback"

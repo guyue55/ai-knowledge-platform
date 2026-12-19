@@ -1,24 +1,38 @@
 import { useState } from 'react';
-import { BarChart3, Database, LogIn, LogOut, MessageSquare, ShieldCheck } from 'lucide-react';
+import {
+  BarChart3,
+  BookMarked,
+  Database,
+  LogIn,
+  LogOut,
+  MessageSquare,
+  Shield,
+  ShieldCheck,
+} from 'lucide-react';
 import { useAuth } from 'react-oidc-context';
 import { AnalyticsPage } from '../features/analytics/AnalyticsPage';
 import { ChatPage } from '../features/chat/ChatPage';
+import { GovernancePage } from '../features/governance/GovernancePage';
 import { KnowledgePage } from '../features/knowledge/KnowledgePage';
 import { ReviewPage } from '../features/review/ReviewPage';
+import { WikiPage } from '../features/wiki/WikiPage';
 
-type TabKey = 'chat' | 'knowledge' | 'review' | 'analytics';
+type TabKey = 'chat' | 'knowledge' | 'wiki' | 'review' | 'analytics' | 'governance';
 
 const NAV_ITEMS: { key: TabKey; label: string; icon: typeof MessageSquare }[] = [
   { key: 'chat', label: 'AI 问答台', icon: MessageSquare },
   { key: 'knowledge', label: '知识沉淀与管理', icon: Database },
+  { key: 'wiki', label: '在线 Wiki', icon: BookMarked },
   { key: 'review', label: '知识审核台', icon: ShieldCheck },
   { key: 'analytics', label: '确定性统计看板', icon: BarChart3 },
+  { key: 'governance', label: '权限与成员治理', icon: Shield },
 ];
 
 export function AppShell() {
   const auth = useAuth();
   const [activeTab, setActiveTab] = useState<TabKey>('chat');
   const token = auth.user?.access_token;
+  const tenantId = (auth.user?.profile as Record<string, unknown> | undefined)?.tenant_id;
 
   return (
     <div className="min-h-screen bg-slate-100/70 text-slate-900 flex flex-col">
@@ -38,6 +52,11 @@ export function AppShell() {
             <span className="text-xs text-slate-400">正在检查登录态…</span>
           ) : auth.isAuthenticated ? (
             <>
+              {typeof tenantId === 'string' && tenantId && (
+                <span className="rounded-lg bg-indigo-50 px-2.5 py-1 font-mono text-[11px] font-medium text-indigo-700">
+                  {tenantId}
+                </span>
+              )}
               <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
                 {auth.user?.profile?.preferred_username || '已登录用户'}
               </span>
@@ -91,8 +110,10 @@ export function AppShell() {
             )}
             {activeTab === 'chat' && <ChatPage token={token} />}
             {activeTab === 'knowledge' && <KnowledgePage token={token} />}
+            {activeTab === 'wiki' && <WikiPage token={token} />}
             {activeTab === 'review' && <ReviewPage token={token} />}
             {activeTab === 'analytics' && <AnalyticsPage token={token} />}
+            {activeTab === 'governance' && <GovernancePage token={token} />}
           </div>
         </main>
       </div>

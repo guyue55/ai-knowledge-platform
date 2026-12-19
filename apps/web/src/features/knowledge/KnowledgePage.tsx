@@ -14,6 +14,7 @@ export function KnowledgePage({ token }: { token: string | undefined }) {
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [searchQ, setSearchQ] = useState('');
   const [loadingDocs, setLoadingDocs] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const loadData = async (q = searchQ) => {
     if (!token) return;
@@ -76,6 +77,7 @@ export function KnowledgePage({ token }: { token: string | undefined }) {
 
   const handleDelete = async (docId: string) => {
     await apiJson(`/api/v1/workspace/documents/${docId}`, token, { method: 'DELETE' });
+    setConfirmDeleteId(null);
     await loadData(searchQ);
   };
 
@@ -242,14 +244,33 @@ export function KnowledgePage({ token }: { token: string | undefined }) {
                       {d.source_system} · {d.ingest_mode}
                     </td>
                     <td className="py-2.5 pl-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(d.id)}
-                        className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        墓碑删除
-                      </button>
+                      {confirmDeleteId === d.id ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleDelete(d.id)}
+                            className="rounded-md bg-rose-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-rose-700"
+                          >
+                            确认删除
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+                          >
+                            取消
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(d.id)}
+                          className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          墓碑删除
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

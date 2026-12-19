@@ -132,3 +132,69 @@ class OpenFGAAuthzClient:
                 "writes": {"tuple_keys": tuples},
             },
         )
+
+    async def check_relation(self, *, user_id: str, relation: str, object_ref: str) -> bool:
+        """检查用户对指定对象是否具有特定关系（固定 authorization_model_id）。"""
+        data = await self._post(
+            f"/stores/{self._store_id}/check",
+            {
+                "authorization_model_id": self._model_id,
+                "tuple_key": {
+                    "user": f"user:{user_id}",
+                    "relation": relation,
+                    "object": object_ref,
+                },
+            },
+        )
+        return data.get("allowed") is True
+
+    async def read_object_tuples(self, object_ref: str) -> list[dict[str, str]]:
+        """读取绑定到某对象的直接授权关系元组（仅限 user:* 主体）。"""
+        data = await self._post(
+            f"/stores/{self._store_id}/read",
+            {"tuple_key": {"object": object_ref}},
+        )
+        items: list[dict[str, str]] = []
+        for entry in data.get("tuples", []):
+            key = entry.get("key", {})
+            user = key.get("user", "")
+            relation = key.get("relation", "")
+            if user.startswith("user:") and relation in {"owner", "editor", "viewer"}:
+                items.append({"user_id": user.removeprefix("user:"), "relation": relation})
+        return items
+
+    async def grant_relation(self, *, user_id: str, relation: str, object_ref: str) -> None:
+        """授予指定用户在对象上的关系元组（固定 authorization_model_id）。"""
+        await self._post(
+            f"/stores/{self._store_id}/write",
+            {
+                "authorization_model_id": self._model_id,
+                "writes": {
+                    "tuple_keys": [
+                        {
+                            "user": f"user:{user_id}",
+                            "relation": relation,
+                            "object": object_ref,
+                        }
+                    ]
+                },
+            },
+        )
+
+    async def revoke_relation(self, *, user_id: str, relation: str, object_ref: str) -> None:
+        """即时撤销指定用户在对象上的关系元组（固定 authorization_model_id）。"""
+        await self._post(
+            f"/stores/{self._store_id}/write",
+            {
+                "authorization_model_id": self._model_id,
+                "deletes": {
+                    "tuple_keys": [
+                        {
+                            "user": f"user:{user_id}",
+                            "relation": relation,
+                            "object": object_ref,
+                        }
+                    ]
+                },
+            },
+        )

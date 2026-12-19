@@ -27,6 +27,7 @@ class WorkspaceIngestRequest(BaseModel):
     ingest_mode: Literal["raw", "distill", "auto"] = "distill"
     ticket_status: str = Field(default="done", max_length=32)
     source_url: str = Field(default="", max_length=500)
+    external_id: str | None = Field(default=None, max_length=128)
 
 
 def get_ws_user() -> VerifiedUser:
@@ -84,7 +85,7 @@ async def workspace_ingest(
     if body.project_id not in visible.project_ids:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to write to this project")
 
-    ext_id = f"WEB-{uuid.uuid4().hex[:8]}"
+    ext_id = (body.external_id or "").strip() or f"WEB-{uuid.uuid4().hex[:8]}"
     dec = process_ingestion_record(
         tenant_id=user.tenant_id,
         document_id=f"tmp_{ext_id}",
@@ -151,6 +152,7 @@ async def list_authorized_documents(
                         d.authority_tier,
                         d.current_version,
                         COALESCE(ds.source_system, 'unknown') AS source_system,
+                        COALESCE(ds.external_id, '') AS external_id,
                         COALESCE(ds.ingest_mode, 'raw') AS ingest_mode,
                         COALESCE(ds.provenance->>'source_url', '') AS source_url,
                         d.updated_at
@@ -178,6 +180,52 @@ async def list_authorized_documents(
                 }
                 for r in rows
             ]
+        }
+
+
+@router.get("/documents/{document_id}")
+async def get_authorized_document(
+    document_id: str,
+    user: WsUserDep,
+    sf: WsSfDep,
+    fga: WsFgaDep,
+) -> dict[str, Any]:
+    """读取单篇已授权文档的合并正文（供在线 Wiki 编辑与增量保存）。"""
+    allowed = await fga.batch_check_documents(user.user_id, [document_id])
+    if document_id not in allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to view this document")
+
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        doc = (
+            await session.execute(
+                text(
+                    """
+                    SELECT d.id, d.title, d.project_id, d.authority_tier, d.current_version,
+                           COALESCE(ds.external_id, '') AS external_id,
+                           COALESCE(ds.ingest_mode, 'raw') AS ingest_mode
+                    FROM public.documents d
+                    LEFT JOIN public.document_state ds
+                      ON ds.tenant_id = d.tenant_id AND ds.document_id = d.id
+                    WHERE d.id = :id AND d.status = 'active'
+                    """
+                ),
+                {"id": document_id},
+            )
+        ).mappings().first()
+        if not doc:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        chunks = (
+            await session.execute(
+                text(
+                    "SELECT content FROM public.document_chunks "
+                    "WHERE document_id = :id AND status = 'active' ORDER BY created_at ASC, id ASC"
+                ),
+                {"id": document_id},
+            )
+        ).scalars().all()
+        return {
+            **dict(doc),
+            "content": "\n\n".join(chunks),
         }
 
 

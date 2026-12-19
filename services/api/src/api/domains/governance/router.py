@@ -1,0 +1,134 @@
+"""项目成员与细粒度权限治理 API（基于 OpenFGA 实时授/撤权 + PG17 审计日志）。"""
+
+from typing import Annotated, Any, Literal
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
+from shared_py.db.rls import tenant_transaction
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from api.auth.jwt import VerifiedUser
+from api.authz.openfga_client import OpenFGAAuthzClient
+
+router = APIRouter(prefix="/api/v1/governance", tags=["governance"])
+
+
+class MemberGrantRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_user_id: str = Field(min_length=1, max_length=128)
+    relation: Literal["viewer", "editor", "owner"] = "viewer"
+
+
+def get_gov_user() -> VerifiedUser:
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing authenticated user")
+
+
+def get_gov_session_factory() -> async_sessionmaker[AsyncSession]:
+    raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database not configured")
+
+
+def get_gov_fga() -> OpenFGAAuthzClient:
+    raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="OpenFGA not configured")
+
+
+GovUserDep = Annotated[VerifiedUser, Depends(get_gov_user)]
+GovSfDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_gov_session_factory)]
+GovFgaDep = Annotated[OpenFGAAuthzClient, Depends(get_gov_fga)]
+
+
+@router.get("/projects/{project_id}/members")
+async def list_project_members(
+    project_id: str,
+    user: GovUserDep,
+    fga: GovFgaDep,
+) -> dict[str, Any]:
+    """查看项目成员权限列表（仅项目可见成员可读取，并标注当前用户是否为 owner）。"""
+    obj = f"project:{project_id}"
+    can_view = await fga.check_relation(user_id=user.user_id, relation="viewer", object_ref=obj)
+    if not can_view:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to inspect project members")
+    is_owner = await fga.check_relation(user_id=user.user_id, relation="owner", object_ref=obj)
+    members = await fga.read_object_tuples(obj)
+    return {"project_id": project_id, "is_owner": is_owner, "members": members}
+
+
+@router.post("/projects/{project_id}/members", status_code=status.HTTP_201_CREATED)
+async def grant_project_member(
+    project_id: str,
+    body: MemberGrantRequest,
+    user: GovUserDep,
+    sf: GovSfDep,
+    fga: GovFgaDep,
+) -> dict[str, Any]:
+    """授予项目成员权限（仅项目 owner 可执行，强制写 audit.audit_events）。"""
+    obj = f"project:{project_id}"
+    is_owner = await fga.check_relation(user_id=user.user_id, relation="owner", object_ref=obj)
+    if not is_owner:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only project owner can grant access")
+
+    try:
+        await fga.grant_relation(user_id=body.target_user_id.strip(), relation=body.relation, object_ref=obj)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 400:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="OpenFGA grant failed") from exc
+
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        await session.execute(
+            text(
+                "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
+                "VALUES (:t, :a, 'governance:grant', 'project', :pid, "
+                "jsonb_build_object('target_user_id', :tu, 'relation', :rel))"
+            ),
+            {
+                "t": user.tenant_id,
+                "a": f"user:{user.user_id}",
+                "pid": project_id,
+                "tu": body.target_user_id.strip(),
+                "rel": body.relation,
+            },
+        )
+    return {"status": "granted", "project_id": project_id, "target_user_id": body.target_user_id.strip(), "relation": body.relation}
+
+
+@router.delete("/projects/{project_id}/members")
+async def revoke_project_member(
+    project_id: str,
+    target_user_id: str,
+    relation: Literal["viewer", "editor", "owner"],
+    user: GovUserDep,
+    sf: GovSfDep,
+    fga: GovFgaDep,
+) -> dict[str, Any]:
+    """撤销项目成员权限（仅项目 owner 可执行；禁止撤销自身 owner 防止项目无主）。"""
+    obj = f"project:{project_id}"
+    is_owner = await fga.check_relation(user_id=user.user_id, relation="owner", object_ref=obj)
+    if not is_owner:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only project owner can revoke access")
+    if target_user_id == user.user_id and relation == "owner":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot revoke your own owner role")
+
+    try:
+        await fga.revoke_relation(user_id=target_user_id, relation=relation, object_ref=obj)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 400:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="OpenFGA revoke failed") from exc
+
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        await session.execute(
+            text(
+                "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
+                "VALUES (:t, :a, 'governance:revoke', 'project', :pid, "
+                "jsonb_build_object('target_user_id', :tu, 'relation', :rel))"
+            ),
+            {
+                "t": user.tenant_id,
+                "a": f"user:{user.user_id}",
+                "pid": project_id,
+                "tu": target_user_id,
+                "rel": relation,
+            },
+        )
+    return {"status": "revoked", "project_id": project_id, "target_user_id": target_user_id, "relation": relation}

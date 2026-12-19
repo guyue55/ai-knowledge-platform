@@ -1,0 +1,148 @@
+"""批次 A 单元测试：SSE 流式问答协议、拒答流、项目成员权限治理边界。"""
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from api.auth.jwt import VerifiedUser
+from api.domains.governance.router import (
+    get_gov_fga,
+    get_gov_session_factory,
+    get_gov_user,
+)
+from api.domains.governance.router import router as governance_router
+from api.domains.qa.router import (
+    QAUser,
+    get_openfga_client,
+    get_pg_repo,
+    get_qa_user,
+)
+from api.domains.qa.router import router as qa_router
+from api.rag.retrieval import CandidateChunk
+
+
+class _FakeVisible:
+    project_ids = frozenset({"proj_1"})
+    folder_ids = frozenset()
+
+
+class _FakeFGA:
+    def __init__(self, *, is_owner: bool = True, allowed_docs: set[str] | None = None) -> None:
+        self._is_owner = is_owner
+        self._allowed = allowed_docs if allowed_docs is not None else {"doc_1"}
+        self.granted: list[tuple[str, str, str]] = []
+        self.revoked: list[tuple[str, str, str]] = []
+
+    async def list_visible_containers(self, user_id: str) -> _FakeVisible:
+        return _FakeVisible()
+
+    async def batch_check_documents(self, user_id: str, doc_ids: list[str]) -> set[str]:
+        return set(doc_ids) & self._allowed
+
+    async def check_relation(self, *, user_id: str, relation: str, object_ref: str) -> bool:
+        if relation == "owner":
+            return self._is_owner
+        return True
+
+    async def read_object_tuples(self, object_ref: str) -> list[dict[str, str]]:
+        return [{"user_id": "alice", "relation": "owner"}]
+
+    async def grant_relation(self, *, user_id: str, relation: str, object_ref: str) -> None:
+        self.granted.append((user_id, relation, object_ref))
+
+    async def revoke_relation(self, *, user_id: str, relation: str, object_ref: str) -> None:
+        self.revoked.append((user_id, relation, object_ref))
+
+
+class _FakeRepo:
+    def __init__(self, chunks: list[CandidateChunk]) -> None:
+        self._chunks = chunks
+
+    async def search_chunks_pg_bigm(self, **kwargs) -> list[CandidateChunk]:
+        return self._chunks
+
+
+class _DummySession:
+    async def execute(self, *args, **kwargs):
+        return None
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return None
+
+    def begin(self):
+        return self
+
+
+def test_qa_sse_stream_emits_meta_delta_done_and_refusal(monkeypatch) -> None:
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    app = FastAPI()
+    app.include_router(qa_router)
+    app.dependency_overrides[get_qa_user] = lambda: QAUser(user_id="alice", tenant_id="tenant_demo")
+    app.dependency_overrides[get_openfga_client] = lambda: _FakeFGA()
+    app.dependency_overrides[get_pg_repo] = lambda: _FakeRepo(
+        [
+            CandidateChunk(
+                chunk_id="ck_1",
+                tenant_id="tenant_demo",
+                document_id="doc_1",
+                project_id="proj_1",
+                folder_id=None,
+                content="排查 GKE 节点池次要 IP 范围不可见，先检查共享 VPC 子网权限。",
+                authority_tier="curated",
+                base_score=0.88,
+                source_url="https://kb.local/doc_1",
+            )
+        ]
+    )
+    client = TestClient(app)
+    resp = client.post("/api/v1/qa/stream", json={"question": "GKE 次要 IP 范围"})
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/event-stream")
+    body = resp.text
+    assert "event: meta" in body
+    assert "event: delta" in body
+    assert "event: done" in body
+    assert "grounded-excerpt-fallback" in body
+
+    # 无授权文档命中时走安全拒答流
+    app.dependency_overrides[get_openfga_client] = lambda: _FakeFGA(allowed_docs=set())
+    refusal = client.post("/api/v1/qa/stream", json={"question": "任意问题"})
+    assert refusal.status_code == 200
+    assert '"refused": true' in refusal.text
+    assert "policy-refusal" in refusal.text
+
+
+def test_governance_only_owner_can_grant_and_cannot_self_revoke_owner() -> None:
+    app = FastAPI()
+    app.include_router(governance_router)
+    app.dependency_overrides[get_gov_user] = lambda: VerifiedUser(
+        user_id="alice", tenant_id="tenant_demo", subject="sub-alice"
+    )
+    app.dependency_overrides[get_gov_session_factory] = lambda: (lambda: _DummySession())
+
+    # 非 owner 禁止授权
+    app.dependency_overrides[get_gov_fga] = lambda: _FakeFGA(is_owner=False)
+    client = TestClient(app)
+    forbidden = client.post(
+        "/api/v1/governance/projects/proj_1/members",
+        json={"target_user_id": "bob", "relation": "viewer"},
+    )
+    assert forbidden.status_code == 403
+
+    # owner 可以授权，但禁止撤销自己的 owner 身份
+    fga = _FakeFGA(is_owner=True)
+    app.dependency_overrides[get_gov_fga] = lambda: fga
+    ok = client.post(
+        "/api/v1/governance/projects/proj_1/members",
+        json={"target_user_id": "bob", "relation": "viewer"},
+    )
+    assert ok.status_code == 201
+    assert fga.granted == [("bob", "viewer", "project:proj_1")]
+
+    self_revoke = client.delete(
+        "/api/v1/governance/projects/proj_1/members",
+        params={"target_user_id": "alice", "relation": "owner"},
+    )
+    assert self_revoke.status_code == 400

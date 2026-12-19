@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -6,11 +6,12 @@ import {
   RotateCcw,
   Send,
   Sparkles,
+  Square,
   ThumbsDown,
   ThumbsUp,
   X,
 } from 'lucide-react';
-import { apiJson, type Citation, type QAResponse } from '../../api/client';
+import { streamQA, type Citation, type QAResponse } from '../../api/client';
 
 interface ChatTurn {
   id: string;
@@ -33,6 +34,7 @@ export function ChatPage({ token }: { token: string | undefined }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const sendQuestion = async (rawQuestion: string) => {
     const q = rawQuestion.trim();
@@ -41,25 +43,62 @@ export function ChatPage({ token }: { token: string | undefined }) {
     setInput('');
 
     const userTurn: ChatTurn = { id: `u_${Date.now()}`, role: 'user', content: q };
+    const assistantId = `a_${Date.now()}`;
     const history = turns.slice(-4).map((t) => ({ role: t.role, content: t.content }));
-    setTurns((prev) => [...prev, userTurn]);
+    setTurns((prev) => [...prev, userTurn, { id: assistantId, role: 'assistant', content: '' }]);
     setLoading(true);
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const data = await apiJson<QAResponse>('/api/v1/qa/query', token, {
-        method: 'POST',
-        body: JSON.stringify({ question: q, top_k: 5, confidence_threshold: 0.15, history }),
-      });
-      setTurns((prev) => [
-        ...prev,
-        { id: data.trace_id, role: 'assistant', content: data.answer, qa: data },
-      ]);
-      if (data.citations.length > 0) {
-        setActiveCitation(data.citations[0]);
-      }
+      await streamQA(
+        { question: q, top_k: 5, history },
+        token,
+        {
+          onMeta: (meta) => {
+            setTurns((prev) =>
+              prev.map((t) =>
+                t.id === assistantId
+                  ? {
+                      ...t,
+                      qa: {
+                        trace_id: meta.trace_id,
+                        refused: meta.refused,
+                        model_used: meta.model_used || 'streaming...',
+                        answer: '',
+                        citations: meta.citations,
+                        top_score: meta.top_score,
+                      },
+                    }
+                  : t
+              )
+            );
+            if (meta.citations.length > 0) setActiveCitation(meta.citations[0]);
+          },
+          onDelta: (delta) => {
+            setTurns((prev) =>
+              prev.map((t) => (t.id === assistantId ? { ...t, content: t.content + delta } : t))
+            );
+          },
+          onDone: (done) => {
+            setTurns((prev) =>
+              prev.map((t) =>
+                t.id === assistantId && t.qa
+                  ? { ...t, qa: { ...t.qa, model_used: done.model_used, refused: done.refused } }
+                  : t
+              )
+            );
+          },
+        },
+        controller.signal
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
+      abortRef.current = null;
       setLoading(false);
     }
   };
@@ -236,14 +275,25 @@ export function ChatPage({ token }: { token: string | undefined }) {
             placeholder="输入问题，支持多轮追问（例如：GKE 集群节点池问题）…"
             className="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
           />
-          <button
-            type="submit"
-            disabled={loading || !input.trim()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            <Send className="h-4 w-4" />
-            提问
-          </button>
+          {loading ? (
+            <button
+              type="button"
+              onClick={() => abortRef.current?.abort()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-rose-700"
+            >
+              <Square className="h-3.5 w-3.5" />
+              停止
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" />
+              提问
+            </button>
+          )}
         </form>
       </div>
 

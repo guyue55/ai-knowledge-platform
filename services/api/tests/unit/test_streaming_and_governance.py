@@ -161,6 +161,7 @@ def test_workspace_ingest_file_rejects_disallowed_extension_and_accepts_markdown
     from api.domains.workspace.router import (
         get_ws_fga,
         get_ws_pg_repo,
+        get_ws_session_factory,
         get_ws_user,
     )
     from api.domains.workspace.router import router as workspace_router
@@ -186,6 +187,7 @@ def test_workspace_ingest_file_rejects_disallowed_extension_and_accepts_markdown
     )
     app.dependency_overrides[get_ws_pg_repo] = lambda: _StubWriteRepo()
     app.dependency_overrides[get_ws_fga] = lambda: _StubWriteFGA()
+    app.dependency_overrides[get_ws_session_factory] = lambda: object()
     client = TestClient(app)
 
     bad = client.post(

@@ -500,7 +500,10 @@ export function KnowledgePage({
                       {jobs.map((j) => (
                         <tr key={j.id}>
                           <td className="py-2 pr-3 font-mono text-[11px] text-slate-600">{j.id}</td>
-                          <td className="py-2 px-3 font-mono text-[11px] text-slate-500">{j.source_system}:{j.external_id}</td>
+                          <td className="py-2 px-3 text-[11px] text-slate-600" title={`${j.source_system}:${j.external_id}`}>
+                            <span>{formatSourceSystem(j.source_system)}</span>
+                            <span className="ml-1.5 font-mono text-slate-400">{j.external_id}</span>
+                          </td>
                           <td className="py-2 px-3">
                             <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                               j.status === 'indexed' ? 'bg-emerald-50 text-emerald-700'

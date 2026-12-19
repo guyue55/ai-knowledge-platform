@@ -3,13 +3,14 @@
 import io
 
 import pytest
+from docx import Document as DocxDocument
+from pypdf import PdfWriter
+
 from api.domains.ingest.parser import (
     ScannedDocumentError,
     UnsupportedFileError,
     parse_document_bytes,
 )
-from docx import Document as DocxDocument
-from pypdf import PdfWriter
 
 
 def _build_docx_bytes() -> bytes:

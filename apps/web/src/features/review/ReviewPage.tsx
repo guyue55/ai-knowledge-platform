@@ -6,21 +6,45 @@ export function ReviewPage({ token }: { token: string | undefined }) {
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [notice, setNotice] = useState<string | null>(null);
-
-  const load = async () => {
-    if (!token) return;
-    const res = await apiJson<{ items: ReviewItem[] }>('/api/v1/reviews', token);
-    setItems(res.items);
-  };
+  const [loadStatus, setLoadStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [refresh, setRefresh] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   useEffect(() => {
-    void load();
-  }, [token]);
+    if (!token) return;
+    const controller = new AbortController();
+    setLoadStatus('loading');
+    void apiJson<{ items: ReviewItem[] }>('/api/v1/reviews', token, { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setItems(res.items);
+        setLoadStatus('ready');
+      })
+      .catch(() => { if (!controller.signal.aborted) setLoadStatus('error'); });
+    return () => controller.abort();
+  }, [token, refresh]);
 
   const act = async (id: string, action: 'approve' | 'reject') => {
-    await apiJson(`/api/v1/reviews/${id}/${action}`, token, { method: 'POST' });
-    setNotice(action === 'approve' ? `已批准 ${id} 并同步升格为 curated` : `已驳回 ${id}`);
-    await load();
+    if (busy || !token) return;
+    setBusy(true);
+    setActionError('');
+    setNotice(null);
+    try {
+      const result = await apiJson<{ status: string }>(`/api/v1/reviews/${encodeURIComponent(id)}/${action}`, token, { method: 'POST' });
+      if (result.status !== (action === 'approve' ? 'approved' : 'rejected')) {
+        setActionError('审核状态待确认，请刷新后查看。');
+      } else {
+        setNotice(action === 'approve' ? '审核已批准。' : '审核已驳回。');
+      }
+    } catch {
+      setActionError('未能确认审核结果，请查看刷新后的状态再决定是否重试。');
+    } finally {
+      // 写操作的结果和列表刷新分别反馈，避免把刷新失败显示成审核失败。
+      setLoadStatus('loading');
+      setRefresh((value) => value + 1);
+      setBusy(false);
+    }
   };
 
   const visible = items.filter((i) => filter === 'all' || i.status === filter);
@@ -46,6 +70,7 @@ export function ReviewPage({ token }: { token: string | undefined }) {
             <button
               key={k}
               type="button"
+              aria-pressed={filter === k}
               onClick={() => setFilter(k)}
               className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
                 filter === k ? 'bg-slate-900 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -58,12 +83,20 @@ export function ReviewPage({ token }: { token: string | undefined }) {
       </div>
 
       {notice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-800">
+        <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-800">
           {notice}
         </div>
       )}
 
-      {visible.length === 0 ? (
+      {actionError && <p role="alert" className="text-sm text-rose-700">{actionError}</p>}
+      {loadStatus === 'loading' ? (
+        <p role="status" className="text-sm text-slate-500">正在加载审核记录…</p>
+      ) : loadStatus === 'error' ? (
+        <div role="alert" className="text-sm text-rose-700">
+          审核记录加载失败。{' '}
+          <button type="button" onClick={() => setRefresh((value) => value + 1)} className="underline">重试</button>
+        </div>
+      ) : visible.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-400">
           当前筛选条件下暂无审核记录
         </div>
@@ -99,6 +132,7 @@ export function ReviewPage({ token }: { token: string | undefined }) {
                 <div className="flex gap-2">
                   <button
                     type="button"
+                    disabled={busy}
                     onClick={() => void act(r.id, 'approve')}
                     className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
                   >
@@ -106,6 +140,7 @@ export function ReviewPage({ token }: { token: string | undefined }) {
                   </button>
                   <button
                     type="button"
+                    disabled={busy}
                     onClick={() => void act(r.id, 'reject')}
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-100"
                   >

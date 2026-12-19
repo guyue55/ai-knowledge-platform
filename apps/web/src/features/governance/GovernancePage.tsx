@@ -10,76 +10,86 @@ import {
 export function GovernancePage({ token }: { token: string | undefined }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [projectId, setProjectId] = useState('');
-  const [members, setMembers] = useState<ProjectMember[]>([]);
+  const [projectMembers, setProjectMembers] = useState<{ projectId: string; members: ProjectMember[]; isAdmin: boolean }>();
   const [auditLogs, setAuditLogs] = useState<AuditEventItem[]>([]);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [auditError, setAuditError] = useState('');
+  const [memberError, setMemberError] = useState('');
+  const [projectError, setProjectError] = useState('');
   const [targetUser, setTargetUser] = useState('');
   const [relation, setRelation] = useState<'viewer' | 'editor' | 'admin'>('viewer');
   const [banner, setBanner] = useState<string | null>(null);
-
-  const loadAuditLogs = async () => {
-    if (!token) return;
-    try {
-      const res = await apiJson<{ items: AuditEventItem[] }>(
-        '/api/v1/governance/audit-logs?limit=20',
-        token
-      );
-      setAuditLogs(res.items);
-    } catch {
-      setAuditLogs([]);
-    }
-  };
-
-  const loadMembers = async (pid: string) => {
-    if (!token || !pid) return;
-    const res = await apiJson<{ is_admin: boolean; members: ProjectMember[] }>(
-      `/api/v1/governance/projects/${pid}/members`,
-      token
-    );
-    setIsAdmin(res.is_admin);
-    setMembers(res.members);
-  };
+  const [busy, setBusy] = useState(false);
+  const [memberRefresh, setMemberRefresh] = useState(0);
+  const [auditRefresh, setAuditRefresh] = useState(0);
+  const currentMembers = projectMembers?.projectId === projectId ? projectMembers : undefined;
+  const members = currentMembers?.members ?? [];
+  const isAdmin = currentMembers?.isAdmin ?? false;
 
   useEffect(() => {
     if (!token) return;
-    void apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/projects', token).then((res) => {
-      setProjects(res.projects);
-      if (res.projects.length > 0) {
-        setProjectId(res.projects[0].id);
-        void loadMembers(res.projects[0].id);
-      }
-      void loadAuditLogs();
-    });
+    const controller = new AbortController();
+    void apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/projects', token, { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setProjects(res.projects);
+        setProjectId((current) => res.projects.some((project) => project.id === current) ? current : res.projects[0]?.id ?? '');
+        setProjectError('');
+      })
+      .catch(() => { if (!controller.signal.aborted) setProjectError('项目列表加载失败，请刷新重试。'); });
+    return () => controller.abort();
   }, [token]);
 
-  const handleGrant = async () => {
-    if (!projectId || !targetUser.trim()) return;
-    setBanner(null);
-    try {
-      await apiJson(`/api/v1/governance/projects/${projectId}/members`, token, {
-        method: 'POST',
-        body: JSON.stringify({ target_user_id: targetUser.trim(), relation }),
-      });
-      setBanner(`已授予 ${targetUser.trim()} 在该项目上的 ${relation} 权限（实时生效并落审计日志）`);
-      setTargetUser('');
-      await Promise.all([loadMembers(projectId), loadAuditLogs()]);
-    } catch (err) {
-      setBanner(`授权失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  };
+  useEffect(() => {
+    setProjectMembers(undefined);
+    setMemberError('');
+    if (!token || !projectId) return;
+    const controller = new AbortController();
+    void apiJson<{ is_admin: boolean; members: ProjectMember[] }>(
+      `/api/v1/governance/projects/${encodeURIComponent(projectId)}/members`,
+      token, { signal: controller.signal }
+    ).then((res) => {
+      if (!controller.signal.aborted) setProjectMembers({ projectId, members: res.members, isAdmin: res.is_admin });
+    }).catch(() => { if (!controller.signal.aborted) setMemberError('成员权限读取失败，请刷新重试。'); });
+    return () => controller.abort();
+  }, [projectId, token, memberRefresh]);
 
-  const handleRevoke = async (uid: string, rel: ProjectMember['relation']) => {
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    setAuditError('');
+    void apiJson<{ items: AuditEventItem[] }>('/api/v1/governance/audit-logs?limit=20', token, { signal: controller.signal })
+      .then((res) => { if (!controller.signal.aborted) setAuditLogs(res.items); })
+      .catch(() => { if (!controller.signal.aborted) setAuditError('审计记录刷新失败。'); });
+    return () => controller.abort();
+  }, [token, auditRefresh]);
+
+  const changeMember = async (action: 'grant' | 'revoke', uid: string, rel: ProjectMember['relation']) => {
+    if (!projectId || !uid || !token || !isAdmin || busy) return;
+    setBusy(true);
     setBanner(null);
+    const path = `/api/v1/governance/projects/${encodeURIComponent(projectId)}/members`;
     try {
-      await apiJson(
-        `/api/v1/governance/projects/${projectId}/members?target_user_id=${encodeURIComponent(uid)}&relation=${rel}`,
-        token,
-        { method: 'DELETE' }
-      );
-      setBanner(`已即时撤销 ${uid} 的 ${rel} 权限（刷新与重问立即可见拦截）`);
-      await Promise.all([loadMembers(projectId), loadAuditLogs()]);
-    } catch (err) {
-      setBanner(`撤权失败：${err instanceof Error ? err.message : String(err)}`);
+      const result = action === 'grant'
+        ? await apiJson<{ status: string }>(path, token, {
+            method: 'POST', body: JSON.stringify({ target_user_id: uid, relation: rel }),
+          })
+        : await apiJson<{ status: string }>(`${path}?target_user_id=${encodeURIComponent(uid)}&relation=${rel}`, token, {
+            method: 'DELETE',
+          });
+      if (result.status !== (action === 'grant' ? 'granted' : 'revoked')) {
+        setBanner('权限操作结果待确认，请查看成员列表。');
+      } else {
+        setBanner(action === 'grant' ? '授予请求已完成。' : '撤销请求已完成。');
+        if (action === 'grant') setTargetUser('');
+      }
+    } catch {
+      setBanner('未能确认权限操作结果，请查看刷新后的成员列表。');
+    } finally {
+      // 新旧项目的成员和管理员状态不可混用，操作后回查当前项目。
+      setProjectMembers(undefined);
+      setMemberRefresh((value) => value + 1);
+      setAuditRefresh((value) => value + 1);
+      setBusy(false);
     }
   };
 
@@ -98,9 +108,13 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           </div>
           <select
             value={projectId}
+            aria-label="选择治理项目"
+            disabled={busy}
             onChange={(e) => {
               setProjectId(e.target.value);
-              void loadMembers(e.target.value);
+              setBanner(null);
+              setMemberError('');
+              setTargetUser('');
             }}
             className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
           >
@@ -131,8 +145,8 @@ export function GovernancePage({ token }: { token: string | undefined }) {
             </select>
             <button
               type="button"
-              disabled={!targetUser.trim()}
-              onClick={() => void handleGrant()}
+              disabled={busy || !targetUser.trim()}
+              onClick={() => void changeMember('grant', targetUser.trim(), relation)}
               className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
             >
               <UserPlus className="h-3.5 w-3.5" /> 授予权限
@@ -147,7 +161,13 @@ export function GovernancePage({ token }: { token: string | undefined }) {
         )}
 
         <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-          {members.length === 0 ? (
+          {projectError || memberError ? (
+            <p role="alert" className="p-5 text-sm text-rose-700">{projectError || memberError}</p>
+          ) : !projectId ? (
+            <p className="p-5 text-sm text-slate-500">请选择可访问的项目。</p>
+          ) : !currentMembers ? (
+            <p role="status" className="p-5 text-sm text-slate-500">正在读取成员权限…</p>
+          ) : members.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-400">暂无成员记录</div>
           ) : (
             members.map((m) => (
@@ -161,7 +181,8 @@ export function GovernancePage({ token }: { token: string | undefined }) {
                 {isAdmin && (
                   <button
                     type="button"
-                    onClick={() => void handleRevoke(m.user_id, m.relation)}
+                    disabled={busy}
+                    onClick={() => void changeMember('revoke', m.user_id, m.relation)}
                     className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50"
                   >
                     <UserMinus className="h-3 w-3" /> 撤权
@@ -187,7 +208,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           </div>
           <button
             type="button"
-            onClick={() => void loadAuditLogs()}
+            onClick={() => setAuditRefresh((value) => value + 1)}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-50"
           >
             <RefreshCw className="h-3 w-3" /> 刷新
@@ -205,7 +226,9 @@ export function GovernancePage({ token }: { token: string | undefined }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {auditLogs.length === 0 ? (
+              {auditError ? (
+                <tr><td colSpan={4} className="p-3 text-rose-700" role="alert">{auditError}</td></tr>
+              ) : auditLogs.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-6 text-center text-slate-400">
                     暂无审计流水

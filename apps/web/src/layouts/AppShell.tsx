@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   BookMarked,
@@ -25,6 +25,7 @@ import { ModelsPage } from '../features/models/ModelsPage';
 import { ReviewPage } from '../features/review/ReviewPage';
 import { WikiPage } from '../features/wiki/WikiPage';
 
+import { WorkspaceDocumentLink } from '../components/ui/WorkspaceDocumentLink';
 import { readWorkspaceLocation, workspaceHref, type WorkspaceView } from './workspaceLocation';
 
 const NAV_ITEMS: { key: WorkspaceView; label: string; icon: typeof MessageSquare }[] = [
@@ -60,6 +61,7 @@ export function AppShell() {
   const signIn = () => void auth.signinRedirect({ state: window.location.search });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const commandDialog = useRef<HTMLDialogElement>(null);
   const [cmdQuery, setCmdQuery] = useState('');
   const [cmdDocs, setCmdDocs] = useState<DocumentItem[]>([]);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
@@ -83,6 +85,13 @@ export function AppShell() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!cmdOpen) return;
+    const dialog = commandDialog.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, [cmdOpen]);
 
   useEffect(() => {
     setCmdDocs([]);
@@ -262,7 +271,19 @@ export function AppShell() {
                 }}
               />
             )}
-            {activeTab === 'knowledge' && (
+            {activeTab !== 'chat' && !token && (
+              <section aria-label="登录后继续" className="rounded-2xl border border-slate-200 bg-white p-6">
+                <h1 className="font-semibold">{NAV_ITEMS.find(({ key }) => key === activeTab)?.label}</h1>
+                <p className="mt-2 text-sm text-slate-600">
+                  {auth.isLoading ? '正在检查登录态…' : '登录后查看此工作台。'}
+                </p>
+                {!auth.isLoading && (
+                  <button type="button" onClick={signIn}
+                    className="mt-3 rounded-lg bg-slate-900 px-3 py-2 text-sm text-white">立即登录</button>
+                )}
+              </section>
+            )}
+            {token && activeTab === 'knowledge' && (
               <KnowledgePage
                 key={userScope ?? 'guest'}
                 token={token}
@@ -271,7 +292,7 @@ export function AppShell() {
                 onOpenDocument={(id) => navigate('wiki', id)}
               />
             )}
-            {activeTab === 'wiki' && (
+            {token && activeTab === 'wiki' && (
               <WikiPage
                 key={userScope ?? 'guest'}
                 token={token}
@@ -279,28 +300,29 @@ export function AppShell() {
                 onOpenDocument={(id) => navigate('wiki', id)}
               />
             )}
-            {activeTab === 'review' && <ReviewPage token={token} />}
-            {activeTab === 'analytics' && <AnalyticsPage token={token} />}
-            {activeTab === 'governance' && <GovernancePage token={token} />}
-            {activeTab === 'models' && <ModelsPage token={token} />}
+            {token && activeTab === 'review' && <ReviewPage key={userScope} token={token} />}
+            {token && activeTab === 'analytics' && <AnalyticsPage key={userScope} token={token} />}
+            {token && activeTab === 'governance' && <GovernancePage key={userScope} token={token} />}
+            {token && activeTab === 'models' && <ModelsPage key={userScope} token={token} />}
           </div>
         </main>
       </div>
 
       {/* 全局 Command-K 快捷面板 */}
       {cmdOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 pt-20 px-4 backdrop-blur-xs"
-          onClick={() => setCmdOpen(false)}
+        <dialog
+          ref={commandDialog}
+          aria-label="快速查找知识"
+          onCancel={(event) => { event.preventDefault(); setCmdOpen(false); }}
+          onClick={(event) => { if (event.target === event.currentTarget) setCmdOpen(false); }}
+          className="mx-auto mt-20 w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl backdrop:bg-slate-900/40"
         >
-          <div
-            className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div>
             <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
               <Search className="h-4 w-4 text-slate-400" />
               <input
                 autoFocus
+                aria-label="搜索文档或输入问题"
                 value={cmdQuery}
                 onChange={(e) => setCmdQuery(e.target.value)}
                 placeholder="输入关键词搜索已授权文档，或回车直接向 AI 提问…"
@@ -317,6 +339,7 @@ export function AppShell() {
               <button
                 type="button"
                 onClick={() => setCmdOpen(false)}
+                aria-label="关闭快速查找"
                 className="rounded-md p-1 text-slate-400 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" />
@@ -366,11 +389,11 @@ export function AppShell() {
                   </div>
                   <div className="space-y-0.5">
                     {cmdDocs.map((d) => (
-                      <button
+                      <WorkspaceDocumentLink
                         key={d.id}
-                        type="button"
-                        onClick={() => {
-                          navigate('wiki', d.id);
+                        documentId={d.id}
+                        onOpen={(id) => {
+                          navigate('wiki', id);
                           setCmdOpen(false);
                         }}
                         className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-slate-100"
@@ -382,14 +405,14 @@ export function AppShell() {
                         <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
                           {d.authority_tier}
                         </span>
-                      </button>
+                      </WorkspaceDocumentLink>
                     ))}
                   </div>
                 </div>
               )}
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

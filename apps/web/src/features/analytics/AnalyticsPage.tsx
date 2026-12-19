@@ -7,19 +7,32 @@ type MetricType = 'by_product' | 'by_status' | 'by_authority';
 
 export function AnalyticsPage({ token }: { token: string | undefined }) {
   const [metric, setMetric] = useState<MetricType>('by_product');
-  const [data, setData] = useState<AnalyticsResponse | null>(null);
+  const [result, setResult] = useState<{ token: string; response: AnalyticsResponse }>();
+  // 指标或身份改变时立即屏蔽旧数据，图表、表格和导出使用同一份响应。
+  const data = result?.token === token && result?.response.metric === metric ? result.response : null;
   const [error, setError] = useState<string | null>(null);
   const chartRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!token) return;
+    const controller = new AbortController();
     setError(null);
-    apiJson<AnalyticsResponse>('/api/v1/analytics/query', token, {
+    setResult(undefined);
+    void apiJson<AnalyticsResponse>('/api/v1/analytics/query', token, {
       method: 'POST',
+      signal: controller.signal,
       body: JSON.stringify({ metric }),
-    })
-      .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+    }).then((response) => {
+      if (controller.signal.aborted) return;
+      if (response.metric !== metric) {
+        setError('返回的指标与当前选择不一致，请重新查询。');
+        return;
+      }
+      setResult({ token, response });
+    }).catch(() => {
+      if (!controller.signal.aborted) setError('统计查询失败，请切换指标后重试。');
+    });
+    return () => controller.abort();
   }, [metric, token]);
 
   useEffect(() => {
@@ -50,28 +63,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
     });
     const onResize = () => chart.resize();
     window.addEventListener('resize', onResize);
-    const exportCsv = () => {
-    if (!data) return;
-    const rows = [
-      ['维度', '数量', '占比'],
-      ...data.series.map((s) => [
-        `"${s.label.replace(/"/g, '""')}"`,
-        String(s.count),
-        data.total_records ? `${((s.count / data.total_records) * 100).toFixed(1)}%` : '0%',
-      ]),
-    ];
-    const blob = new Blob([`\ufeff${rows.map((r) => r.join(',')).join('\n')}`], {
-      type: 'text/csv;charset=utf-8;',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `analytics-${metric}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  return () => {
+    return () => {
       window.removeEventListener('resize', onResize);
       chart.dispose();
     };
@@ -93,7 +85,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `analytics-${metric}.csv`;
+    a.download = `analytics-${data.metric}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -137,6 +129,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
               <button
                 key={k}
                 type="button"
+                  aria-pressed={metric === k}
                 onClick={() => setMetric(k)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   metric === k
@@ -159,10 +152,12 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
         </div>
 
         {error && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{error}</div>
+          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{error}</div>
         )}
 
-        <div ref={chartRef} className="h-96 w-full" />
+        {!data && !error && <p role="status" className="text-sm text-slate-500">正在查询统计…</p>}
+        {data && !data.series.length && <p className="text-sm text-slate-500">当前指标暂无记录。</p>}
+        <div ref={chartRef} className={data?.series.length ? 'h-96 w-full' : 'hidden'} />
 
         {data && data.series.length > 0 && (
           <div className="overflow-x-auto border-t border-slate-100 pt-3">
@@ -175,7 +170,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {data.series.slice(0, 10).map((s) => (
+                {data.series.map((s) => (
                   <tr key={s.label}>
                     <td className="py-1.5 pr-3 text-slate-700">{s.label}</td>
                     <td className="py-1.5 px-3 text-right font-mono font-medium text-slate-900">{s.count}</td>

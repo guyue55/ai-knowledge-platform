@@ -19,6 +19,18 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from api.authz.openfga_client import OpenFGAAuthzClient
 
 
+def resolve_sync_target(doc_row: dict[str, object] | None) -> tuple[str, str | None] | None:
+    """仅对当前仍处于 active 状态的文档同步授权关系，使用最新归属而非过期载荷。"""
+    if not doc_row or str(doc_row.get("status") or "") != "active":
+        return None
+    project_id = str(doc_row.get("project_id") or "").strip()
+    if not project_id:
+        return None
+    folder_raw = doc_row.get("folder_id")
+    folder_id = str(folder_raw).strip() if folder_raw else None
+    return (project_id, folder_id)
+
+
 async def drain_tenant_outbox(tenant_id: str, limit: int = 200) -> dict[str, int]:
     db_url = os.environ.get(
         "DATABASE_URL",
@@ -34,6 +46,7 @@ async def drain_tenant_outbox(tenant_id: str, limit: int = 200) -> dict[str, int
     sf = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
     processed = 0
+    skipped = 0
     failed = 0
     try:
         async with tenant_transaction(sf, tenant_id) as session:
@@ -57,15 +70,30 @@ async def drain_tenant_outbox(tenant_id: str, limit: int = 200) -> dict[str, int
             action = payload.get("action")
             try:
                 if row["aggregate_type"] == "document" and action == "sync_document_acl":
-                    try:
-                        await fga.write_document_tuples(
-                            document_id=doc_id,
-                            project_id=str(payload["project_id"]),
-                            folder_id=payload.get("folder_id"),
-                        )
-                    except httpx.HTTPStatusError as exc:
-                        if not (exc.response.status_code == 400 and "already exists" in exc.response.text.lower()):
-                            raise
+                    async with tenant_transaction(sf, tenant_id) as session:
+                        doc_row = (
+                            await session.execute(
+                                text(
+                                    "SELECT status, project_id, folder_id "
+                                    "FROM public.documents WHERE id = :id"
+                                ),
+                                {"id": doc_id},
+                            )
+                        ).mappings().first()
+                    target = resolve_sync_target(dict(doc_row) if doc_row else None)
+                    if target is None:
+                        skipped += 1
+                    else:
+                        cur_project_id, cur_folder_id = target
+                        try:
+                            await fga.write_document_tuples(
+                                document_id=doc_id,
+                                project_id=cur_project_id,
+                                folder_id=cur_folder_id,
+                            )
+                        except httpx.HTTPStatusError as exc:
+                            if not (exc.response.status_code == 400 and "already exists" in exc.response.text.lower()):
+                                raise
                 async with tenant_transaction(sf, tenant_id) as session:
                     await session.execute(
                         text(
@@ -91,7 +119,13 @@ async def drain_tenant_outbox(tenant_id: str, limit: int = 200) -> dict[str, int
     finally:
         await engine.dispose()
 
-    return {"tenant_id": tenant_id, "scanned": len(rows), "processed": processed, "failed": failed}
+    return {
+        "tenant_id": tenant_id,
+        "scanned": len(rows),
+        "processed": processed,
+        "skipped_stale": skipped,
+        "failed": failed,
+    }
 
 
 def main() -> None:

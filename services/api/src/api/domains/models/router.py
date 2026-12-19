@@ -21,6 +21,8 @@ from api.rag.model_client import (
 from api.rag.model_config import (
     MODEL_TYPES,
     ModelType,
+    decrypt_api_key,
+    encrypt_api_key,
     invalidate_tenant_model_cache,
     load_tenant_model_configs,
     mask_api_key,
@@ -85,8 +87,10 @@ async def _require_tenant_admin(user: VerifiedUser, fga: OpenFGAAuthzClient) -> 
 async def get_model_configs(
     user: ModelsUserDep,
     sf: ModelsSfDep,
+    fga: ModelsFgaDep,
 ) -> dict[str, Any]:
-    """读取当前租户的 LLM / Embedding / Rerank 生效配置与向量索引分布统计。"""
+    """读取当前租户的 LLM / Embedding / Rerank 生效配置与向量索引分布统计（仅租户管理员）。"""
+    await _require_tenant_admin(user, fga)
     configs = await load_tenant_model_configs(
         tenant_id=user.tenant_id,
         session_factory=sf,
@@ -171,7 +175,9 @@ async def update_model_config(
         elif body.api_key is not None and body.api_key.strip():
             final_key = body.api_key.strip()
         else:
-            final_key = str(existing_key)
+            final_key = decrypt_api_key(str(existing_key))
+
+        stored_key = encrypt_api_key(final_key) if final_key else ""
 
         await session.execute(
             text(
@@ -189,7 +195,7 @@ async def update_model_config(
                 "prov": body.provider,
                 "url": cleaned_url,
                 "mname": body.model_name.strip(),
-                "key": final_key,
+                "key": stored_key,
                 "dim": body.dimensions,
                 "enabled": body.enabled,
                 "actor": user.user_id,

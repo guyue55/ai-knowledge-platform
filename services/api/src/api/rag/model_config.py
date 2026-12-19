@@ -1,11 +1,14 @@
 """租户级模型配置解析与短 TTL 内存缓存（支持界面热切换，未配置时回退环境变量）。"""
 
+import base64
+import hashlib
 import logging
 import os
 import time
 from dataclasses import dataclass
 from typing import Literal
 
+from cryptography.fernet import Fernet, InvalidToken
 from shared_py.db.rls import tenant_transaction
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -30,6 +33,47 @@ class ResolvedModelConfig:
     dimensions: int
     enabled: bool
     source: Literal["tenant_db", "env", "fallback"]
+
+
+_ENC_PREFIX = "enc:v1:"
+
+
+def _get_fernet() -> Fernet | None:
+    raw = os.environ.get("MODEL_CONFIG_ENCRYPTION_KEY", "").strip()
+    if not raw:
+        return None
+    try:
+        return Fernet(raw.encode("utf-8"))
+    except ValueError:
+        derived = base64.urlsafe_b64encode(hashlib.sha256(raw.encode("utf-8")).digest())
+        return Fernet(derived)
+
+
+def encrypt_api_key(raw_key: str) -> str:
+    """配置 MODEL_CONFIG_ENCRYPTION_KEY 时使用 Fernet 对 API Key 落库加密。"""
+    key = raw_key.strip()
+    if not key or key.startswith(_ENC_PREFIX):
+        return key
+    fernet = _get_fernet()
+    if fernet is None:
+        logger.warning("MODEL_CONFIG_ENCRYPTION_KEY not set; storing model api_key without app-layer encryption")
+        return key
+    token = fernet.encrypt(key.encode("utf-8")).decode("ascii")
+    return f"{_ENC_PREFIX}{token}"
+
+
+def decrypt_api_key(stored_key: str) -> str:
+    """解密 enc:v1: 前缀的密文 Key；兼容历史明文记录。"""
+    value = stored_key.strip()
+    if not value or not value.startswith(_ENC_PREFIX):
+        return value
+    fernet = _get_fernet()
+    if fernet is None:
+        raise ValueError("MODEL_CONFIG_ENCRYPTION_KEY is required to decrypt stored model api_key")
+    try:
+        return fernet.decrypt(value[len(_ENC_PREFIX) :].encode("ascii")).decode("utf-8")
+    except InvalidToken as exc:
+        raise ValueError("Failed to decrypt stored model api_key: invalid key or corrupted ciphertext") from exc
 
 
 def mask_api_key(api_key: str) -> str:
@@ -131,7 +175,7 @@ async def load_tenant_model_configs(
                     provider=str(r["provider"] or "openai_compatible"),
                     base_url=str(r["base_url"] or "").strip(),
                     model_name=str(r["model_name"] or "").strip(),
-                    api_key=str(r["api_key"] or "").strip(),
+                    api_key=decrypt_api_key(str(r["api_key"] or "")),
                     dimensions=int(r["dimensions"] or 768),
                     enabled=bool(r["enabled"]),
                     source="tenant_db",

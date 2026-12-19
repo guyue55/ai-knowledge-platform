@@ -1,5 +1,6 @@
 """已登录用户交互式入库与可见项目查询接口（复用同一套脱敏/门禁/PG17/OpenFGA 管线）。"""
 
+import re
 import tempfile
 import uuid
 from datetime import UTC, datetime
@@ -26,12 +27,31 @@ class WorkspaceIngestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     project_id: str = Field(min_length=1, max_length=64)
-    title: str = Field(min_length=1, max_length=500)
+    title: str | None = Field(default=None, max_length=500)
     content: str = Field(min_length=1)
-    ingest_mode: Literal["raw", "distill", "auto"] = "distill"
+    ingest_mode: Literal["raw", "distill", "auto"] = "auto"
     ticket_status: str = Field(default="done", max_length=32)
     source_url: str = Field(default="", max_length=500)
     external_id: str | None = Field(default=None, max_length=128)
+
+
+def _resolve_ingest_title(raw_title: str | None, content: str) -> str:
+    """标题留空时按确定性规则提取：优先首个 Markdown 标题，其次首个非空行前 60 字。"""
+    cleaned = (raw_title or "").strip()
+    if cleaned:
+        return cleaned[:500]
+    lines = [ln.strip() for ln in content.splitlines() if ln.strip()]
+    for ln in lines:
+        m = re.match(r"^#{1,6}\s+(.+)$", ln)
+        if m:
+            heading = m.group(1).strip()
+            if heading:
+                return heading[:60]
+    if lines:
+        first = re.sub(r"^[>\-*•]+\s*", "", lines[0]).strip()
+        if first:
+            return first[:60]
+    return f"未命名文档-{datetime.now(UTC).strftime('%Y%m%d')}"
 
 
 class ProjectNameRequest(BaseModel):
@@ -696,12 +716,13 @@ async def workspace_ingest(
     if not can_edit:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only project editor or admin can write")
 
+    title = _resolve_ingest_title(body.title, body.content)
     ext_id = (body.external_id or "").strip() or f"WEB-{uuid.uuid4().hex[:8]}"
     dec = process_ingestion_record(
         tenant_id=user.tenant_id,
         document_id=f"tmp_{ext_id}",
         document_version=1,
-        title=body.title,
+        title=title,
         content=body.content,
         ingest_mode=body.ingest_mode,
         provenance={"source_url": body.source_url or f"https://kb.local/items/{ext_id}", "author": user.user_id},
@@ -715,7 +736,7 @@ async def workspace_ingest(
         source_system="web_workspace",
         external_id=ext_id,
         source_updated_at=datetime.now(UTC),
-        title=body.title,
+        title=title,
         ingest_mode=dec.resolved_mode,
         authority_tier="reference",
         provenance={"source_url": body.source_url or f"https://kb.local/items/{ext_id}", "author": user.user_id},
@@ -729,6 +750,7 @@ async def workspace_ingest(
         )
     return {
         **res,
+        "title": title,
         "resolved_mode": dec.resolved_mode,
         "reason": dec.reason,
     }
@@ -763,7 +785,7 @@ async def workspace_ingest_file(
     fga: WsFgaDep,
     project_id: Annotated[str, Form(min_length=1, max_length=64)],
     file: Annotated[UploadFile, File()],
-    ingest_mode: Annotated[Literal["raw", "distill", "auto"], Form()] = "raw",
+    ingest_mode: Annotated[Literal["raw", "distill", "auto"], Form()] = "auto",
 ) -> dict[str, Any]:
     """支持上传 .md/.txt/.pdf/.docx/.html/.csv 文件解析并走统一授权入库管线。"""
     can_edit = await fga.check_relation(

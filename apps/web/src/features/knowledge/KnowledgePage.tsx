@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
 import { FileText, Search, Trash2, Upload } from 'lucide-react';
+import { WorkspaceProjectManager } from './WorkspaceProjectManager';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
 import { apiJson, type DocumentItem, type ProjectItem } from '../../api/client';
 
 export function KnowledgePage({
   token,
+  canManageProjects,
   draft,
   onClearDraft,
   onOpenDocument,
 }: {
   token: string | undefined;
+  canManageProjects?: boolean;
   draft?: { title: string; content: string } | null;
   onClearDraft?: () => void;
   onOpenDocument: (id: string) => void;
@@ -148,6 +151,13 @@ export function KnowledgePage({
 
   return (
     <div className="space-y-5">
+      {token && canManageProjects && <WorkspaceProjectManager token={token} projects={projects}
+        onChanged={(updated) => setProjects((current) => {
+          if (current.some((project) => project.id === updated.id)) {
+            return current.map((project) => project.id === updated.id ? updated : project);
+          }
+          return [updated, ...current];
+        })} />}
       {/* 1. 通用知识入库表单 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
         <div className="flex items-center justify-between">

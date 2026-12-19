@@ -32,7 +32,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
       .then((res) => {
         if (controller.signal.aborted) return;
         setProjects(res.projects);
-        setProjectId((current) => res.projects.some((project) => project.id === current) ? current : res.projects[0]?.id ?? '');
+        setProjectId((current) => res.projects.some((project) => project.id === current) ? current : '');
         setProjectError('');
       })
       .catch(() => { if (!controller.signal.aborted) setProjectError('项目列表加载失败，请刷新重试。'); });
@@ -108,7 +108,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           </div>
           <select
             value={projectId}
-            aria-label="选择治理项目"
+            aria-label="选择要管理成员的知识库"
             disabled={busy}
             onChange={(e) => {
               setProjectId(e.target.value);
@@ -118,9 +118,10 @@ export function GovernancePage({ token }: { token: string | undefined }) {
             }}
             className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
           >
+            <option value="">请选择知识库</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} ({p.id})
+                {p.name}
               </option>
             ))}
           </select>
@@ -164,7 +165,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           {projectError || memberError ? (
             <p role="alert" className="p-5 text-sm text-rose-700">{projectError || memberError}</p>
           ) : !projectId ? (
-            <p className="p-5 text-sm text-slate-500">请选择可访问的项目。</p>
+            <p className="p-5 text-sm text-slate-500">请选择要管理成员的知识库。</p>
           ) : !currentMembers ? (
             <p role="status" className="p-5 text-sm text-slate-500">正在读取成员权限…</p>
           ) : members.length === 0 ? (

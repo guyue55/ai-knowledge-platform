@@ -171,6 +171,31 @@ class OpenFGAAuthzClient:
             payload["writes"] = {"tuple_keys": writes}
         await self._post(f"/stores/{self._store_id}/write", payload)
 
+    async def write_project_tenant(self, project_id: str, tenant_id: str) -> None:
+        """确保持久化项目归属到指定空间，不授予普通成员可见权限。"""
+        key = {"user": f"tenant:{tenant_id}", "relation": "tenant", "object": f"project:{project_id}"}
+        await self._post(
+            f"/stores/{self._store_id}/write",
+            {
+                "authorization_model_id": self._model_id,
+                "writes": {"tuple_keys": [key]},
+            },
+        )
+
+    async def project_has_tenant(self, project_id: str, tenant_id: str) -> bool:
+        """对写入结果未知或重复的请求按精确关系回读。"""
+        key = {"user": f"tenant:{tenant_id}", "relation": "tenant", "object": f"project:{project_id}"}
+        data = await self._post(
+            f"/stores/{self._store_id}/read",
+            {"tuple_key": key, "consistency": "HIGHER_CONSISTENCY"},
+        )
+        # 服务端会返回 condition: null；只认可目标无条件元组。
+        for entry in data.get("tuples", []):
+            returned = entry.get("key") or {}
+            if not returned.get("condition") and all(returned.get(field) == value for field, value in key.items()):
+                return True
+        return False
+
     async def check_relation(self, *, user_id: str, relation: str, object_ref: str) -> bool:
         """检查用户对指定对象是否具有特定关系（固定 authorization_model_id）。"""
         data = await self._post(

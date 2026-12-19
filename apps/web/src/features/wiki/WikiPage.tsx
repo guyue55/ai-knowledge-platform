@@ -81,8 +81,7 @@ export function WikiPage({
     // 另存使用新的外部编号，同一草稿重试沿用该编号，避免覆盖来源记录。
     setDraft({
       externalId: `WEB-${crypto.randomUUID()}`,
-      projectId: source && projects.some((p) => p.id === source.project_id)
-        ? source.project_id : '',
+      projectId: '',
       title: source?.title ? `${source.title}（副本）` : '',
       content: source?.content ?? '',
     });

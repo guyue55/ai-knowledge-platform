@@ -310,6 +310,7 @@ export function AppShell() {
               <KnowledgePage
                 key={userScope ?? 'guest'}
                 token={token}
+                canManageProjects={currentIdentity?.role === 'admin'}
                 draft={pendingDraft}
                 onClearDraft={() => setPendingDraft(null)}
                 onOpenDocument={(id) => navigate('wiki', id)}

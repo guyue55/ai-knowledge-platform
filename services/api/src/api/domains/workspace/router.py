@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from shared_py.db.rls import tenant_transaction
 from shared_py.ingestion.distill import process_ingestion_record
 from sqlalchemy import text
@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.auth.jwt import VerifiedUser
 from api.authz.openfga_client import OpenFGAAuthzClient
+from api.db.models import AuditEvent
 from api.domains.ingest.pg_repository import PgKnowledgeRepository
 
 router = APIRouter(prefix="/api/v1/workspace", tags=["workspace"])
@@ -31,6 +32,16 @@ class WorkspaceIngestRequest(BaseModel):
     ticket_status: str = Field(default="done", max_length=32)
     source_url: str = Field(default="", max_length=500)
     external_id: str | None = Field(default=None, max_length=128)
+
+
+class ProjectNameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class CreateProjectRequest(ProjectNameRequest):
+    request_id: uuid.UUID
 
 
 def get_ws_user() -> VerifiedUser:
@@ -119,6 +130,105 @@ async def list_writable_projects(
     user: WsUserDep, sf: WsSfDep, fga: WsFgaDep
 ) -> dict[str, Any]:
     return await _list_workspace_projects(user, sf, fga, relation="editor")
+
+
+async def _require_workspace_admin(user: VerifiedUser, fga: OpenFGAAuthzClient) -> None:
+    try:
+        allowed = await fga.check_relation(
+            user_id=user.user_id, relation="admin", object_ref=f"tenant:{user.tenant_id}"
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="暂时无法校验空间管理权限") from exc
+    if not allowed:
+        raise HTTPException(status_code=403, detail="仅空间管理员可以管理知识库")
+
+
+@router.post("/projects", status_code=status.HTTP_201_CREATED)
+async def create_private_project(
+    body: CreateProjectRequest, user: WsUserDep, sf: WsSfDep, fga: WsFgaDep
+) -> dict[str, Any]:
+    await _require_workspace_admin(user, fga)
+    project_id = f"proj_{uuid.uuid5(uuid.NAMESPACE_URL, f'ai-kb:project:{user.tenant_id}:{body.request_id}').hex}"
+    params = {"id": project_id, "t": user.tenant_id, "name": body.name}
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        inserted = (
+            await session.execute(
+                text(
+                    "INSERT INTO public.projects (id, tenant_id, name, is_public) VALUES (:id, :t, :name, false) "
+                    "ON CONFLICT (id) DO NOTHING RETURNING id, name, is_public"
+                ),
+                params,
+            )
+        ).mappings().first()
+        if inserted:
+            project = inserted
+            session.add(AuditEvent(
+                tenant_id=user.tenant_id,
+                actor_id=f"user:{user.user_id}",
+                action="project:creation_requested",
+                resource_type="project",
+                resource_id=project_id,
+                detail={"name": body.name},
+            ))
+        else:
+            project = (
+                await session.execute(
+                    text("SELECT id, name, is_public FROM public.projects WHERE id = :id AND tenant_id = :t"),
+                    params,
+                )
+            ).mappings().first()
+            if not project or project["name"] != body.name:
+                raise HTTPException(status_code=409, detail="创建请求已使用，请刷新知识库列表")
+        result = dict(project)
+
+    # 先持久化请求。授权响应缺失时读回归属；同一请求重试不会产生第二个库或放宽可见性。
+    try:
+        if not await fga.project_has_tenant(project_id, user.tenant_id):
+            try:
+                await fga.write_project_tenant(project_id, user.tenant_id)
+            except httpx.HTTPError:
+                # 请求超时或重复写入均可能已经生效，以后续关系读回为准。
+                pass
+            if not await fga.project_has_tenant(project_id, user.tenant_id):
+                raise HTTPException(status_code=503, detail="知识库已登记，权限尚未确认，请重试本次创建")
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="知识库已登记，权限尚未确认，请重试本次创建") from exc
+    return result
+
+
+@router.patch("/projects/{project_id}")
+async def rename_project(
+    project_id: str, body: ProjectNameRequest, user: WsUserDep, sf: WsSfDep, fga: WsFgaDep
+) -> dict[str, Any]:
+    await _require_workspace_admin(user, fga)
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        project = (
+            await session.execute(
+                text(
+                    "SELECT id, name, is_public FROM public.projects "
+                    "WHERE id = :id AND tenant_id = :t FOR UPDATE"
+                ),
+                {"id": project_id, "t": user.tenant_id},
+            )
+        ).mappings().first()
+        if not project:
+            raise HTTPException(status_code=404, detail="知识库不存在")
+        result = dict(project)
+        if project["name"] != body.name:
+            await session.execute(
+                text("UPDATE public.projects SET name = :name WHERE id = :id AND tenant_id = :t"),
+                {"id": project_id, "t": user.tenant_id, "name": body.name},
+            )
+            session.add(AuditEvent(
+                tenant_id=user.tenant_id,
+                actor_id=f"user:{user.user_id}",
+                action="project:rename",
+                resource_type="project",
+                resource_id=project_id,
+                detail={"from": project["name"], "to": body.name},
+            ))
+            result["name"] = body.name
+        return result
 
 
 @router.post("/ingest", status_code=status.HTTP_201_CREATED)

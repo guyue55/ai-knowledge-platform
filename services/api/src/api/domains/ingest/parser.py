@@ -176,7 +176,14 @@ def _parse_via_mineru(
 
     url = base if base.endswith("/file_parse") else f"{base}/file_parse"
     api_token = (token if token is not None else os.environ.get("MINERU_API_TOKEN", "")).strip()
-    timeout = timeout_sec if timeout_sec is not None else float(os.environ.get("MINERU_TIMEOUT_SEC", "60"))
+    if timeout_sec is not None:
+        timeout = max(1.0, float(timeout_sec))
+    else:
+        raw_timeout = os.environ.get("MINERU_TIMEOUT_SEC", "").strip()
+        try:
+            timeout = max(1.0, float(raw_timeout)) if raw_timeout else 60.0
+        except ValueError:
+            timeout = 60.0
     headers = {"Authorization": f"Bearer {api_token}"} if api_token else {}
 
     try:
@@ -188,15 +195,27 @@ def _parse_via_mineru(
             )
             resp.raise_for_status()
             payload = resp.json()
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, ValueError) as exc:
         raise ScannedDocumentError(f"调用外部 MinerU/OCR 服务失败：{exc}") from exc
 
+    if not isinstance(payload, dict):
+        raise ScannedDocumentError("MinerU/OCR 返回格式异常（非 JSON 对象）。")
     if payload.get("status") not in (None, "completed"):
         raise ScannedDocumentError(f"MinerU/OCR 解析未完成：{payload.get('status')}")
-    results = payload.get("results") or {}
+    results = payload.get("results")
+    if results is None:
+        results = {}
+    if not isinstance(results, dict):
+        raise ScannedDocumentError("MinerU/OCR 返回 results 字段格式异常。")
     file_res = results.get(Path(filename).name) or next(iter(results.values()), {})
-    if file_res.get("error") or file_res.get("err_msg"):
-        raise ScannedDocumentError(f"MinerU/OCR 解析错误：{file_res.get('error') or file_res.get('err_msg')}")
+    if not isinstance(file_res, dict):
+        file_res = {}
+    file_status = str(file_res.get("status") or file_res.get("state") or "").lower()
+    err = file_res.get("error") or file_res.get("err_msg") or file_res.get("err_no")
+    if err or file_status in {
+        "failed", "failure", "error", "aborted", "cancelled", "canceled", "timeout", "rejected",
+    }:
+        raise ScannedDocumentError(f"MinerU/OCR 解析错误：{err or file_status}")
     md_text = str(file_res.get("md_content") or payload.get("md_content") or "").strip()
     if not md_text:
         raise ScannedDocumentError("MinerU/OCR 未返回有效正文。")

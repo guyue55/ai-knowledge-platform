@@ -325,6 +325,7 @@ services:
     environment:
       # 强制关闭开发模式 + 显式白名单，确保 REST / GraphQL 严格校验后端签发 JWT 与受控视图
       CUBEJS_DEV_MODE: "false"
+      CUBEJS_CACHE_AND_QUEUE_DRIVER: "memory"
       CUBEJS_API_SECRET: ${CUBEJS_API_SECRET}
       CUBEJS_ALLOWED_CUBES: ${CUBEJS_ALLOWED_CUBES}
       CUBEJS_DB_TYPE: postgres

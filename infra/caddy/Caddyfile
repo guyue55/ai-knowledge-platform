@@ -7,15 +7,15 @@
         }
     }
 
-    # 2. 外部 AI 客户端 MCP 与发现元数据（首期直连后端避免 502；启用 --profile gateway 后切为 agentgateway:3000）
+    # 2. 外部 AI 客户端 MCP 与发现元数据（由 Agentgateway 统一承载）
     handle /mcp* {
-        reverse_proxy host.docker.internal:8000
+        reverse_proxy agentgateway:3000
     }
     handle /.well-known/oauth-* {
-        reverse_proxy host.docker.internal:8000
+        reverse_proxy agentgateway:3000
     }
     handle /.well-known/mcp/* {
-        reverse_proxy host.docker.internal:8000
+        reverse_proxy agentgateway:3000
     }
 
     # 3. 业务 API 与 LangGraph AG-UI 流式接口（本地开发代理至宿主机 FastAPI）

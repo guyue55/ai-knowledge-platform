@@ -35,8 +35,6 @@ const getAllowedCubes = () => {
 };
 
 module.exports = {
-  dbType: 'postgres',
-
   // 1. 隔离预聚合缓存与数据模型编译空间
   contextToAppId: ({ securityContext }) =>
     `CUBE_APP_${requireTenantId(securityContext)}`,

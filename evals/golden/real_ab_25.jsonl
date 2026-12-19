@@ -1,0 +1,25 @@
+{"id":"ab_01","question":"Google Workspace 用户进不去账号，临时放开登录校验怎么处理？","expected_doc_ids":["doc_f0eb77041273"],"source_title":"【欧纪科技】处理客户GWS账号无法正常登录的问题，通过临时解除该账号的登录验证解决"}
+{"id":"ab_02","question":"如何为客户新增 10 个 frontline GWS 许可证席位？","expected_doc_ids":["doc_ad34ba0f22b2"],"source_title":"协助客户添加10个frontline GWS席位"}
+{"id":"ab_03","question":"TCP 直通负载均衡器的超时时间应该怎么调整？","expected_doc_ids":["doc_ff3795686025"],"source_title":"客户提出如何修改TCP直通LB的超时时长"}
+{"id":"ab_04","question":"PD SSD 自动扩容上限水位过高，怎么把 storage_auto_resize_limit 扩大到 250TB？","expected_doc_ids":["doc_ecd893ae947b"],"source_title":"临近BFCM促销活动，cbsg-469112项目下storage_auto_resize_limit（PD SSD存储限额） 已经使用到较高水位，指导扩容到250TB左右"}
+{"id":"ab_05","question":"ETL 作业跑得很慢、计算槽位一直占满怎么排查？","expected_doc_ids":["doc_b915b39447ed"],"source_title":"执行任务 ETL 明显变慢，槽位长期打满"}
+{"id":"ab_06","question":"GPU 机器的计划维护窗口时间如何修改？","expected_doc_ids":["doc_ab0fc3356c9f"],"source_title":"修改GPU服务器维护时间"}
+{"id":"ab_07","question":"gemini3.5flash 模型出现大量 HTTP 500 错误怎么办？","expected_doc_ids":["doc_7617d2784de0"],"source_title":"十二点多有几十个500报错，gemini3.5flash模型"}
+{"id":"ab_08","question":"域名被 Chrome 140 误报成危险网站、切回原站 IP 还没恢复怎么处理？","expected_doc_ids":["doc_562c2d71ba2d"],"source_title":"国际域名 iCast-OS 被Chrome 140+版本误判为“危险网站”，部分用户访问报错（含移动端），解析已切回原站IP但问题未缓解"}
+{"id":"ab_09","question":"Vertex AI 调用 Claude 监控用量和 Google 账单差 20% 到 50% 怎么核对？","expected_doc_ids":["doc_e51c5442179b"],"source_title":"【计费对账故障】Vertex AI Claude 3/4全系模型监控指标与 Google 结算账单存在 20%~50% 误差排查"}
+{"id":"ab_10","question":"从泰国机房访问 GCP 1080 端口部分失败，怎么看是不是被日志拦截了？","expected_doc_ids":["doc_11bfd41b58cb"],"source_title":"泰国IDC的应用10.112.21.195 10.112.25.218. 10.112.21.46访问gcp的服务10.235.12.3，端口1080，部分请求失败，帮忙看看日志有什么拦截机制"}
+{"id":"ab_11","question":"怎么确认 Cloud Armor 里配置的预置 WAF 防护规则已经生效？","expected_doc_ids":["doc_d59fddbc5e79"],"source_title":"确认目前顺丰部署 Cloud Armor 的项目中 预配置WAF规则 是否已生效"}
+{"id":"ab_12","question":"ali-to-gcp-migrate 迁移代理启动失败怎么排查？","expected_doc_ids":["doc_82d8b8360d9e"],"source_title":"ali-to-gcp-migrate代理起不来，帮忙分析原因"}
+{"id":"ab_13","question":"Cloud SQL 实例开机超过半小时还没启动好怎么处理？","expected_doc_ids":["doc_96928ab57778"],"source_title":"gcp cloudsql启动超过半小时了，还没启动成功，帮忙看下"}
+{"id":"ab_14","question":"K8s LoadBalancer 类型的 Service 用哪个注解字段标注云厂商 LB ID？","expected_doc_ids":["doc_8d35d5a50952"],"source_title":"k8s loadbalancer 模式的service，在service annotation 中，哪个字段，是标识公有云lb资源的I’d"}
+{"id":"ab_15","question":"哪里可以查询 GCP 虚拟机规格的网络 PPS 和最大连接数？","expected_doc_ids":["doc_cbcb2fa141b9"],"source_title":"谷歌云这边哪里能查到规格的网络 PPS / 连接数信息呢"}
+{"id":"ab_16","question":"业务数据只有 3T 但总存储占了 4.2T，多出来的 1.2T 是什么？","expected_doc_ids":["doc_d2f23b2b0a82"],"source_title":"为啥业务数据才3T，但存储空间已经到4.2T了，非业务数据的其他空间已经占到1.2T了"}
+{"id":"ab_17","question":"Dataproc 发生故障后怎么走 Goodwill SLA 赔付流程？","expected_doc_ids":["doc_eaebb13451b2"],"source_title":"[Goodwill]dataproc故障SLA赔付申请"}
+{"id":"ab_18","question":"业务服务连 GKE API Server 频繁出现 socket connect timeout 怎么排查？","expected_doc_ids":["doc_7ff59c572f48"],"source_title":"客户上周开始,我们的服务连gke的api server 出现超时(socket connect timeout)的现象比较频繁"}
+{"id":"ab_19","question":"在虚拟机上绑定 tag 时提示 Too many bindings 怎么办？","expected_doc_ids":["doc_fdda342f8c32"],"source_title":"客户在vm上绑定tag,报Too many bindings"}
+{"id":"ab_20","question":"云磁盘的 IOPS 和吞吐量性能上限怎么计算？","expected_doc_ids":["doc_a13c8ae341ac"],"source_title":"关于disk  iops和吞吐量的计算问题"}
+{"id":"ab_21","question":"多买了承诺使用折扣 CUD，怎么申请减免多余费用？","expected_doc_ids":["doc_118c521c9e83"],"source_title":"[Goodwill]申请减免多余购买CUD产生的费用"}
+{"id":"ab_22","question":"下载 data.json 到 71% 左右时连接被强制断开怎么排查？","expected_doc_ids":["doc_c80e66ddbfb4"],"source_title":"客户在下载 data.json 文件时，进度达到约 71% 时连接强制断开。"}
+{"id":"ab_23","question":"远程监控一直报 MySQL 数据库实例不可用告警怎么定位原因？","expected_doc_ids":["doc_05049766d622"],"source_title":"客户远程监控数据库状态，数据库这边收到了一堆mysql实例不可用的告警，帮忙排查原因"}
+{"id":"ab_24","question":"使用了共享 VPC 的项目怎么迁移到另一个 GCP 组织下面？","expected_doc_ids":["doc_236c6deb7758"],"source_title":"客户想把项目迁移到另外一个组织下，但他使用的共享vpc，需要怎么迁移"}
+{"id":"ab_25","question":"Data Fusion 从 Kafka 实时同步到 BigQuery 报缓冲区溢出怎么解决？","expected_doc_ids":["doc_8c8d56125882"],"source_title":"客户使用data fusion 任务 从kafka 实时抽数据到 bq，今天报kafka 缓冲区溢出（Buffer Overflow）"}

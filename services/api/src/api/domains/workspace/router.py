@@ -75,6 +75,7 @@ class DocumentUpdateRequest(BaseModel):
 
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     content: str = Field(min_length=1)
+    authority_tier: Literal["reference", "curated", "official"] | None = None
 
 
 class DocumentMoveRequest(BaseModel):
@@ -1183,13 +1184,91 @@ async def update_authorized_document(
         source_updated_at=datetime.now(UTC),
         title=body.title,
         ingest_mode="raw",
+        authority_tier=body.authority_tier or str(existing["authority_tier"]),
+        provenance=dict(existing["provenance"] or {}),
+        metadata=dec.redacted_metadata,
+        prepared_status=dec.status,
+        prepared_chunks=[(c.chunk_id, c.heading_path, c.content) for c in dec.chunks],
+    )
+    return {**res, "title": body.title, "authority_tier": body.authority_tier or str(existing["authority_tier"])}
+
+
+@router.post("/documents/{document_id}/versions/{version}/restore")
+async def restore_document_version(
+    document_id: str,
+    version: int,
+    user: WsUserDep,
+    sf: WsSfDep,
+    repo: WsRepoDep,
+    fga: WsFgaDep,
+) -> dict[str, Any]:
+    """将历史版本正文恢复为新的生效版本（保留全部版本审计历史，不删除旧记录）。"""
+    can_edit = await fga.check_relation(
+        user_id=user.user_id, relation="editor", object_ref=f"document:{document_id}"
+    )
+    if not can_edit:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only editor or admin can restore this document"
+        )
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        existing = (
+            await session.execute(
+                text(
+                    """
+                    SELECT d.id, d.title, d.project_id, d.folder_id, d.authority_tier, d.current_version,
+                           ds.source_system, ds.external_id, ds.provenance, ds.metadata
+                    FROM public.documents d
+                    JOIN public.document_state ds
+                      ON ds.tenant_id = d.tenant_id AND ds.document_id = d.id
+                    WHERE d.id = :id AND d.status = 'active'
+                    """
+                ),
+                {"id": document_id},
+            )
+        ).mappings().first()
+        if not existing:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        chunks = (
+            await session.execute(
+                text(
+                    "SELECT content FROM public.document_chunks "
+                    "WHERE document_id = :id AND tenant_id = :t AND document_version = :ver "
+                    "ORDER BY ordinal ASC, created_at ASC, id ASC"
+                ),
+                {"id": document_id, "t": user.tenant_id, "ver": version},
+            )
+        ).all()
+        if not chunks:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="指定历史版本不存在或无内容")
+    restored_content = "\n\n".join(str(r[0]) for r in chunks if r[0]).strip()
+    next_ver = int(existing["current_version"]) + 1
+    dec = process_ingestion_record(
+        tenant_id=user.tenant_id,
+        document_id=document_id,
+        document_version=next_ver,
+        title=str(existing["title"]),
+        content=restored_content,
+        ingest_mode="raw",
+        provenance=dict(existing["provenance"] or {}),
+        metadata={**dict(existing["metadata"] or {}), "restored_from_version": version},
+    )
+    res = await repo.upsert_and_index(
+        tenant_id=user.tenant_id,
+        credential_id=f"user:{user.user_id}",
+        project_id=str(existing["project_id"]),
+        folder_id=existing["folder_id"],
+        source_system=str(existing["source_system"]),
+        external_id=str(existing["external_id"]),
+        source_updated_at=datetime.now(UTC),
+        title=str(existing["title"]),
+        ingest_mode="raw",
         authority_tier=str(existing["authority_tier"]),
         provenance=dict(existing["provenance"] or {}),
         metadata=dec.redacted_metadata,
         prepared_status=dec.status,
         prepared_chunks=[(c.chunk_id, c.heading_path, c.content) for c in dec.chunks],
     )
-    return {**res, "title": body.title}
+    return {**res, "restored_from": version}
 
 
 @router.delete("/documents/{document_id}")

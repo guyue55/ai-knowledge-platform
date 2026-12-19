@@ -35,7 +35,12 @@ export function WikiPage({
   const [draft, setDraft] = useState<Draft>();
   const [saving, setSaving] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [editingDoc, setEditingDoc] = useState<{ id: string; title: string; content: string } | null>(null);
+  const [editingDoc, setEditingDoc] = useState<{
+    id: string;
+    title: string;
+    content: string;
+    authority_tier: 'reference' | 'curated' | 'official';
+  } | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versions, setVersions] = useState<{ version: number; status: string; chunk_count: number; created_at: string | null }[]>([]);
   const [previewDraft, setPreviewDraft] = useState(false);
@@ -100,7 +105,11 @@ export function WikiPage({
         token,
         {
           method: 'PATCH',
-          body: JSON.stringify({ title: editingDoc.title.trim(), content: editingDoc.content }),
+          body: JSON.stringify({
+            title: editingDoc.title.trim(),
+            content: editingDoc.content,
+            authority_tier: editingDoc.authority_tier,
+          }),
         },
       );
       setEditingDoc(null);
@@ -236,6 +245,10 @@ export function WikiPage({
                         id: currentDocument.id,
                         title: currentDocument.title,
                         content: currentDocument.content,
+                        authority_tier:
+                          currentDocument.authority_tier === 'official' || currentDocument.authority_tier === 'curated'
+                            ? currentDocument.authority_tier
+                            : 'reference',
                       })
                     }
                     className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm text-white hover:bg-slate-800 disabled:opacity-50"
@@ -245,6 +258,22 @@ export function WikiPage({
                   <button type="button" disabled={saving || !projects.length} onClick={() => startDraft(currentDocument)}
                     className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm disabled:opacity-50">
                     另存为文档
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const md = `# ${currentDocument.title}\n\n${currentDocument.content}\n`;
+                      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8;' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `${currentDocument.title.replace(/[\\/:*?"<>|]/g, '_')}.md`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
+                  >
+                    导出 .md
                   </button>
                   <button
                     type="button"
@@ -273,11 +302,47 @@ export function WikiPage({
                     <div className="text-slate-400">暂无版本记录</div>
                   ) : (
                     versions.map((v) => (
-                      <div key={`${v.version}-${v.status}`} className="flex items-center justify-between text-slate-600">
+                      <div key={`${v.version}-${v.status}`} className="flex items-center justify-between gap-2 text-slate-600">
                         <span className="font-mono">v{v.version} · {v.status === 'active' ? '当前生效' : '历史'} · {v.chunk_count} 段</span>
-                        <span className="font-mono text-[11px] text-slate-400">
-                          {v.created_at ? v.created_at.replace('T', ' ').slice(0, 19) : '—'}
-                        </span>
+                        <div className="inline-flex items-center gap-2">
+                          <span className="font-mono text-[11px] text-slate-400">
+                            {v.created_at ? v.created_at.replace('T', ' ').slice(0, 19) : '—'}
+                          </span>
+                          {v.version !== currentDocument.current_version && (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => {
+                                if (!token || !window.confirm(`确认将 v${v.version} 恢复为新版本吗？（历史版本仍会保留）`)) return;
+                                setSaving(true);
+                                void apiJson<{ generation?: number }>(
+                                  `/api/v1/workspace/documents/${encodeURIComponent(currentDocument.id)}/versions/${v.version}/restore`,
+                                  token,
+                                  { method: 'POST' },
+                                )
+                                  .then((res) => {
+                                    setSaveStatus({
+                                      message: `已从 v${v.version} 恢复为新版本${res.generation ? ` v${res.generation}` : ''}。`,
+                                      documentId: currentDocument.id,
+                                    });
+                                    setVersionsOpen(false);
+                                    setRefresh((n) => n + 1);
+                                  })
+                                  .catch((err) => {
+                                    setSaveStatus({
+                                      message: err instanceof Error && err.message.includes('403')
+                                        ? '您没有权限恢复该文档版本。'
+                                        : '恢复失败，请稍后重试。',
+                                    });
+                                  })
+                                  .finally(() => setSaving(false));
+                              }}
+                              className="rounded border border-indigo-200 bg-white px-2 py-0.5 text-[11px] text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                            >
+                              恢复此版本
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))
                   )}
@@ -294,6 +359,23 @@ export function WikiPage({
                       onChange={(e) => setEditingDoc({ ...editingDoc, title: e.target.value })}
                       className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
                     />
+                  </label>
+                  <label className="grid gap-1 text-sm font-medium text-slate-700">
+                    权威层级
+                    <select
+                      value={editingDoc.authority_tier}
+                      onChange={(e) =>
+                        setEditingDoc({
+                          ...editingDoc,
+                          authority_tier: e.target.value as 'reference' | 'curated' | 'official',
+                        })
+                      }
+                      className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900"
+                    >
+                      <option value="reference">参考资料</option>
+                      <option value="curated">精选审校</option>
+                      <option value="official">官方权威</option>
+                    </select>
                   </label>
                   <label className="grid gap-1 text-sm font-medium text-slate-700">
                     正文（Markdown）

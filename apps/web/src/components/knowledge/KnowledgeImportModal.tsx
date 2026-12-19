@@ -78,6 +78,7 @@ export function KnowledgeImportModal({
   const [feedback, setFeedback] = useState<{ kind: 'error' | 'info' | 'success'; text: string } | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [hydratedKey, setHydratedKey] = useState<string | null>(null);
   const storageKey = draftStorageKey(userScope);
 
   // 按空间+账号恢复草稿，避免刷新或切页丢失填写内容
@@ -86,25 +87,36 @@ export function KnowledgeImportModal({
       const raw = sessionStorage.getItem(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<StoredDraft>;
-        if (parsed.projectId) setProjectId(parsed.projectId);
-        if (typeof parsed.title === 'string') setTitle(parsed.title);
-        if (typeof parsed.content === 'string') setContent(parsed.content);
-        if (parsed.mode === 'auto' || parsed.mode === 'raw' || parsed.mode === 'distill') {
-          setMode(parsed.mode);
-        }
-        if (parsed.tab === 'upload' || parsed.tab === 'paste') setTab(parsed.tab);
+        setProjectId(parsed.projectId ?? '');
+        setTitle(typeof parsed.title === 'string' ? parsed.title : '');
+        setContent(typeof parsed.content === 'string' ? parsed.content : '');
+        setMode(
+          parsed.mode === 'auto' || parsed.mode === 'raw' || parsed.mode === 'distill'
+            ? parsed.mode
+            : 'auto',
+        );
+        setTab(parsed.tab === 'upload' || parsed.tab === 'paste' ? parsed.tab : 'upload');
         setDraftRestored(true);
       } else {
+        setProjectId('');
+        setTitle('');
+        setContent('');
+        setMode('auto');
+        setTab('upload');
         setDraftRestored(false);
       }
     } catch {
       setDraftRestored(false);
+    } finally {
+      setHydratedKey(storageKey);
     }
   }, [storageKey]);
 
   useEffect(() => {
-    if (!projectId && initialProjectId) setProjectId(initialProjectId);
-  }, [initialProjectId, projectId]);
+    if (hydratedKey === storageKey && !projectId && initialProjectId) {
+      setProjectId(initialProjectId);
+    }
+  }, [hydratedKey, storageKey, initialProjectId, projectId]);
 
   useEffect(() => {
     if (!draft) return;
@@ -115,8 +127,9 @@ export function KnowledgeImportModal({
     onClearDraft?.();
   }, [draft, onClearDraft]);
 
-  // 实时保存草稿到当前标签页 sessionStorage
+  // 实时保存草稿到当前标签页 sessionStorage（等待当前 key 恢复完成后再写入，防止刷新首帧误清空）
   useEffect(() => {
+    if (hydratedKey !== storageKey) return;
     try {
       const hasContent = Boolean(title.trim() || content.trim() || projectId);
       if (!hasContent) {

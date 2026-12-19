@@ -41,10 +41,41 @@ export function KnowledgePage({ token }: { token: string | undefined }) {
 
   const handleFileLoad = async (file: File | undefined) => {
     if (!file) return;
-    const text = await file.text();
-    setTitle((prev) => prev || file.name.replace(/\.[^.]+$/, ''));
-    setContent(text.slice(0, 20000));
-    if (file.name.endsWith('.md')) setMode('raw');
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith('.md') || lower.endsWith('.txt') || lower.endsWith('.markdown')) {
+      const text = await file.text();
+      setTitle((prev) => prev || file.name.replace(/\.[^.]+$/, ''));
+      setContent(text.slice(0, 20000));
+      if (lower.endsWith('.md') || lower.endsWith('.markdown')) setMode('raw');
+      return;
+    }
+    if (!projectId) {
+      setIngestBanner('请先选择目标授权项目后再上传文件');
+      return;
+    }
+    setSubmitting(true);
+    setIngestBanner(null);
+    try {
+      const form = new FormData();
+      form.append('project_id', projectId);
+      form.append('ingest_mode', mode);
+      form.append('file', file);
+      const res = await fetch('/api/v1/workspace/ingest-file', {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+      const data = (await res.json()) as Record<string, unknown>;
+      setIngestBanner(
+        `文件解析入库完成：${String(data.filename)} · 状态=${String(data.status)} · 文档=${String(data.document_id)}`
+      );
+      await loadData(searchQ);
+    } catch (err) {
+      setIngestBanner(`文件上传失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleIngest = async () => {
@@ -94,10 +125,10 @@ export function KnowledgePage({ token }: { token: string | undefined }) {
           </div>
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
             <Upload className="h-3.5 w-3.5" />
-            导入 .md / .txt
+            导入 .md / .txt / .pdf / .docx
             <input
               type="file"
-              accept=".md,.txt,.markdown"
+              accept=".md,.txt,.markdown,.pdf,.docx,.html,.csv"
               className="hidden"
               onChange={(e) => void handleFileLoad(e.target.files?.[0])}
             />

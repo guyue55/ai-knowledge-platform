@@ -608,6 +608,50 @@
         }
       }
     },
+    "/api/v1/workspace/ingest-file": {
+      "post": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Workspace Ingest File",
+        "description": "支持上传 .md/.txt/.pdf/.docx/.html/.csv 文件解析并走统一授权入库管线。",
+        "operationId": "workspace_ingest_file_api_v1_workspace_ingest_file_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_workspace_ingest_file_api_v1_workspace_ingest_file_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Workspace Ingest File Api V1 Workspace Ingest File Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/workspace/documents": {
       "get": {
         "tags": [
@@ -854,7 +898,7 @@
           "governance"
         ],
         "summary": "Revoke Project Member",
-        "description": "撤销项目成员权限（仅项目 owner 可执行；禁止撤销自身 owner 防止项目无主）。",
+        "description": "撤销项目成员权限（仅项目 admin 可执行；禁止撤销自身 admin 防止项目无主）。",
         "operationId": "revoke_project_member_api_v1_governance_projects__project_id__members_delete",
         "parameters": [
           {
@@ -883,7 +927,7 @@
               "enum": [
                 "viewer",
                 "editor",
-                "owner"
+                "admin"
               ],
               "type": "string",
               "title": "Relation"
@@ -1070,6 +1114,38 @@
         "additionalProperties": false,
         "type": "object",
         "title": "AnalyticsQueryRequest"
+      },
+      "Body_workspace_ingest_file_api_v1_workspace_ingest_file_post": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Project Id"
+          },
+          "ingest_mode": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "distill",
+              "auto"
+            ],
+            "title": "Ingest Mode",
+            "default": "raw"
+          },
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "file"
+        ],
+        "title": "Body_workspace_ingest_file_api_v1_workspace_ingest_file_post"
       },
       "FeedbackRequest": {
         "properties": {
@@ -1308,7 +1384,7 @@
             "enum": [
               "viewer",
               "editor",
-              "owner"
+              "admin"
             ],
             "title": "Relation",
             "default": "viewer"

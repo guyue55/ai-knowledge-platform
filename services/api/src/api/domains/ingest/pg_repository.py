@@ -17,6 +17,7 @@ from api.db.models import (
     DocumentChunk,
     DocumentState,
     IngestJob,
+    KnowledgeReview,
 )
 from api.rag.model_client import embed_text, format_pgvector
 from api.rag.retrieval import CandidateChunk
@@ -179,6 +180,38 @@ class PgKnowledgeRepository:
                             "UPDATE public.document_chunks SET embedding = CAST(:vec AS vector) WHERE id = :cid"
                         ),
                         {"vec": format_pgvector(vec), "cid": chunk_id},
+                    )
+
+                # 冲突检测：同项目内若存在高相似标题的活跃旧文档，自动送入 HITL 审核台等待人工裁决
+                conflict_row = (
+                    await session.execute(
+                        text(
+                            """
+                            SELECT id, title
+                            FROM public.documents
+                            WHERE tenant_id = :t
+                              AND project_id = :pid
+                              AND id <> :cur_id
+                              AND status = 'active'
+                              AND superseded_by IS NULL
+                              AND bigm_similarity(title, :title) >= 0.55
+                            ORDER BY bigm_similarity(title, :title) DESC
+                            LIMIT 1
+                            """
+                        ),
+                        {"t": tenant_id, "pid": project_id, "cur_id": doc_id, "title": title},
+                    )
+                ).mappings().first()
+                if conflict_row:
+                    session.add(
+                        KnowledgeReview(
+                            id=f"rev_{uuid.uuid4().hex[:8]}",
+                            tenant_id=tenant_id,
+                            document_id=doc_id,
+                            candidate_generation=next_gen,
+                            reason=f"检测到与已有文档 {conflict_row['id']} 主题冲突，待人工裁决升格并作废旧版",
+                            status="pending",
+                        )
                     )
 
             session.add(

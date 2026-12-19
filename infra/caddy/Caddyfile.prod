@@ -1,0 +1,42 @@
+{$PUBLIC_DOMAIN:kb.example.com} {
+    encode zstd gzip
+
+    # 1. Keycloak OIDC / OAuth2 统一认证入口
+    handle /auth* {
+        reverse_proxy keycloak:8080 {
+            health_uri /auth/health/ready
+            health_port 9000
+        }
+    }
+
+    # 2. 外部 AI 客户端 MCP 与 RFC 9728 发现元数据（生产由 Agentgateway 统一承载）
+    handle /mcp* {
+        reverse_proxy agentgateway:3000
+    }
+    handle /.well-known/oauth-* {
+        reverse_proxy agentgateway:3000
+    }
+    handle /.well-known/mcp/* {
+        reverse_proxy agentgateway:3000
+    }
+
+    # 3. 主业务 API 与 SSE/AG-UI 流式接口（容器内网服务）
+    handle /api/* {
+        reverse_proxy api:8000
+    }
+    handle /ag-ui/* {
+        reverse_proxy api:8000
+    }
+
+    # 4. Centrifugo 实时消息推送
+    handle /connection/* {
+        reverse_proxy centrifugo:8000
+    }
+
+    # 5. 前端生产静态产物（由 apps/web/Dockerfile 构建并挂载）
+    handle {
+        root * /srv/web
+        try_files {path} /index.html
+        file_server
+    }
+}

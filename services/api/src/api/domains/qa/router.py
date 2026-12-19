@@ -1,6 +1,7 @@
 """受控问答检索端点（OpenFGA 容器子树粗筛 + pg_bigm + BatchCheck + 引用溯源 + 拒答门控）。"""
 
 import json
+import re
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -59,6 +60,53 @@ PgRepoDep = Annotated[PgKnowledgeRepository, Depends(get_pg_repo)]
 OpenFGADep = Annotated[OpenFGAAuthzClient, Depends(get_openfga_client)]
 
 
+_QUESTION_NOISE_RE = re.compile(
+    r"(该如何定位|怎么排查|怎么解决|如何处理|如何排查|是什么原因|是什么|为什么|请问|帮我|一下|[？?！!。，,：:])"
+)
+
+
+def rewrite_query_for_recall(question: str) -> str:
+    """剥离疑问虚词与标点，提取高信息密度核心实体与关键词用于空召回二次检索。"""
+    cleaned = _QUESTION_NOISE_RE.sub(" ", question)
+    tokens = [tok for tok in cleaned.split() if len(tok) >= 2]
+    return " ".join(tokens).strip()
+
+
+async def _retrieve_authorized(
+    *,
+    body: QAQueryRequest,
+    user: QAUser,
+    repo: PgKnowledgeRepository,
+    fga: OpenFGAAuthzClient,
+):
+    visible = await fga.list_visible_containers(user.user_id)
+
+    async def _run_once(q: str):
+        coarse = await repo.search_chunks_pg_bigm(
+            tenant_id=user.tenant_id,
+            query=q,
+            visible=visible,
+            limit=30,
+        )
+        candidate_doc_ids = list({c.document_id for c in coarse})
+        allowed_docs = await fga.batch_check_documents(user.user_id, candidate_doc_ids)
+        return finalize_authorized_retrieval(
+            coarse,
+            batch_checked_doc_ids=allowed_docs,
+            top_k=body.top_k,
+            confidence_threshold=body.confidence_threshold,
+        )
+
+    outcome = await _run_once(body.question)
+    if outcome.should_refuse or not outcome.chunks:
+        rewritten = rewrite_query_for_recall(body.question)
+        if rewritten and rewritten != body.question.strip():
+            second = await _run_once(rewritten)
+            if not second.should_refuse and second.chunks:
+                return second
+    return outcome
+
+
 @router.post("/query")
 async def query_knowledge(
     body: QAQueryRequest,
@@ -67,21 +115,7 @@ async def query_knowledge(
     fga: OpenFGADep,
 ) -> dict[str, Any]:
     trace_id = f"tr_{uuid.uuid4().hex[:12]}"
-    visible = await fga.list_visible_containers(user.user_id)
-    coarse = await repo.search_chunks_pg_bigm(
-        tenant_id=user.tenant_id,
-        query=body.question,
-        visible=visible,
-        limit=30,
-    )
-    candidate_doc_ids = list({c.document_id for c in coarse})
-    allowed_docs = await fga.batch_check_documents(user.user_id, candidate_doc_ids)
-    outcome = finalize_authorized_retrieval(
-        coarse,
-        batch_checked_doc_ids=allowed_docs,
-        top_k=body.top_k,
-        confidence_threshold=body.confidence_threshold,
-    )
+    outcome = await _retrieve_authorized(body=body, user=user, repo=repo, fga=fga)
     if outcome.should_refuse or not outcome.chunks:
         return {
             "trace_id": trace_id,
@@ -131,21 +165,7 @@ async def stream_knowledge(
 ) -> StreamingResponse:
     """AG-UI 兼容 SSE 流式问答：先下发授权引用元数据，再逐分片流式推送回答，最后发 done。"""
     trace_id = f"tr_{uuid.uuid4().hex[:12]}"
-    visible = await fga.list_visible_containers(user.user_id)
-    coarse = await repo.search_chunks_pg_bigm(
-        tenant_id=user.tenant_id,
-        query=body.question,
-        visible=visible,
-        limit=30,
-    )
-    candidate_doc_ids = list({c.document_id for c in coarse})
-    allowed_docs = await fga.batch_check_documents(user.user_id, candidate_doc_ids)
-    outcome = finalize_authorized_retrieval(
-        coarse,
-        batch_checked_doc_ids=allowed_docs,
-        top_k=body.top_k,
-        confidence_threshold=body.confidence_threshold,
-    )
+    outcome = await _retrieve_authorized(body=body, user=user, repo=repo, fga=fga)
 
     async def event_generator() -> AsyncIterator[str]:
         if outcome.should_refuse or not outcome.chunks:

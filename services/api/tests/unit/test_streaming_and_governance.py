@@ -146,3 +146,60 @@ def test_governance_only_owner_can_grant_and_cannot_self_revoke_owner() -> None:
         params={"target_user_id": "alice", "relation": "admin"},
     )
     assert self_revoke.status_code == 400
+
+
+def test_query_rewrite_strips_chinese_question_noise() -> None:
+    from api.domains.qa.router import rewrite_query_for_recall
+
+    rewritten = rewrite_query_for_recall("Compute Engine 两台 VM 无法登录该如何定位？")
+    assert "Compute" in rewritten
+    assert "VM" in rewritten
+    assert "该如何定位" not in rewritten
+
+
+def test_workspace_ingest_file_rejects_disallowed_extension_and_accepts_markdown() -> None:
+    from api.domains.workspace.router import (
+        get_ws_fga,
+        get_ws_pg_repo,
+        get_ws_user,
+    )
+    from api.domains.workspace.router import router as workspace_router
+
+    class _StubWriteRepo:
+        async def upsert_and_index(self, **kwargs):
+            return {
+                "status": kwargs["prepared_status"],
+                "job_id": "job_file_1",
+                "document_id": "doc_file_1",
+                "generation": 1,
+                "chunk_count": len(kwargs["prepared_chunks"]),
+            }
+
+    class _StubWriteFGA(_FakeFGA):
+        async def write_document_tuples(self, **kwargs):
+            return None
+
+    app = FastAPI()
+    app.include_router(workspace_router)
+    app.dependency_overrides[get_ws_user] = lambda: VerifiedUser(
+        user_id="alice", tenant_id="tenant_demo", subject="sub-alice"
+    )
+    app.dependency_overrides[get_ws_pg_repo] = lambda: _StubWriteRepo()
+    app.dependency_overrides[get_ws_fga] = lambda: _StubWriteFGA()
+    client = TestClient(app)
+
+    bad = client.post(
+        "/api/v1/workspace/ingest-file",
+        data={"project_id": "proj_1", "ingest_mode": "raw"},
+        files={"file": ("malware.exe", b"MZ...", "application/octet-stream")},
+    )
+    assert bad.status_code == 400
+
+    good = client.post(
+        "/api/v1/workspace/ingest-file",
+        data={"project_id": "proj_1", "ingest_mode": "raw"},
+        files={"file": ("runbook.md", "# 排障手册\n检查连接池状态。".encode(), "text/markdown")},
+    )
+    assert good.status_code == 201
+    assert good.json()["status"] == "indexed"
+    assert good.json()["filename"] == "runbook.md"

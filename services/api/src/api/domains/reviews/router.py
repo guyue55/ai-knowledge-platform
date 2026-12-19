@@ -1,5 +1,6 @@
 """知识审核台与冲突裁决接口（HITL 确认、幂等批准升格至 curated 并记入不可篡改审计表）。"""
 
+import re
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -82,6 +83,15 @@ async def approve_review(
             .values(authority_tier="curated")
         )
 
+        # 若审核单标记了冲突旧文档 ID，批准后自动将旧文档置为 superseded_by 退出检索
+        superseded_doc_id: str | None = None
+        match = re.search(r"\b(doc_[a-f0-9]+)\b", rev.reason or "")
+        if match and match.group(1) != rev.document_id:
+            old_doc = await session.get(Document, match.group(1))
+            if old_doc is not None and old_doc.tenant_id == user.tenant_id and old_doc.superseded_by is None:
+                old_doc.superseded_by = rev.document_id
+                superseded_doc_id = old_doc.id
+
         session.add(
             AuditEvent(
                 tenant_id=user.tenant_id,
@@ -89,10 +99,19 @@ async def approve_review(
                 action="review:approve",
                 resource_type="knowledge_review",
                 resource_id=rev.id,
-                detail={"document_id": rev.document_id, "promoted_to": "curated"},
+                detail={
+                    "document_id": rev.document_id,
+                    "promoted_to": "curated",
+                    "superseded_document_id": superseded_doc_id,
+                },
             )
         )
-        return {"status": "approved", "id": rev.id, "idempotent": False}
+        return {
+            "status": "approved",
+            "id": rev.id,
+            "idempotent": False,
+            "superseded_document_id": superseded_doc_id,
+        }
 
 
 @router.post("/{review_id}/reject")

@@ -1,6 +1,9 @@
 """项目成员与细粒度权限治理 API（基于 OpenFGA 实时授/撤权 + PG17 审计日志）。"""
 
+import hashlib
 import json
+import secrets
+import uuid
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -21,6 +24,44 @@ class MemberGrantRequest(BaseModel):
 
     target_user_id: str = Field(min_length=1, max_length=128)
     relation: Literal["viewer", "editor", "admin"] = "viewer"
+
+
+class TenantMemberCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str = Field(min_length=1, max_length=128)
+    display_name: str = Field(default="", max_length=200)
+    email: str = Field(default="", max_length=256)
+    role: Literal["admin", "member"] = "member"
+
+
+class TenantMemberUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = Field(default=None, max_length=200)
+    email: str | None = Field(default=None, max_length=256)
+    role: Literal["admin", "member"] | None = None
+    status: Literal["active", "disabled"] | None = None
+
+
+class IngestCredentialCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=200)
+    allowed_source_systems: list[str] = Field(default_factory=list)
+    allowed_project_ids: list[str] = Field(default_factory=list)
+    max_authority_tier: Literal["reference", "curated", "official"] = "reference"
+
+
+async def _require_tenant_admin(user: VerifiedUser, fga: OpenFGAAuthzClient) -> None:
+    is_admin = await fga.check_relation(
+        user_id=user.user_id, relation="admin", object_ref=f"tenant:{user.tenant_id}"
+    )
+    if not is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only tenant admin can manage workspace members or credentials",
+        )
 
 
 def get_gov_user() -> VerifiedUser:
@@ -204,3 +245,292 @@ async def list_recent_audit_logs(
                 for r in rows
             ]
         }
+
+
+@router.get("/tenant-members")
+async def list_tenant_members(
+    user: GovUserDep,
+    sf: GovSfDep,
+    fga: GovFgaDep,
+) -> dict[str, Any]:
+    """列出当前空间成员目录（仅空间管理员可见，供授权下拉选择与账号治理）。"""
+    await _require_tenant_admin(user, fga)
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT user_id, display_name, email, role, status, created_at, updated_at "
+                    "FROM public.tenant_members ORDER BY created_at ASC, user_id ASC"
+                )
+            )
+        ).mappings().all()
+    return {
+        "items": [
+            {
+                "user_id": str(r["user_id"]),
+                "display_name": str(r["display_name"] or r["user_id"]),
+                "email": str(r["email"] or ""),
+                "role": str(r["role"]),
+                "status": str(r["status"]),
+                "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/tenant-members", status_code=status.HTTP_201_CREATED)
+async def add_tenant_member(
+    body: TenantMemberCreateRequest,
+    user: GovUserDep,
+    sf: GovSfDep,
+    fga: GovFgaDep,
+) -> dict[str, Any]:
+    """登记/邀请空间成员并同步 OpenFGA 租户关系（仅空间管理员）。"""
+    await _require_tenant_admin(user, fga)
+    target_uid = body.user_id.strip()
+    if not target_uid:
+        raise HTTPException(status_code=422, detail="user_id 不能为空")
+    tenant_obj = f"tenant:{user.tenant_id}"
+    try:
+        await fga.grant_relation(user_id=target_uid, relation=body.role, object_ref=tenant_obj)
+    except httpx.HTTPStatusError as exc:
+        if not _is_idempotent_fga_write_error(exc, is_grant=True):
+            raise HTTPException(status_code=502, detail="OpenFGA sync failed") from exc
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        await session.execute(
+            text(
+                "INSERT INTO public.tenant_members (tenant_id, user_id, display_name, email, role, status) "
+                "VALUES (:t, :u, :dn, :em, :r, 'active') "
+                "ON CONFLICT (tenant_id, user_id) DO UPDATE SET "
+                "display_name = EXCLUDED.display_name, email = EXCLUDED.email, "
+                "role = EXCLUDED.role, status = 'active', updated_at = NOW()"
+            ),
+            {
+                "t": user.tenant_id,
+                "u": target_uid,
+                "dn": body.display_name.strip() or target_uid,
+                "em": body.email.strip(),
+                "r": body.role,
+            },
+        )
+        await session.execute(
+            text(
+                "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
+                "VALUES (:t, :a, 'member:add', 'tenant_member', :uid, CAST(:detail AS jsonb))"
+            ),
+            {
+                "t": user.tenant_id,
+                "a": f"user:{user.user_id}",
+                "uid": target_uid,
+                "detail": json.dumps({"role": body.role, "email": body.email.strip()}, ensure_ascii=False),
+            },
+        )
+    return {"user_id": target_uid, "display_name": body.display_name.strip() or target_uid, "role": body.role, "status": "active"}
+
+
+@router.patch("/tenant-members/{target_user_id}")
+async def update_tenant_member(
+    target_user_id: str,
+    body: TenantMemberUpdateRequest,
+    user: GovUserDep,
+    sf: GovSfDep,
+    fga: GovFgaDep,
+) -> dict[str, Any]:
+    """更新空间成员显示名、角色或启停状态（仅空间管理员，禁止自我降权或禁用）。"""
+    await _require_tenant_admin(user, fga)
+    if target_user_id == user.user_id and (body.role == "member" or body.status == "disabled"):
+        raise HTTPException(status_code=400, detail="不能降权或禁用当前登录管理员自身")
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        existing = (
+            await session.execute(
+                text("SELECT user_id, display_name, email, role, status FROM public.tenant_members WHERE user_id = :u"),
+                {"u": target_user_id},
+            )
+        ).mappings().first()
+        if not existing:
+            raise HTTPException(status_code=404, detail="成员不存在")
+        new_dn = existing["display_name"] if body.display_name is None else body.display_name.strip()
+        new_em = existing["email"] if body.email is None else body.email.strip()
+        new_role = str(existing["role"]) if body.role is None else body.role
+        new_status = str(existing["status"]) if body.status is None else body.status
+        tenant_obj = f"tenant:{user.tenant_id}"
+        if new_status == "disabled":
+            for rel in ("admin", "member"):
+                try:
+                    await fga.revoke_relation(user_id=target_user_id, relation=rel, object_ref=tenant_obj)
+                except httpx.HTTPStatusError as exc:
+                    if not _is_idempotent_fga_write_error(exc, is_grant=False):
+                        raise HTTPException(status_code=502, detail="OpenFGA revoke failed") from exc
+        elif new_role != str(existing["role"]) or str(existing["status"]) == "disabled":
+            old_rel = "admin" if new_role == "member" else "member"
+            try:
+                await fga.grant_relation(user_id=target_user_id, relation=new_role, object_ref=tenant_obj)
+            except httpx.HTTPStatusError as exc:
+                if not _is_idempotent_fga_write_error(exc, is_grant=True):
+                    raise HTTPException(status_code=502, detail="OpenFGA grant failed") from exc
+            try:
+                await fga.revoke_relation(user_id=target_user_id, relation=old_rel, object_ref=tenant_obj)
+            except httpx.HTTPStatusError as exc:
+                if not _is_idempotent_fga_write_error(exc, is_grant=False):
+                    raise HTTPException(status_code=502, detail="OpenFGA revoke failed") from exc
+        await session.execute(
+            text(
+                "UPDATE public.tenant_members SET display_name=:dn, email=:em, role=:r, status=:st, updated_at=NOW() "
+                "WHERE user_id=:u"
+            ),
+            {"dn": new_dn, "em": new_em, "r": new_role, "st": new_status, "u": target_user_id},
+        )
+        await session.execute(
+            text(
+                "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
+                "VALUES (:t, :a, 'member:update', 'tenant_member', :uid, CAST(:detail AS jsonb))"
+            ),
+            {
+                "t": user.tenant_id,
+                "a": f"user:{user.user_id}",
+                "uid": target_user_id,
+                "detail": json.dumps({"role": new_role, "status": new_status}, ensure_ascii=False),
+            },
+        )
+    return {"user_id": target_user_id, "display_name": new_dn, "email": new_em, "role": new_role, "status": new_status}
+
+
+@router.delete("/tenant-members/{target_user_id}")
+async def remove_tenant_member(
+    target_user_id: str,
+    user: GovUserDep,
+    sf: GovSfDep,
+    fga: GovFgaDep,
+) -> dict[str, Any]:
+    """移出空间成员并撤销其在租户上的 admin/member 关系（禁止移除自身）。"""
+    await _require_tenant_admin(user, fga)
+    if target_user_id == user.user_id:
+        raise HTTPException(status_code=400, detail="不能移除当前登录管理员自身")
+    tenant_obj = f"tenant:{user.tenant_id}"
+    for rel in ("admin", "member"):
+        try:
+            await fga.revoke_relation(user_id=target_user_id, relation=rel, object_ref=tenant_obj)
+        except httpx.HTTPStatusError as exc:
+            if not _is_idempotent_fga_write_error(exc, is_grant=False):
+                raise HTTPException(status_code=502, detail="OpenFGA revoke failed") from exc
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        await session.execute(text("DELETE FROM public.tenant_members WHERE user_id = :u"), {"u": target_user_id})
+        await session.execute(
+            text(
+                "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
+                "VALUES (:t, :a, 'member:remove', 'tenant_member', :uid, '{}'::jsonb)"
+            ),
+            {"t": user.tenant_id, "a": f"user:{user.user_id}", "uid": target_user_id},
+        )
+    return {"status": "removed", "user_id": target_user_id}
+
+
+@router.get("/credentials")
+async def list_ingest_credentials(
+    user: GovUserDep,
+    sf: GovSfDep,
+    fga: GovFgaDep,
+) -> dict[str, Any]:
+    """列出当前空间外部推送凭据（仅返回前缀与权限范围，绝不返回哈希或明文）。"""
+    await _require_tenant_admin(user, fga)
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT id, name, key_prefix, allowed_source_systems, allowed_project_ids, "
+                    "max_authority_tier, status, created_by, created_at "
+                    "FROM public.ingest_credentials ORDER BY created_at DESC"
+                )
+            )
+        ).mappings().all()
+    return {
+        "items": [
+            {
+                "id": str(r["id"]),
+                "name": str(r["name"]),
+                "key_prefix": str(r["key_prefix"]),
+                "allowed_source_systems": list(r["allowed_source_systems"] or []),
+                "allowed_project_ids": list(r["allowed_project_ids"] or []),
+                "max_authority_tier": str(r["max_authority_tier"]),
+                "status": str(r["status"]),
+                "created_by": str(r["created_by"]),
+                "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/credentials", status_code=status.HTTP_201_CREATED)
+async def create_ingest_credential(
+    body: IngestCredentialCreateRequest,
+    user: GovUserDep,
+    sf: GovSfDep,
+    fga: GovFgaDep,
+) -> dict[str, Any]:
+    """生成外部推送 M2M API Key（仅本次响应返回一次明文，数据库只存 SHA-256 哈希）。"""
+    await _require_tenant_admin(user, fga)
+    cred_id = f"cred_{uuid.uuid4().hex[:12]}"
+    raw_key = f"ak_{secrets.token_urlsafe(24)}"
+    key_prefix = raw_key[:10]
+    key_hash = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        await session.execute(
+            text(
+                "INSERT INTO public.ingest_credentials "
+                "(id, tenant_id, name, key_prefix, key_hash, allowed_source_systems, allowed_project_ids, "
+                "max_authority_tier, status, created_by) "
+                "VALUES (:id, :t, :name, :pfx, :hash, CAST(:srcs AS jsonb), CAST(:pids AS jsonb), :tier, 'active', :actor)"
+            ),
+            {
+                "id": cred_id,
+                "t": user.tenant_id,
+                "name": body.name.strip(),
+                "pfx": key_prefix,
+                "hash": key_hash,
+                "srcs": json.dumps([s.strip() for s in body.allowed_source_systems if s.strip()]),
+                "pids": json.dumps([p.strip() for p in body.allowed_project_ids if p.strip()]),
+                "tier": body.max_authority_tier,
+                "actor": user.user_id,
+            },
+        )
+        await session.execute(
+            text(
+                "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
+                "VALUES (:t, :a, 'credential:create', 'ingest_credential', :cid, CAST(:detail AS jsonb))"
+            ),
+            {
+                "t": user.tenant_id,
+                "a": f"user:{user.user_id}",
+                "cid": cred_id,
+                "detail": json.dumps({"name": body.name.strip(), "key_prefix": key_prefix}, ensure_ascii=False),
+            },
+        )
+    return {"id": cred_id, "name": body.name.strip(), "key_prefix": key_prefix, "api_key": raw_key, "status": "active"}
+
+
+@router.delete("/credentials/{cred_id}")
+async def revoke_ingest_credential(
+    cred_id: str,
+    user: GovUserDep,
+    sf: GovSfDep,
+    fga: GovFgaDep,
+) -> dict[str, Any]:
+    """吊销外部推送凭据（逻辑置为 revoked 并写审计）。"""
+    await _require_tenant_admin(user, fga)
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        res = await session.execute(
+            text("UPDATE public.ingest_credentials SET status = 'revoked' WHERE id = :id"),
+            {"id": cred_id},
+        )
+        if not res.rowcount:
+            raise HTTPException(status_code=404, detail="凭据不存在")
+        await session.execute(
+            text(
+                "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
+                "VALUES (:t, :a, 'credential:revoke', 'ingest_credential', :cid, '{}'::jsonb)"
+            ),
+            {"t": user.tenant_id, "a": f"user:{user.user_id}", "cid": cred_id},
+        )
+    return {"status": "revoked", "id": cred_id}

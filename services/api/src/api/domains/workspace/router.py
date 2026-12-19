@@ -120,6 +120,21 @@ async def get_workspace_identity(
     except httpx.HTTPError:
         # 授权服务不可用时仍可显示空间名，但不推断角色。
         pass
+    # 仅在授权服务明确确认角色后才 JIT 登记至空间成员目录，避免断连时猜写默认角色。
+    if role is not None:
+        try:
+            async with tenant_transaction(sf, user.tenant_id) as session:
+                await session.execute(
+                    text(
+                        "INSERT INTO public.tenant_members (tenant_id, user_id, display_name, role, status) "
+                        "VALUES (:t, :u, :dn, :r, 'active') "
+                        "ON CONFLICT (tenant_id, user_id) DO UPDATE SET "
+                        "role = :r, updated_at = NOW()"
+                    ),
+                    {"t": user.tenant_id, "u": user.user_id, "dn": user.user_id, "r": role},
+                )
+        except Exception as exc:  # noqa: BLE001 — 单测内存桩无此表时不得阻断身份返回
+            _ = exc
     return {"workspace_name": name, "role": role}
 
 
@@ -1013,6 +1028,46 @@ async def get_authorized_document(
             match = next((chunk for chunk in chunks if chunk["id"] == chunk_id), None)
             result["focused_chunk"] = dict(match) if match else None
         return result
+
+
+@router.get("/documents/{document_id}/versions")
+async def list_document_versions(
+    document_id: str,
+    user: WsUserDep,
+    sf: WsSfDep,
+    fga: WsFgaDep,
+) -> dict[str, Any]:
+    """返回指定已授权文档的版本历史摘要（仅允许 viewer 查看）。"""
+    can_view = await fga.check_relation(
+        user_id=user.user_id, relation="viewer", object_ref=f"document:{document_id}"
+    )
+    if not can_view:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权查看该文档版本")
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT document_version, status, COUNT(*) AS chunk_count, MIN(created_at) AS created_at "
+                    "FROM public.document_chunks "
+                    "WHERE document_id = :id AND tenant_id = :t "
+                    "GROUP BY document_version, status "
+                    "ORDER BY document_version DESC"
+                ),
+                {"id": document_id, "t": user.tenant_id},
+            )
+        ).mappings().all()
+    return {
+        "document_id": document_id,
+        "versions": [
+            {
+                "version": int(r["document_version"]),
+                "status": str(r["status"]),
+                "chunk_count": int(r["chunk_count"]),
+                "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+            }
+            for r in rows
+        ],
+    }
 
 
 @router.patch("/documents/{document_id}")

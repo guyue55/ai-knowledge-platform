@@ -280,3 +280,194 @@ async def stream_knowledge(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+class ChatSessionCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(default="新对话", min_length=1, max_length=200)
+
+
+class ChatMessageCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(min_length=1, max_length=20000)
+    citations: list[dict[str, Any]] = Field(default_factory=list)
+    trace_id: str | None = Field(default=None, max_length=128)
+
+
+def _qa_sf(repo: PgKnowledgeRepository):
+    sf = getattr(repo, "_session_factory", None)
+    if sf is None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database not configured")
+    return sf
+
+
+@router.get("/sessions")
+async def list_chat_sessions(user: QAUserDep, repo: PgRepoDep, limit: int = 30) -> dict[str, Any]:
+    """列出当前用户的持久化对话会话。"""
+    from shared_py.db.rls import tenant_transaction
+    from sqlalchemy import text
+
+    sf = _qa_sf(repo)
+    capped = max(1, min(limit, 100))
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT id, title, created_at, updated_at FROM public.chat_sessions "
+                    "WHERE user_id = :u ORDER BY updated_at DESC LIMIT :lim"
+                ),
+                {"u": user.user_id, "lim": capped},
+            )
+        ).mappings().all()
+    return {
+        "sessions": [
+            {
+                "id": str(r["id"]),
+                "title": str(r["title"]),
+                "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+                "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/sessions", status_code=status.HTTP_201_CREATED)
+async def create_chat_session(body: ChatSessionCreateRequest, user: QAUserDep, repo: PgRepoDep) -> dict[str, Any]:
+    from shared_py.db.rls import tenant_transaction
+    from sqlalchemy import text
+
+    sf = _qa_sf(repo)
+    sid = f"cs_{uuid.uuid4().hex[:14]}"
+    title = body.title.strip() or "新对话"
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        await session.execute(
+            text(
+                "INSERT INTO public.chat_sessions (id, tenant_id, user_id, title) "
+                "VALUES (:id, :t, :u, :title)"
+            ),
+            {"id": sid, "t": user.tenant_id, "u": user.user_id, "title": title},
+        )
+    return {"id": sid, "title": title}
+
+
+@router.patch("/sessions/{session_id}")
+async def rename_chat_session(
+    session_id: str, body: ChatSessionCreateRequest, user: QAUserDep, repo: PgRepoDep
+) -> dict[str, Any]:
+    from shared_py.db.rls import tenant_transaction
+    from sqlalchemy import text
+
+    sf = _qa_sf(repo)
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        res = await session.execute(
+            text(
+                "UPDATE public.chat_sessions SET title = :title, updated_at = NOW() "
+                "WHERE id = :id AND user_id = :u"
+            ),
+            {"id": session_id, "u": user.user_id, "title": body.title.strip()},
+        )
+        if not res.rowcount:
+            raise HTTPException(status_code=404, detail="会话不存在")
+    return {"id": session_id, "title": body.title.strip()}
+
+
+@router.delete("/sessions/{session_id}")
+async def delete_chat_session(session_id: str, user: QAUserDep, repo: PgRepoDep) -> dict[str, Any]:
+    from shared_py.db.rls import tenant_transaction
+    from sqlalchemy import text
+
+    sf = _qa_sf(repo)
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        res = await session.execute(
+            text("DELETE FROM public.chat_sessions WHERE id = :id AND user_id = :u"),
+            {"id": session_id, "u": user.user_id},
+        )
+        if not res.rowcount:
+            raise HTTPException(status_code=404, detail="会话不存在")
+    return {"status": "deleted", "id": session_id}
+
+
+@router.get("/sessions/{session_id}/messages")
+async def list_chat_messages(session_id: str, user: QAUserDep, repo: PgRepoDep) -> dict[str, Any]:
+    from shared_py.db.rls import tenant_transaction
+    from sqlalchemy import text
+
+    sf = _qa_sf(repo)
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        owner = (
+            await session.execute(
+                text("SELECT id FROM public.chat_sessions WHERE id = :id AND user_id = :u"),
+                {"id": session_id, "u": user.user_id},
+            )
+        ).first()
+        if not owner:
+            raise HTTPException(status_code=404, detail="会话不存在")
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT id, role, content, citations, trace_id, created_at "
+                    "FROM public.chat_messages WHERE session_id = :sid AND user_id = :u "
+                    "ORDER BY created_at ASC, id ASC"
+                ),
+                {"sid": session_id, "u": user.user_id},
+            )
+        ).mappings().all()
+    return {
+        "session_id": session_id,
+        "messages": [
+            {
+                "id": str(r["id"]),
+                "role": str(r["role"]),
+                "content": str(r["content"]),
+                "citations": list(r["citations"] or []),
+                "trace_id": str(r["trace_id"]) if r["trace_id"] else None,
+                "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.post("/sessions/{session_id}/messages", status_code=status.HTTP_201_CREATED)
+async def append_chat_message(
+    session_id: str, body: ChatMessageCreateRequest, user: QAUserDep, repo: PgRepoDep
+) -> dict[str, Any]:
+    from shared_py.db.rls import tenant_transaction
+    from sqlalchemy import text
+
+    sf = _qa_sf(repo)
+    mid = f"cm_{uuid.uuid4().hex[:14]}"
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        owner = (
+            await session.execute(
+                text("SELECT id FROM public.chat_sessions WHERE id = :id AND user_id = :u"),
+                {"id": session_id, "u": user.user_id},
+            )
+        ).first()
+        if not owner:
+            raise HTTPException(status_code=404, detail="会话不存在")
+        await session.execute(
+            text(
+                "INSERT INTO public.chat_messages (id, tenant_id, session_id, user_id, role, content, citations, trace_id) "
+                "VALUES (:id, :t, :sid, :u, :role, :content, CAST(:cits AS jsonb), :tr)"
+            ),
+            {
+                "id": mid,
+                "t": user.tenant_id,
+                "sid": session_id,
+                "u": user.user_id,
+                "role": body.role,
+                "content": body.content,
+                "cits": json.dumps(body.citations, ensure_ascii=False),
+                "tr": body.trace_id,
+            },
+        )
+        await session.execute(
+            text("UPDATE public.chat_sessions SET updated_at = NOW() WHERE id = :id AND user_id = :u"),
+            {"id": session_id, "u": user.user_id},
+        )
+    return {"id": mid, "session_id": session_id, "role": body.role}

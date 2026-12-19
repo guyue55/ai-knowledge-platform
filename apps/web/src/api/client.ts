@@ -24,10 +24,19 @@ export interface ProjectItem {
   is_public: boolean;
 }
 
+export interface FolderItem {
+  id: string;
+  project_id: string;
+  parent_id: string | null;
+  name: string;
+  created_at: string | null;
+}
+
 export interface DocumentItem {
   id: string;
   title: string;
   project_id: string;
+  folder_id?: string | null;
   status: string;
   authority_tier: string;
   current_version: number;

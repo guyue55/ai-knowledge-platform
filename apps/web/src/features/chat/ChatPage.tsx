@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { formatAuthorityTier } from '../../api/documentLabels';
 import {
   AlertTriangle,
   BookmarkPlus,
@@ -476,7 +477,7 @@ export function ChatPage({
                               : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
                           }`}
                         >
-                          <BookOpen className="h-3 w-3" />[{idx + 1}] {c.authority_tier}
+                          <BookOpen className="h-3 w-3" />[{idx + 1}] {formatAuthorityTier(c.authority_tier)}
                         </button>
                       ))}
                     </div>
@@ -626,7 +627,7 @@ export function ChatPage({
           <div className="mt-3 space-y-2.5 text-xs flex-1 overflow-y-auto">
             <div className="flex items-center gap-2">
               <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono font-medium text-indigo-700">
-                {activeCitation.authority_tier}
+                {formatAuthorityTier(activeCitation.authority_tier)}
               </span>
               <span className="font-mono text-slate-400 truncate">{activeCitation.document_id}</span>
             </div>

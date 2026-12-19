@@ -16,6 +16,9 @@
   }
 
   select {
+    min-height: 2rem;
+    padding-right: 1.75rem;
+    vertical-align: middle;
     cursor: pointer;
     transition: border-color 150ms ease, box-shadow 150ms ease;
   }

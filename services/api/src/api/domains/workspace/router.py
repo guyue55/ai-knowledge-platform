@@ -894,10 +894,11 @@ async def list_authorized_documents(
     fga: WsFgaDep,
     q: str = "",
     project_id: str | None = None,
+    folder_id: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, Any]:
-    """列出当前用户有权访问的知识文档（支持按 project_id 筛选与分页）。"""
+    """列出当前用户有权访问的知识文档（支持按 project_id / folder_id 筛选与分页）。"""
     visible = await fga.list_visible_containers(user.user_id)
     proj_ids = sorted(visible.project_ids)
     folder_ids = sorted(visible.folder_ids)
@@ -911,13 +912,27 @@ async def list_authorized_documents(
 
     capped = max(1, min(limit, 100))
     safe_offset = max(0, offset)
-    params = {"project_ids": proj_ids, "folder_ids": folder_ids, "q": q.strip(), "lim": capped, "off": safe_offset}
-    where_sql = """
+    clean_folder_id = (folder_id or "").strip()
+    params = {
+        "project_ids": proj_ids,
+        "folder_ids": folder_ids,
+        "folder_id": clean_folder_id,
+        "q": q.strip(),
+        "lim": capped,
+        "off": safe_offset,
+    }
+    folder_clause = ""
+    if clean_folder_id == "__root__":
+        folder_clause = "AND d.folder_id IS NULL"
+    elif clean_folder_id:
+        folder_clause = "AND d.folder_id = :folder_id"
+    where_sql = f"""
         WHERE d.status = 'active'
           AND (
                 (cardinality(CAST(:project_ids AS text[])) > 0 AND d.project_id = ANY(CAST(:project_ids AS text[])))
              OR (cardinality(CAST(:folder_ids AS text[])) > 0 AND d.folder_id = ANY(CAST(:folder_ids AS text[])))
           )
+          {folder_clause}
           AND (:q = '' OR d.title ILIKE ('%' || :q || '%'))
     """
     async with tenant_transaction(sf, user.tenant_id) as session:

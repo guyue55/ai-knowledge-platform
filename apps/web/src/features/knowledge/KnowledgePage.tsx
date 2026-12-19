@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileText, Plus, Search, Trash2, X } from 'lucide-react';
 import { KnowledgeImportModal } from '../../components/knowledge/KnowledgeImportModal';
 import { WorkspaceProjectManager } from './WorkspaceProjectManager';
+import { WorkspaceFolderBar } from './WorkspaceFolderBar';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
-import { apiJson, type DocumentItem, type ProjectItem } from '../../api/client';
+import { apiJson, type DocumentItem, type FolderItem, type ProjectItem } from '../../api/client';
 import {
   formatAuthorityTier,
   formatIngestMode,
@@ -43,10 +44,14 @@ export function KnowledgePage({
   const DOC_PAGE_SIZE = 20;
   const [searchQ, setSearchQ] = useState('');
   const [filterProjectId, setFilterProjectId] = useState('');
+  const [filterFolderId, setFilterFolderId] = useState('');
+  const [folders, setFolders] = useState<FolderItem[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [movingDocId, setMovingDocId] = useState<string | null>(null);
   const [moveTargetProjectId, setMoveTargetProjectId] = useState('');
+  const [moveTargetFolderId, setMoveTargetFolderId] = useState('');
+  const [moveFolders, setMoveFolders] = useState<FolderItem[]>([]);
   const [moveBusy, setMoveBusy] = useState(false);
   const [moveError, setMoveError] = useState('');
   const [moveBanner, setMoveBanner] = useState('');
@@ -73,20 +78,62 @@ export function KnowledgePage({
   const [jobsStatus, setJobsStatus] = useState('');
   const [loadingJobs, setLoadingJobs] = useState(false);
 
-  const loadData = async (q = searchQ, projFilter = filterProjectId, off = docOffset) => {
+  const loadFolders = useCallback(async (pid: string) => {
+    if (!token || !pid) {
+      setFolders([]);
+      return;
+    }
+    try {
+      const res = await apiJson<{ folders: FolderItem[] }>(
+        `/api/v1/workspace/projects/${encodeURIComponent(pid)}/folders`,
+        token,
+      );
+      setFolders(res.folders);
+    } catch {
+      setFolders([]);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (!token || !movingDocId || !moveTargetProjectId) {
+      setMoveFolders([]);
+      return;
+    }
+    const controller = new AbortController();
+    void apiJson<{ folders: FolderItem[] }>(
+      `/api/v1/workspace/projects/${encodeURIComponent(moveTargetProjectId)}/folders`,
+      token,
+      { signal: controller.signal },
+    )
+      .then((res) => {
+        if (!controller.signal.aborted) setMoveFolders(res.folders);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setMoveFolders([]);
+      });
+    return () => controller.abort();
+  }, [token, movingDocId, moveTargetProjectId]);
+
+  const loadData = async (
+    q = searchQ,
+    projFilter = filterProjectId,
+    off = docOffset,
+    fldFilter = filterFolderId,
+  ) => {
     if (!token) return;
     setLoadingDocs(true);
     setListError(false);
     try {
       const qs = new URLSearchParams({ q, limit: String(DOC_PAGE_SIZE), offset: String(off) });
       if (projFilter) qs.set('project_id', projFilter);
+      if (projFilter && fldFilter) qs.set('folder_id', fldFilter);
       const res = await apiJson<{ documents: DocumentItem[]; total?: number }>(
         `/api/v1/workspace/documents?${qs.toString()}`, token
       );
       const totalCount = typeof res.total === 'number' ? res.total : res.documents.length;
       if (off > 0 && res.documents.length === 0 && totalCount > 0) {
         const lastValidOffset = Math.max(0, Math.floor((totalCount - 1) / DOC_PAGE_SIZE) * DOC_PAGE_SIZE);
-        await loadData(q, projFilter, lastValidOffset);
+        await loadData(q, projFilter, lastValidOffset, fldFilter);
         return;
       }
       setDocs(res.documents);
@@ -184,12 +231,16 @@ export function KnowledgePage({
     try {
       await apiJson(`/api/v1/workspace/documents/${encodeURIComponent(docId)}/move`, token, {
         method: 'PUT',
-        body: JSON.stringify({ target_project_id: moveTargetProjectId }),
+        body: JSON.stringify({
+          target_project_id: moveTargetProjectId,
+          target_folder_id: moveTargetFolderId || null,
+        }),
       });
       setMovingDocId(null);
       setMoveTargetProjectId('');
+      setMoveTargetFolderId('');
       setMoveBanner('已移动文档并同步更新访问权限。');
-      await loadData(searchQ);
+      await loadData(searchQ, filterProjectId, 0, filterFolderId);
     } catch (err) {
       setMoveError(err instanceof Error ? err.message : '移动失败，请稍后重试。');
     } finally {
@@ -282,7 +333,9 @@ export function KnowledgePage({
               onChange={(e) => {
                 const next = e.target.value;
                 setFilterProjectId(next);
-                void loadData(searchQ, next, 0);
+                setFilterFolderId('');
+                void loadFolders(next);
+                void loadData(searchQ, next, 0, '');
               }}
               className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
             >
@@ -308,6 +361,22 @@ export function KnowledgePage({
             </button>
           </form>
         </div>
+
+        {filterProjectId && (
+          <WorkspaceFolderBar
+            token={token}
+            projectId={filterProjectId}
+            folders={folders}
+            selectedFolderId={filterFolderId}
+            canEdit={projects.some((p) => p.id === filterProjectId)}
+            onSelectFolder={(nextFolderId) => {
+              setFilterFolderId(nextFolderId);
+              void loadData(searchQ, filterProjectId, 0, nextFolderId);
+            }}
+            onRefreshFolders={() => loadFolders(filterProjectId)}
+            onNotice={(msg) => setMoveBanner(msg)}
+          />
+        )}
 
         {loadingDocs ? (
           <div className="py-8 text-center text-xs text-slate-400">正在加载文档…</div>
@@ -376,12 +445,13 @@ export function KnowledgePage({
                         </div>
                       ) : (
                         <div className="inline-flex items-center gap-1">
-                          {projects.length > 1 && (
+                          {projects.length > 0 && (
                             <button
                               type="button"
                               onClick={() => {
                                 setMovingDocId(d.id);
-                                setMoveTargetProjectId('');
+                                setMoveTargetProjectId(d.project_id);
+                                setMoveTargetFolderId(d.folder_id || '');
                                 setMoveError('');
                               }}
                               className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
@@ -592,20 +662,41 @@ export function KnowledgePage({
                     disabled={moveBusy}
                     onChange={(e) => {
                       setMoveTargetProjectId(e.target.value);
+                      setMoveTargetFolderId('');
                       setMoveError('');
                     }}
                     className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-normal text-slate-900"
                   >
                     <option value="">请选择目标知识库</option>
-                    {projects
-                      .filter((p) => p.id !== doc.project_id)
-                      .map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}{p.id === doc.project_id ? '（当前）' : ''}
+                      </option>
+                    ))}
                   </select>
                 </label>
+                {moveTargetProjectId && (
+                  <label className="grid gap-1.5 text-xs font-medium text-slate-700">
+                    目标目录（选填）
+                    <select
+                      aria-label="选择目标目录"
+                      value={moveTargetFolderId}
+                      disabled={moveBusy}
+                      onChange={(e) => {
+                        setMoveTargetFolderId(e.target.value);
+                        setMoveError('');
+                      }}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-normal text-slate-900"
+                    >
+                      <option value="">根目录（不放入子目录）</option>
+                      {moveFolders.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {moveError && (
                   <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                     {moveError}

@@ -18,13 +18,23 @@ jobs:
           uv run ruff check src tests ../../packages/shared-py ../../services/ingestion/src ../../services/ingestion/tests ../../scripts/check-rls-isolation.py ../../scripts/publish-openfga-model.py ../../scripts/init-keycloak-realm.py
           PYTHONPATH=../../services/ingestion/src uv run pytest tests ../../packages/shared-py/tests ../../services/ingestion/tests -v
           RLS_CNT=$(uv run alembic upgrade head --sql | grep -c "FORCE ROW LEVEL SECURITY")
-          test "$RLS_CNT" -eq 9
+          test "$RLS_CNT" -eq 16
       - name: Scripts, Cube Fail-Closed & Eval Dataset Integrity
         run: |
           bash -n infra/postgres/01-init.sh
           bash -n infra/postgres/02-harden-grants.sh
           bash -n scripts/backup-and-restore-drill.sh
           bash -n scripts/run-taskiq-worker.sh
+          node - <<'JS'
+          const assert = require('assert');
+          const cube = require('./semantic/cube/cube.js');
+          delete process.env.CUBEJS_ALLOWED_CUBES;
+          assert.throws(() => cube.queryRewrite({ measures: ['A.c'] }, { securityContext: { tenant_id: 't1' } }), /CUBEJS_ALLOWED_CUBES/);
+          process.env.CUBEJS_ALLOWED_CUBES = 'TicketMetricsView';
+          const q = cube.queryRewrite({ segments: ['TicketMetricsView.done'] }, { securityContext: { tenant_id: 't1' } });
+          assert.deepStrictEqual(q.filters, [{ member: 'TicketMetricsView.tenantId', operator: 'equals', values: ['t1'] }]);
+          console.log('CUBE_SELF_CHECK_PASSED');
+          JS
           python3 evals/runners/run_trajectory_evals.py
 
   frontend:
@@ -32,6 +42,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+        with:
+          version: 9
       - uses: actions/setup-node@v4
         with:
           node-version: 22

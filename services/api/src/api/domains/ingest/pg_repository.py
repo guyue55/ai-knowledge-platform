@@ -319,6 +319,92 @@ class PgKnowledgeRepository:
                 "document_id": state.document_id if state else None,
             }
 
+    async def mark_job_failed(
+        self,
+        *,
+        tenant_id: str,
+        credential_id: str,
+        job_id: str,
+        error_message: str,
+    ) -> None:
+        """Worker 异常时将持久化任务标记为 failed 并写不可篡改审计告警，避免永久卡在 queued。"""
+        async with tenant_transaction(self._session_factory, tenant_id) as session:
+            await session.execute(
+                update(IngestJob)
+                .where(IngestJob.id == job_id, IngestJob.tenant_id == tenant_id)
+                .values(status="failed")
+            )
+            session.add(
+                AuditEvent(
+                    tenant_id=tenant_id,
+                    actor_id=credential_id,
+                    action="ingest:worker_failed",
+                    resource_type="ingest_job",
+                    resource_id=job_id,
+                    detail={"error": error_message[:500]},
+                )
+            )
+
+    async def update_document_acl(
+        self,
+        *,
+        tenant_id: str,
+        credential_id: str,
+        source_system: str,
+        external_id: str,
+        project_id: str,
+        folder_id: str | None,
+    ) -> dict[str, Any]:
+        """在租户 RLS 事务内原子更新文档与切片的容器归属，返回旧/新归属供 OpenFGA 同步。"""
+        async with tenant_transaction(self._session_factory, tenant_id) as session:
+            state = (
+                await session.execute(
+                    select(DocumentState).where(
+                        DocumentState.tenant_id == tenant_id,
+                        DocumentState.source_system == source_system,
+                        DocumentState.external_id == external_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if state is None or state.status == "deleted":
+                raise KeyError(f"Active document {source_system}/{external_id} not found")
+            doc = await session.get(Document, state.document_id)
+            if doc is None or doc.tenant_id != tenant_id:
+                raise KeyError(f"Document {state.document_id} not found")
+
+            old_project_id = doc.project_id
+            old_folder_id = doc.folder_id
+            doc.project_id = project_id
+            doc.folder_id = folder_id
+            await session.execute(
+                update(DocumentChunk)
+                .where(DocumentChunk.tenant_id == tenant_id, DocumentChunk.document_id == doc.id)
+                .values(project_id=project_id, folder_id=folder_id)
+            )
+            session.add(
+                AuditEvent(
+                    tenant_id=tenant_id,
+                    actor_id=credential_id,
+                    action="ingest:update_acl",
+                    resource_type="document",
+                    resource_id=doc.id,
+                    detail={
+                        "old_project_id": old_project_id,
+                        "old_folder_id": old_folder_id,
+                        "new_project_id": project_id,
+                        "new_folder_id": folder_id,
+                    },
+                )
+            )
+            return {
+                "status": "acl_updated",
+                "document_id": doc.id,
+                "old_project_id": old_project_id,
+                "old_folder_id": old_folder_id,
+                "project_id": project_id,
+                "folder_id": folder_id,
+            }
+
     async def delete_document(
         self,
         *,

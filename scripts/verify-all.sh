@@ -8,6 +8,8 @@ cd "$ROOT_DIR"
 echo "=== 1. Bash & Infra Config Checks ==="
 bash -n infra/postgres/01-init.sh
 bash -n infra/postgres/02-harden-grants.sh
+bash -n scripts/backup-and-restore-drill.sh
+bash -n scripts/run-taskiq-worker.sh
 python3 - <<'PY'
 import re, pathlib, yaml, xml.etree.ElementTree as ET
 root = pathlib.Path(".")
@@ -47,5 +49,8 @@ echo "=== 3. Backend Lint, Alembic RLS SQL & Pytest ==="
 
 echo "=== 4. Frontend Typecheck & Production Build ==="
 (cd apps/web && pnpm typecheck && pnpm build)
+
+echo "=== 5. Eval Datasets & Trajectories Integrity ==="
+python3 evals/runners/run_trajectory_evals.py
 
 echo "=== ALL_VERIFY_CHECKS_PASSED ==="

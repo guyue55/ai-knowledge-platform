@@ -189,32 +189,23 @@ async def ingest_single(
 
 
 @router.post("/batch", status_code=status.HTTP_207_MULTI_STATUS)
-def ingest_batch(
+async def ingest_batch(
     body: IngestBatchRequest,
     response: Response,
     credential: CredentialDep,
     svc: ServiceDep,
+    live_repo: LiveRepoDep,
+    live_fga: LiveFgaDep,
 ) -> dict[str, Any]:
+    """批量推送入库（207 Multi-Status）：逐条鉴权并复用单条生产异步/同步管线。"""
     response.status_code = status.HTTP_207_MULTI_STATUS
     results: list[dict[str, Any]] = []
     for item in body.items:
         try:
-            res = svc.ingest_one(
-                credential,
-                project_id=item.project_id,
-                folder_id=item.folder_id,
-                source_system=item.source_system,
-                external_id=item.external_id,
-                source_updated_at=item.source_updated_at,
-                title=item.title,
-                content=item.content,
-                storage_uri=item.storage_uri,
-                ingest_mode=item.ingest_mode,
-                authority_tier=item.authority_tier,
-                provenance=item.provenance,
-                metadata=item.metadata,
-            )
+            res = await ingest_single(item, credential, svc, live_repo, live_fga)
             results.append({"external_id": item.external_id, **res})
+        except HTTPException as exc:
+            results.append({"external_id": item.external_id, "status": "rejected", "error": str(exc.detail)})
         except (AuthorizationError, ValueError) as exc:
             results.append({"external_id": item.external_id, "status": "rejected", "error": str(exc)})
     return {"results": results}
@@ -250,14 +241,38 @@ async def delete_ingested(
 
 
 @router.put("/{source_system}/{external_id}/acl", status_code=status.HTTP_200_OK)
-def update_ingested_acl(
+async def update_ingested_acl(
     source_system: str,
     external_id: str,
     body: IngestAclUpdateRequest,
     credential: CredentialDep,
     svc: ServiceDep,
+    live_repo: LiveRepoDep,
+    live_fga: LiveFgaDep,
 ) -> dict[str, Any]:
     try:
+        if live_repo is not None:
+            authorize_ingest_action(
+                credential,
+                action="update_acl",
+                source_system=source_system,
+                project_id=body.project_id,
+            )
+            res = await live_repo.update_document_acl(
+                tenant_id=credential.tenant_id,
+                credential_id=credential.credential_id,
+                source_system=source_system,
+                external_id=external_id,
+                project_id=body.project_id,
+                folder_id=body.folder_id,
+            )
+            if live_fga is not None:
+                await live_fga.write_document_tuples(
+                    document_id=res["document_id"],
+                    project_id=body.project_id,
+                    folder_id=body.folder_id,
+                )
+            return res
         return svc.update_acl(
             credential,
             source_system=source_system,

@@ -54,46 +54,56 @@ async def execute_async_ingest(
     )
     repo = get_live_pg_repo()
     fga = get_live_openfga_client()
-    source_updated_at = datetime.fromisoformat(source_updated_at_iso)
+    try:
+        source_updated_at = datetime.fromisoformat(source_updated_at_iso)
 
-    dec = process_ingestion_record(
-        tenant_id=tenant_id,
-        document_id=f"tmp_{external_id}",
-        document_version=1,
-        title=title,
-        content=content,
-        ingest_mode=ingest_mode,
-        provenance=provenance,
-        metadata=metadata,
-    )
-    res = await repo.upsert_and_index(
-        tenant_id=tenant_id,
-        credential_id=credential_id,
-        project_id=project_id,
-        folder_id=folder_id,
-        source_system=source_system,
-        external_id=external_id,
-        source_updated_at=source_updated_at,
-        title=title,
-        ingest_mode=dec.resolved_mode,
-        authority_tier=authority_tier,
-        provenance=provenance,
-        metadata=dec.redacted_metadata,
-        prepared_status=dec.status,
-        prepared_chunks=[(c.chunk_id, c.heading_path, c.content) for c in dec.chunks],
-        existing_job_id=job_id,
-    )
-    if dec.status == "indexed" and "document_id" in res:
-        await fga.write_document_tuples(
-            document_id=res["document_id"],
+        dec = process_ingestion_record(
+            tenant_id=tenant_id,
+            document_id=f"tmp_{external_id}",
+            document_version=1,
+            title=title,
+            content=content,
+            ingest_mode=ingest_mode,
+            provenance=provenance,
+            metadata=metadata,
+        )
+        res = await repo.upsert_and_index(
+            tenant_id=tenant_id,
+            credential_id=credential_id,
             project_id=project_id,
             folder_id=folder_id,
+            source_system=source_system,
+            external_id=external_id,
+            source_updated_at=source_updated_at,
+            title=title,
+            ingest_mode=dec.resolved_mode,
+            authority_tier=authority_tier,
+            provenance=provenance,
+            metadata=dec.redacted_metadata,
+            prepared_status=dec.status,
+            prepared_chunks=[(c.chunk_id, c.heading_path, c.content) for c in dec.chunks],
+            existing_job_id=job_id,
         )
-    logger.info(
-        "[TASKIQ_WORKER] finished job_id=%s status=%s document_id=%s chunks=%s",
-        job_id,
-        res.get("status"),
-        res.get("document_id"),
-        res.get("chunk_count"),
-    )
-    return res
+        if dec.status == "indexed" and "document_id" in res:
+            await fga.write_document_tuples(
+                document_id=res["document_id"],
+                project_id=project_id,
+                folder_id=folder_id,
+            )
+        logger.info(
+            "[TASKIQ_WORKER] finished job_id=%s status=%s document_id=%s chunks=%s",
+            job_id,
+            res.get("status"),
+            res.get("document_id"),
+            res.get("chunk_count"),
+        )
+        return res
+    except Exception as exc:
+        logger.exception("[TASKIQ_WORKER] failed job_id=%s", job_id)
+        await repo.mark_job_failed(
+            tenant_id=tenant_id,
+            credential_id=credential_id,
+            job_id=job_id,
+            error_message=str(exc),
+        )
+        raise

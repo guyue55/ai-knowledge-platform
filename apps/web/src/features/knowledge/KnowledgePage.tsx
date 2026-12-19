@@ -866,15 +866,20 @@ export function KnowledgePage({
               </div>
             </div>
             {listMode === 'jobs' && (
-              loadingJobs ? (
+              loadingJobs && jobs.length === 0 ? (
                 <div className="py-6 text-center text-xs text-slate-400">正在加载入库记录…</div>
-              ) : jobs.length === 0 ? (
+              ) : !loadingJobs && jobs.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
                   暂无匹配的入库任务记录
                 </div>
               ) : (
                 <>
-                  <div className="overflow-x-auto">
+                  <div
+                    className={`overflow-x-auto transition-opacity duration-150 ${
+                      loadingJobs ? 'pointer-events-none opacity-60' : 'opacity-100'
+                    }`}
+                    aria-busy={loadingJobs}
+                  >
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-slate-100 text-slate-500">

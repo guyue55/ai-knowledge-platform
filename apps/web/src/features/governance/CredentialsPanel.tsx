@@ -212,10 +212,15 @@ export function CredentialsPanel({
               <th className="py-2 pl-3 text-right font-medium">操作</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
-            {loading ? (
+          <tbody
+            className={`divide-y divide-slate-100 transition-opacity duration-150 ${
+              loading && items.length > 0 ? 'pointer-events-none opacity-60' : 'opacity-100'
+            }`}
+            aria-busy={loading}
+          >
+            {loading && items.length === 0 ? (
               <tr><td colSpan={5} className="py-6 text-center text-slate-400">正在加载凭据…</td></tr>
-            ) : items.length === 0 ? (
+            ) : !loading && items.length === 0 ? (
               <tr><td colSpan={5} className="py-6 text-center text-slate-400">暂无接入凭据，可点击上方「生成接入凭据」创建</td></tr>
             ) : items.map((c) => (
               <tr key={c.id} className="hover:bg-slate-50/70">

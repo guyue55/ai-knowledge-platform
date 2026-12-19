@@ -86,7 +86,7 @@ export function ReviewPage({ token }: { token: string | undefined }) {
       {notice && <InlineNotice tone="success">{notice}</InlineNotice>}
 
       {actionError && <InlineNotice tone="error">{actionError}</InlineNotice>}
-      {loadStatus === 'loading' ? (
+      {loadStatus === 'loading' && visible.length === 0 ? (
         <p role="status" className="text-sm text-slate-500">正在加载审核记录…</p>
       ) : loadStatus === 'error' ? (
         <div role="alert" className="text-sm text-rose-700">
@@ -98,7 +98,12 @@ export function ReviewPage({ token }: { token: string | undefined }) {
           当前筛选条件下暂无审核记录
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div
+          className={`space-y-2.5 transition-opacity duration-150 ${
+            loadStatus === 'loading' ? 'pointer-events-none opacity-60' : 'opacity-100'
+          }`}
+          aria-busy={loadStatus === 'loading'}
+        >
           {visible.map((r) => (
             <div
               key={r.id}

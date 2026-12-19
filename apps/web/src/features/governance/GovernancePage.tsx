@@ -281,7 +281,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
                 setMemberError('');
                 setTargetUser('');
               }}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
+              className="h-8 rounded-lg border border-slate-300 bg-white px-3 text-xs"
             >
             <option value="">请选择知识库</option>
             {projects.map((p) => (
@@ -300,7 +300,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
               onChange={(e) => setTargetUser(e.target.value)}
               placeholder="目标用户名（例如 bob）"
               list="tenant-members-datalist"
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+              className="h-8 w-52 rounded-lg border border-slate-300 bg-white px-3 text-xs"
             />
             <datalist id="tenant-members-datalist">
               {directoryMembers.map((m) => (

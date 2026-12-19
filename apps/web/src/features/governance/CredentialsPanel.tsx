@@ -27,7 +27,7 @@ export function CredentialsPanel({
   const [createdKey, setCreatedKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [name, setName] = useState('');
-  const [sources, setSources] = useState('nexusflow_tickets');
+  const [sources, setSources] = useState('');
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -101,10 +101,10 @@ export function CredentialsPanel({
   };
 
   const sampleProjectId = selectedProjectId || projects[0]?.id || '<PROJECT_ID>';
-  const sampleSource = sources.split(',')[0]?.trim() || 'nexusflow_tickets';
+  const sampleSource = sources.split(',')[0]?.trim() || '<SOURCE_SYSTEM>';
   const curlSample = `curl -X POST ${window.location.origin}/api/v1/ingest \\
   -H "Content-Type: application/json" \\
-  -H "X-Ingest-Tenant: tenant_demo" \\
+  -H "X-Ingest-Tenant: <YOUR_TENANT_ID>" \\
   -H "X-Ingest-Key: ${createdKey || '<YOUR_AK_KEY>'}" \\
   -d '{
     "source_system": "${sampleSource}",
@@ -156,7 +156,7 @@ export function CredentialsPanel({
             <input
               value={sources}
               onChange={(e) => setSources(e.target.value)}
-              placeholder="例如 nexusflow_tickets"
+              placeholder="例如 ticket_sync（留空不限来源）"
               className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-normal text-slate-900"
             />
           </label>

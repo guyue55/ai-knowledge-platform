@@ -671,20 +671,24 @@ export function ModelsPage({ token }: { token?: string }) {
 
                   <div>
                     <div className="mb-1 flex items-center justify-between gap-2">
-                      <label className="font-medium text-slate-700">模型名称（支持手填或自动获取）</label>
-                      <button
-                        type="button"
-                        disabled={operationBusy || !form.base_url.trim()}
-                        onClick={() => void handleDiscover(mt)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-50"
-                      >
-                        {discovering === mt ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <RefreshCw className="h-3 w-3" />
-                        )}
-                        获取模型列表
-                      </button>
+                      <label className="font-medium text-slate-700">
+                        {mt === 'ocr' ? '服务标识（例如 mineru）' : '模型名称（支持手填或自动获取）'}
+                      </label>
+                      {mt !== 'ocr' && (
+                        <button
+                          type="button"
+                          disabled={operationBusy || !form.base_url.trim()}
+                          onClick={() => void handleDiscover(mt)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-50"
+                        >
+                          {discovering === mt ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <RefreshCw className="h-3 w-3" />
+                          )}
+                          获取模型列表
+                        </button>
+                      )}
                     </div>
                     <input
                       list={`models-datalist-${mt}`}

@@ -1,6 +1,7 @@
 """受控问答检索端点（OpenFGA 容器子树粗筛 + pg_bigm + BatchCheck + 引用溯源 + 拒答门控）。"""
 
 import json
+import os
 import re
 import uuid
 from collections.abc import AsyncIterator
@@ -107,17 +108,21 @@ async def _retrieve_authorized(
         allowed_docs = await fga.batch_check_documents(user.user_id, candidate_doc_ids)
         # 安全红线：仅对通过 OpenFGA BatchCheck 裁决的授权正文执行可选外部 Rerank
         authorized_chunks = [c for c in coarse if c.document_id in allowed_docs]
+        rerank_top_n = max(1, int(os.environ.get("RERANK_TOP_N", "10")))
+        rerank_pool = sorted(authorized_chunks, key=lambda c: c.base_score, reverse=True)[:rerank_top_n]
         rerank_map: dict[str, float] | None = None
-        if authorized_chunks:
+        if rerank_pool:
             scores = await rerank_documents(
                 query=q,
-                documents=[c.content for c in authorized_chunks],
+                documents=[c.content for c in rerank_pool],
                 config=model_cfgs["rerank"],
             )
             if scores is not None:
-                rerank_map = {c.chunk_id: scores[i] for i, c in enumerate(authorized_chunks)}
+                rerank_map = {c.chunk_id: scores[i] for i, c in enumerate(rerank_pool)}
+        # 若重排成功，仅在已重排候选池内排序，避免未重排尾部候选凭原始分反超
+        final_candidates = rerank_pool if rerank_map is not None else coarse
         return finalize_authorized_retrieval(
-            coarse,
+            final_candidates,
             batch_checked_doc_ids=allowed_docs,
             top_k=body.top_k,
             confidence_threshold=body.confidence_threshold,

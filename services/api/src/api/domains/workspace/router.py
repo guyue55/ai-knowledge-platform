@@ -515,6 +515,13 @@ async def delete_folder(
         # 复合外键 (tenant_id, project_id, folder_id) ON DELETE SET NULL 会连带清空 tenant_id，先解绑已逻辑删除文档
         await session.execute(
             text(
+                "UPDATE public.document_chunks SET folder_id = NULL "
+                "WHERE folder_id = :id AND tenant_id = :t"
+            ),
+            {"id": folder_id, "t": user.tenant_id},
+        )
+        await session.execute(
+            text(
                 "UPDATE public.documents SET folder_id = NULL "
                 "WHERE folder_id = :id AND tenant_id = :t AND status <> 'active'"
             ),

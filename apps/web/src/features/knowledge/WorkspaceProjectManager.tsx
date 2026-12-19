@@ -225,7 +225,7 @@ export function WorkspaceProjectManager({
                 value={createPublic ? 'public' : 'private'}
                 disabled={busy}
                 onChange={(event) => setCreatePublic(event.target.value === 'public')}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900"
               >
                 <option value="private">私密（仅被授权成员可见）</option>
                 <option value="public">空间内可见（全部成员可读）</option>
@@ -300,7 +300,7 @@ export function WorkspaceProjectManager({
                     <select
                       value={editingPublic ? 'public' : 'private'}
                       onChange={(event) => setEditingPublic(event.target.value === 'public')}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                      className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
                     >
                       <option value="private">私密（仅被授权成员可见）</option>
                       <option value="public">空间内可见（全部成员可读）</option>

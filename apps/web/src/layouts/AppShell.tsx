@@ -444,13 +444,7 @@ export function AppShell() {
         )}
 
         <main className="flex-1 p-4 md:p-6 overflow-x-hidden">
-          <div
-            className={`mx-auto ${
-              activeTab === 'chat' || activeTab === 'knowledge' || activeTab === 'wiki'
-                ? 'max-w-[1440px]'
-                : 'max-w-5xl'
-            }`}
-          >
+          <div className="mx-auto max-w-[1440px]">
             {auth.error && (
               <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
                 登录状态提示：{auth.error.message}

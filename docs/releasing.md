@@ -12,6 +12,10 @@
 4. `apps/web/package.json`（`"version"`）
 5. `services/api/src/api/main.py`（`FastAPI(..., version="...")`）
 
+同步更新锁文件中的本地包版本号（避免 `uv sync --frozen` 失败）：
+- `services/api/uv.lock`（`api-orchestrator`、`shared-py`）
+- `services/ingestion/uv.lock`（`ingestion-worker`、`shared-py`）
+
 校验命令：
 
 ```bash

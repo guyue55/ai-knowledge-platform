@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-20
+
+### 变更
+- **GitHub Pages 免费自动部署**：新增 `.github/workflows/pages.yml` 与 `site/` 静态门户，自动托管项目首页及交互式 OpenAPI 文档（`apps/web/openapi.json`）。
+- **GHCR 部署编排增强**：`infra/docker-compose.prod.yml` 为 `api`、`taskiq-worker` 与 `web` 增加 `image: ghcr.io/guyue55/ai-knowledge-platform/{api,web}:${APP_VERSION:-latest}`（保留 `build:` 回退）。
+- **CI / Release 工具链升级**：升级 `actions/checkout@v7`、`actions/setup-node@v7`、`astral-sh/setup-uv@v7`、`pnpm/action-setup@v6`，消除 Node.js 20 弃用警告。
+- **仓库元数据**：补齐 GitHub Homepage、11 个 Topics 及 `Release` / `Docs` 徽章。
+
 ## [0.1.0] - 2026-12-20
 
 首个公开基准版本，完整跑通企业级 AI-Native 多租户知识库、确定性分析、权限治理与开源工程化闭环。

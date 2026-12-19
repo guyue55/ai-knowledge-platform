@@ -4,6 +4,7 @@ set -euo pipefail
 # 全仓一键工程与安全回归验收脚本（涵盖静态语法、Cube 驱动、Alembic RLS、全量单测、前端构建）
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
+export UV_INDEX_URL="${UV_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}"
 
 echo "=== 1. Bash & Infra Config Checks ==="
 bash -n infra/postgres/01-init.sh

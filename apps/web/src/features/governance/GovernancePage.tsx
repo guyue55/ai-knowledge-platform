@@ -345,23 +345,38 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           ) : members.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-400">暂无成员记录</div>
           ) : (
-            members.map((m) => (
-              <div key={`${m.user_id}-${m.relation}`} className="flex items-center justify-between px-4 py-3 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium text-slate-800">{m.user_id}</span>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                    {RELATION_LABELS[m.relation] || m.relation}
-                  </span>
+            Object.entries(
+              members.reduce<Record<string, ('viewer' | 'editor' | 'admin')[]>>((acc, m) => {
+                (acc[m.user_id] ||= []).push(m.relation);
+                return acc;
+              }, {}),
+            ).map(([userId, relations]) => (
+              <div key={userId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-slate-800">{userId}</span>
+                  {relations.map((rel) => (
+                    <span
+                      key={rel}
+                      className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
+                    >
+                      {RELATION_LABELS[rel] || rel}
+                    </span>
+                  ))}
                 </div>
                 {isAdmin && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void changeMember('revoke', m.user_id, m.relation)}
-                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50"
-                  >
-                    <UserMinus className="h-3 w-3" /> 撤权
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {relations.map((rel) => (
+                      <button
+                        key={rel}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void changeMember('revoke', userId, rel)}
+                        className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        <UserMinus className="h-3 w-3" /> 撤{RELATION_LABELS[rel] || rel}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             ))

@@ -19,6 +19,7 @@ from api.auth.jwt import VerifiedUser
 from api.authz.openfga_client import OpenFGAAuthzClient
 from api.db.models import AuditEvent
 from api.domains.ingest.parser import (
+    IMAGE_EXTS,
     SUPPORTED_EXTS,
     ScannedDocumentError,
     UnsupportedFileError,
@@ -798,11 +799,15 @@ async def workspace_ingest_file(
             detail="文件不能为空且大小不能超过 10 MB",
         )
 
-    ocr_cfg = (
-        await load_tenant_model_configs(tenant_id=user.tenant_id, session_factory=sf)
-    )["ocr"]
-    mineru_url = ocr_cfg.base_url if ocr_cfg.enabled else ""
-    mineru_token = ocr_cfg.api_key if ocr_cfg.enabled else ""
+    mineru_url = ""
+    mineru_token = ""
+    if suffix in IMAGE_EXTS or suffix == ".pdf":
+        ocr_cfg = (
+            await load_tenant_model_configs(tenant_id=user.tenant_id, session_factory=sf)
+        )["ocr"]
+        if ocr_cfg.enabled:
+            mineru_url = ocr_cfg.base_url
+            mineru_token = ocr_cfg.api_key
 
     try:
         parsed = await asyncio.to_thread(

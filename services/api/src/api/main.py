@@ -42,6 +42,9 @@ from api.domains.workspace.router import (
 )
 from api.domains.workspace.router import router as workspace_router
 from api.mcp.router import (
+    discovery_router as mcp_discovery_router,
+)
+from api.mcp.router import (
     get_mcp_fga,
     get_mcp_repo,
     get_mcp_user,
@@ -66,6 +69,7 @@ app.include_router(analytics_router)
 app.include_router(workspace_router)
 app.include_router(governance_router)
 app.include_router(mcp_router)
+app.include_router(mcp_discovery_router)
 
 # 仅当配置真实 DATABASE_URL 时绑定生产运行时依赖，避免影响无库单测
 if os.environ.get("DATABASE_URL"):

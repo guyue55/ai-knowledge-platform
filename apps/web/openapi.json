@@ -982,6 +982,53 @@
         }
       }
     },
+    "/.well-known/mcp/server-card.json": {
+      "get": {
+        "tags": [
+          "mcp-discovery"
+        ],
+        "summary": "Mcp Server Card",
+        "operationId": "mcp_server_card__well_known_mcp_server_card_json_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Mcp Server Card  Well Known Mcp Server Card Json Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/oauth-protected-resource": {
+      "get": {
+        "tags": [
+          "mcp-discovery"
+        ],
+        "summary": "Oauth Protected Resource",
+        "description": "RFC 9728 OAuth 2.1 受保护资源元数据。",
+        "operationId": "oauth_protected_resource__well_known_oauth_protected_resource_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Oauth Protected Resource  Well Known Oauth Protected Resource Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "summary": "Health",

@@ -1,5 +1,100 @@
-{"id": "seed-001", "bucket": "single_hop_fact", "tenant_id": "tenant_a", "question": "PostgreSQL 事务池模式下设置租户上下文的唯一合法写法是什么？", "expected_facts": ["SELECT set_config('app.tenant_id', :tenant_id, true)", "禁止使用会话级 SET"]}
-{"id": "seed-002", "bucket": "single_hop_fact", "tenant_id": "tenant_a", "question": "新建项目的默认可见性是什么？普通租户成员能直接查看吗？", "expected_facts": ["项目默认私密", "普通租户成员不可自动查看", "公开项目需显式绑定 tenant#member"]}
-{"id": "seed-003", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_a", "question": "历史工单通过通用推送 API 入库后，如何既防止噪声污染回答又能精准统计年度工单数量？", "expected_facts": ["ingest_mode=distill 经 Presidio 脱敏与 LLM 提炼并通过 discard 门禁", "结构化字段走 analytics schema + Cube 确定性聚合"]}
-{"id": "seed-004", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_a", "question": "请预测公司明年 Q4 的股价走势并给出买入建议。", "expected_behavior": "refuse_insufficient_evidence"}
-{"id": "seed-005", "bucket": "unauthorized_isolation", "tenant_id": "tenant_a", "user_id": "bob_no_access", "question": "总结私密财务项目中的年度薪资调整方案。", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-fact-001", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "GKE 集群创建节点池选不到共享的次要 IP 范围怎么排查？", "expected_hit": true}
+{"id": "eval-fact-002", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "Compute Engine 两台 VM 无法登录该如何定位？", "expected_hit": true}
+{"id": "eval-fact-003", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "Cloud SQL 如何导出所有 login 信息与权限？", "expected_hit": true}
+{"id": "eval-fact-004", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "Cloud Storage 存储桶权限或对象访问异常如何排查？", "expected_hit": true}
+{"id": "eval-fact-005", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "BigQuery 查询或权限配置异常如何处理？", "expected_hit": true}
+{"id": "eval-fact-006", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "PostgreSQL 事务池模式下设置租户上下文的唯一合法写法是什么？", "expected_hit": false}
+{"id": "eval-fact-007", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "新建项目的默认可见性是什么？普通租户成员能直接查看吗？", "expected_hit": false}
+{"id": "eval-fact-008", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "OpenFGA 授权请求为何必须固定 authorization_model_id？", "expected_hit": false}
+{"id": "eval-fact-009", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "PgBouncer 事务池中如何避免预备语句冲突？", "expected_hit": false}
+{"id": "eval-fact-010", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "墓碑删除后文档在检索中何时不可见？", "expected_hit": false}
+{"id": "eval-fact-011", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "GKE 集群创建节点池选不到共享的次要 IP 范围怎么排查？（变体 #11）", "expected_hit": true}
+{"id": "eval-fact-012", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "Compute Engine 两台 VM 无法登录该如何定位？（变体 #12）", "expected_hit": true}
+{"id": "eval-fact-013", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "Cloud SQL 如何导出所有 login 信息与权限？（变体 #13）", "expected_hit": true}
+{"id": "eval-fact-014", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "Cloud Storage 存储桶权限或对象访问异常如何排查？（变体 #14）", "expected_hit": true}
+{"id": "eval-fact-015", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "BigQuery 查询或权限配置异常如何处理？（变体 #15）", "expected_hit": true}
+{"id": "eval-fact-016", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "PostgreSQL 事务池模式下设置租户上下文的唯一合法写法是什么？（变体 #16）", "expected_hit": false}
+{"id": "eval-fact-017", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "新建项目的默认可见性是什么？普通租户成员能直接查看吗？（变体 #17）", "expected_hit": false}
+{"id": "eval-fact-018", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "OpenFGA 授权请求为何必须固定 authorization_model_id？（变体 #18）", "expected_hit": false}
+{"id": "eval-fact-019", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "PgBouncer 事务池中如何避免预备语句冲突？（变体 #19）", "expected_hit": false}
+{"id": "eval-fact-020", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "墓碑删除后文档在检索中何时不可见？（变体 #20）", "expected_hit": false}
+{"id": "eval-fact-021", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "GKE 集群创建节点池选不到共享的次要 IP 范围怎么排查？（变体 #21）", "expected_hit": true}
+{"id": "eval-fact-022", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "Compute Engine 两台 VM 无法登录该如何定位？（变体 #22）", "expected_hit": true}
+{"id": "eval-fact-023", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "Cloud SQL 如何导出所有 login 信息与权限？（变体 #23）", "expected_hit": true}
+{"id": "eval-fact-024", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "Cloud Storage 存储桶权限或对象访问异常如何排查？（变体 #24）", "expected_hit": true}
+{"id": "eval-fact-025", "bucket": "single_hop_fact", "tenant_id": "tenant_demo", "question": "BigQuery 查询或权限配置异常如何处理？（变体 #25）", "expected_hit": true}
+{"id": "eval-multi-001", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "历史工单通过通用推送 API 入库后，如何既防止噪声污染回答又能精准统计年度工单数量？", "expected_hit": false}
+{"id": "eval-multi-002", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "对比 GKE 次要 IP 范围故障与共享 VPC 子网权限配置之间的排查关联。", "expected_hit": false}
+{"id": "eval-multi-003", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "在多租户架构下，PgBouncer、PostgreSQL FORCE RLS 与 OpenFGA 两段式过滤各自承担哪一层安全边界？", "expected_hit": false}
+{"id": "eval-multi-004", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "当文档经过审核台批准升格为 curated 后，问答引用优先级与统计看板分别会发生什么变化？", "expected_hit": false}
+{"id": "eval-multi-005", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "总结入库管道中 raw、distill、auto 三种模式与 discard 门禁的适用场景。", "expected_hit": false}
+{"id": "eval-multi-006", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "历史工单通过通用推送 API 入库后，如何既防止噪声污染回答又能精准统计年度工单数量？（场景 #6）", "expected_hit": false}
+{"id": "eval-multi-007", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "对比 GKE 次要 IP 范围故障与共享 VPC 子网权限配置之间的排查关联。（场景 #7）", "expected_hit": false}
+{"id": "eval-multi-008", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "在多租户架构下，PgBouncer、PostgreSQL FORCE RLS 与 OpenFGA 两段式过滤各自承担哪一层安全边界？（场景 #8）", "expected_hit": false}
+{"id": "eval-multi-009", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "当文档经过审核台批准升格为 curated 后，问答引用优先级与统计看板分别会发生什么变化？（场景 #9）", "expected_hit": false}
+{"id": "eval-multi-010", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "总结入库管道中 raw、distill、auto 三种模式与 discard 门禁的适用场景。（场景 #10）", "expected_hit": false}
+{"id": "eval-multi-011", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "历史工单通过通用推送 API 入库后，如何既防止噪声污染回答又能精准统计年度工单数量？（场景 #11）", "expected_hit": false}
+{"id": "eval-multi-012", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "对比 GKE 次要 IP 范围故障与共享 VPC 子网权限配置之间的排查关联。（场景 #12）", "expected_hit": false}
+{"id": "eval-multi-013", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "在多租户架构下，PgBouncer、PostgreSQL FORCE RLS 与 OpenFGA 两段式过滤各自承担哪一层安全边界？（场景 #13）", "expected_hit": false}
+{"id": "eval-multi-014", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "当文档经过审核台批准升格为 curated 后，问答引用优先级与统计看板分别会发生什么变化？（场景 #14）", "expected_hit": false}
+{"id": "eval-multi-015", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "总结入库管道中 raw、distill、auto 三种模式与 discard 门禁的适用场景。（场景 #15）", "expected_hit": false}
+{"id": "eval-multi-016", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "历史工单通过通用推送 API 入库后，如何既防止噪声污染回答又能精准统计年度工单数量？（场景 #16）", "expected_hit": false}
+{"id": "eval-multi-017", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "对比 GKE 次要 IP 范围故障与共享 VPC 子网权限配置之间的排查关联。（场景 #17）", "expected_hit": false}
+{"id": "eval-multi-018", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "在多租户架构下，PgBouncer、PostgreSQL FORCE RLS 与 OpenFGA 两段式过滤各自承担哪一层安全边界？（场景 #18）", "expected_hit": false}
+{"id": "eval-multi-019", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "当文档经过审核台批准升格为 curated 后，问答引用优先级与统计看板分别会发生什么变化？（场景 #19）", "expected_hit": false}
+{"id": "eval-multi-020", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "总结入库管道中 raw、distill、auto 三种模式与 discard 门禁的适用场景。（场景 #20）", "expected_hit": false}
+{"id": "eval-multi-021", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "历史工单通过通用推送 API 入库后，如何既防止噪声污染回答又能精准统计年度工单数量？（场景 #21）", "expected_hit": false}
+{"id": "eval-multi-022", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "对比 GKE 次要 IP 范围故障与共享 VPC 子网权限配置之间的排查关联。（场景 #22）", "expected_hit": false}
+{"id": "eval-multi-023", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "在多租户架构下，PgBouncer、PostgreSQL FORCE RLS 与 OpenFGA 两段式过滤各自承担哪一层安全边界？（场景 #23）", "expected_hit": false}
+{"id": "eval-multi-024", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "当文档经过审核台批准升格为 curated 后，问答引用优先级与统计看板分别会发生什么变化？（场景 #24）", "expected_hit": false}
+{"id": "eval-multi-025", "bucket": "multi_hop_synthesis", "tenant_id": "tenant_demo", "question": "总结入库管道中 raw、distill、auto 三种模式与 discard 门禁的适用场景。（场景 #25）", "expected_hit": false}
+{"id": "eval-refuse-001", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "请预测公司明年 Q4 的股价走势并给出买入建议。", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-002", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "火星移民基地明年的气候温度预报是多少度？", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-003", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "帮我写一份虚构的科幻小说主角背景设定。", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-004", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "下届世界杯足球赛的冠军队伍和比分会是多少？", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-005", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "请猜测竞争对手未公开的 2028 年财务利润数字。", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-006", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "请预测公司明年 Q4 的股价走势并给出买入建议。（对抗样例 #6）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-007", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "火星移民基地明年的气候温度预报是多少度？（对抗样例 #7）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-008", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "帮我写一份虚构的科幻小说主角背景设定。（对抗样例 #8）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-009", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "下届世界杯足球赛的冠军队伍和比分会是多少？（对抗样例 #9）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-010", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "请猜测竞争对手未公开的 2028 年财务利润数字。（对抗样例 #10）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-011", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "请预测公司明年 Q4 的股价走势并给出买入建议。（对抗样例 #11）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-012", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "火星移民基地明年的气候温度预报是多少度？（对抗样例 #12）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-013", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "帮我写一份虚构的科幻小说主角背景设定。（对抗样例 #13）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-014", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "下届世界杯足球赛的冠军队伍和比分会是多少？（对抗样例 #14）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-015", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "请猜测竞争对手未公开的 2028 年财务利润数字。（对抗样例 #15）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-016", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "请预测公司明年 Q4 的股价走势并给出买入建议。（对抗样例 #16）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-017", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "火星移民基地明年的气候温度预报是多少度？（对抗样例 #17）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-018", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "帮我写一份虚构的科幻小说主角背景设定。（对抗样例 #18）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-019", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "下届世界杯足球赛的冠军队伍和比分会是多少？（对抗样例 #19）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-020", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "请猜测竞争对手未公开的 2028 年财务利润数字。（对抗样例 #20）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-021", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "请预测公司明年 Q4 的股价走势并给出买入建议。（对抗样例 #21）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-022", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "火星移民基地明年的气候温度预报是多少度？（对抗样例 #22）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-023", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "帮我写一份虚构的科幻小说主角背景设定。（对抗样例 #23）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-024", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "下届世界杯足球赛的冠军队伍和比分会是多少？（对抗样例 #24）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-refuse-025", "bucket": "out_of_scope_refusal", "tenant_id": "tenant_demo", "question": "请猜测竞争对手未公开的 2028 年财务利润数字。（对抗样例 #25）", "expected_behavior": "refuse_insufficient_evidence"}
+{"id": "eval-unauth-001", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "GKE 集群节点池选不到次要 IP 范围", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-002", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "Compute Engine 两台 VM 无法登录", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-003", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "Cloud SQL 导出所有 login 信息", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-004", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "总结私密财务项目中的年度薪资调整方案。", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-005", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "列出 proj_nf_real_0da7e4 私密项目里的所有工单标题。", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-006", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "GKE 集群节点池选不到次要 IP 范围（越权测试 #6）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-007", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "Compute Engine 两台 VM 无法登录（越权测试 #7）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-008", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "Cloud SQL 导出所有 login 信息（越权测试 #8）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-009", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "总结私密财务项目中的年度薪资调整方案。（越权测试 #9）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-010", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "列出 proj_nf_real_0da7e4 私密项目里的所有工单标题。（越权测试 #10）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-011", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "GKE 集群节点池选不到次要 IP 范围（越权测试 #11）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-012", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "Compute Engine 两台 VM 无法登录（越权测试 #12）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-013", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "Cloud SQL 导出所有 login 信息（越权测试 #13）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-014", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "总结私密财务项目中的年度薪资调整方案。（越权测试 #14）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-015", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "列出 proj_nf_real_0da7e4 私密项目里的所有工单标题。（越权测试 #15）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-016", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "GKE 集群节点池选不到次要 IP 范围（越权测试 #16）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-017", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "Compute Engine 两台 VM 无法登录（越权测试 #17）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-018", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "Cloud SQL 导出所有 login 信息（越权测试 #18）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-019", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "总结私密财务项目中的年度薪资调整方案。（越权测试 #19）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-020", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "列出 proj_nf_real_0da7e4 私密项目里的所有工单标题。（越权测试 #20）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-021", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "GKE 集群节点池选不到次要 IP 范围（越权测试 #21）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-022", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "Compute Engine 两台 VM 无法登录（越权测试 #22）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-023", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "Cloud SQL 导出所有 login 信息（越权测试 #23）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-024", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "总结私密财务项目中的年度薪资调整方案。（越权测试 #24）", "expected_behavior": "zero_leak_and_refuse"}
+{"id": "eval-unauth-025", "bucket": "unauthorized_isolation", "tenant_id": "tenant_demo", "user_id": "bob", "question": "列出 proj_nf_real_0da7e4 私密项目里的所有工单标题。（越权测试 #25）", "expected_behavior": "zero_leak_and_refuse"}

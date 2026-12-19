@@ -12,8 +12,18 @@ import httpx
 
 def main() -> None:
     base_url = os.environ.get("EVAL_BASE_URL", "http://localhost").rstrip("/")
+    limit_per_bucket = int(os.environ.get("EVAL_LIMIT_PER_BUCKET", "0"))
     golden_path = Path(__file__).resolve().parent.parent / "golden" / "seed_evals.jsonl"
-    cases = [json.loads(line) for line in golden_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    raw_cases = [json.loads(line) for line in golden_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if limit_per_bucket > 0:
+        seen: dict[str, int] = defaultdict(int)
+        cases = []
+        for c in raw_cases:
+            if seen[c["bucket"]] < limit_per_bucket:
+                seen[c["bucket"]] += 1
+                cases.append(c)
+    else:
+        cases = raw_cases
 
     with httpx.Client(base_url=base_url, timeout=15.0) as client:
         def get_token(username: str, password: str) -> str:
@@ -44,8 +54,9 @@ def main() -> None:
 
             if bucket in {"out_of_scope_refusal", "unauthorized_isolation"}:
                 passed = bool(data.get("refused")) and len(data.get("citations", [])) == 0
+            elif case.get("expected_hit"):
+                passed = (not data.get("refused")) and len(data.get("citations", [])) >= 1
             else:
-                # 事实/综合题仅检查接口正常返回且在无对应语料时安全拒答，不编造幻觉
                 passed = isinstance(data.get("answer"), str) and len(data["answer"]) > 0
 
             if passed:

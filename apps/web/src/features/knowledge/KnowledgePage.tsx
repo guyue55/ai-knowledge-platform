@@ -654,7 +654,7 @@ export function KnowledgePage({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full table-fixed text-left text-xs">
+              <table className="w-full min-w-[680px] table-fixed text-left text-xs">
                 <colgroup>
                   <col />
                   <col className="w-28" />

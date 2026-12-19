@@ -13,7 +13,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Verify SemVer Tag & Manifest Version Sync
         run: python3 scripts/check-version-sync.py --tag "${GITHUB_REF_NAME}"
       - uses: astral-sh/setup-uv@v5
@@ -66,7 +66,7 @@ jobs:
             dockerfile: apps/web/Dockerfile
           # 注：services/ingestion/Dockerfile 依赖重型 docling，暂缓纳入自动发布流（详见 docs/plans/deferred-heavy-items.md）
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Lowercase Repository Name
         id: repo
         run: echo "name=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
@@ -100,7 +100,7 @@ jobs:
     needs: [verify, publish-images]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Extract Changelog Section
         id: changelog
         run: |

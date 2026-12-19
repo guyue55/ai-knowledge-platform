@@ -14,6 +14,10 @@ export function GovernancePage({ token }: { token: string | undefined }) {
   const [projectMembers, setProjectMembers] = useState<{ projectId: string; members: ProjectMember[]; isAdmin: boolean }>();
   const [auditLogs, setAuditLogs] = useState<AuditEventItem[]>([]);
   const [auditError, setAuditError] = useState('');
+  const [govTab, setGovTab] = useState<'members' | 'audit'>('members');
+  const [auditAction, setAuditAction] = useState('');
+  const [auditQuery, setAuditQuery] = useState('');
+  const [auditLimit, setAuditLimit] = useState(20);
   const [memberError, setMemberError] = useState('');
   const [projectError, setProjectError] = useState('');
   const [targetUser, setTargetUser] = useState('');
@@ -58,11 +62,18 @@ export function GovernancePage({ token }: { token: string | undefined }) {
     if (!token) return;
     const controller = new AbortController();
     setAuditError('');
-    void apiJson<{ items: AuditEventItem[] }>('/api/v1/governance/audit-logs?limit=20', token, { signal: controller.signal })
+    const params = new URLSearchParams({ limit: String(auditLimit) });
+    if (auditAction) params.set('action', auditAction);
+    if (auditQuery.trim()) params.set('q', auditQuery.trim());
+    void apiJson<{ items: AuditEventItem[] }>(
+      `/api/v1/governance/audit-logs?${params.toString()}`,
+      token,
+      { signal: controller.signal }
+    )
       .then((res) => { if (!controller.signal.aborted) setAuditLogs(res.items); })
       .catch(() => { if (!controller.signal.aborted) setAuditError('审计记录刷新失败。'); });
     return () => controller.abort();
-  }, [token, auditRefresh]);
+  }, [token, auditRefresh, auditLimit, auditAction, auditQuery]);
 
   const changeMember = async (action: 'grant' | 'revoke', uid: string, rel: ProjectMember['relation']) => {
     if (!projectId || !uid || !token || !isAdmin || busy) return;
@@ -96,6 +107,30 @@ export function GovernancePage({ token }: { token: string | undefined }) {
 
   return (
     <div className="space-y-4">
+      <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setGovTab('members')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+            govTab === 'members' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Shield className="h-3.5 w-3.5" />
+          成员与授权
+        </button>
+        <button
+          type="button"
+          onClick={() => setGovTab('audit')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+            govTab === 'audit' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <History className="h-3.5 w-3.5" />
+          操作审计日志
+        </button>
+      </div>
+
+      {govTab === 'members' && (
       <PanelCard className="p-5 space-y-4">
         <PageHeader
           title="知识库与成员权限管理"
@@ -191,10 +226,12 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           )}
         </div>
       </PanelCard>
+      )}
 
       {/* 操作审计日志 */}
+      {govTab === 'audit' && (
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
               <History className="h-4 w-4 text-indigo-600" />
@@ -204,13 +241,44 @@ export function GovernancePage({ token }: { token: string | undefined }) {
               运行角色仅具备 INSERT/SELECT 权限，禁止 UPDATE/DELETE 篡改历史记录
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setAuditRefresh((value) => value + 1)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-50"
-          >
-            <RefreshCw className="h-3 w-3" /> 刷新
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="筛选操作类型"
+              value={auditAction}
+              onChange={(e) => setAuditAction(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700"
+            >
+              <option value="">全部动作</option>
+              <option value="governance:">成员授/撤权</option>
+              <option value="project:">知识库变更</option>
+              <option value="document:">文档变更</option>
+              <option value="folder:">目录变更</option>
+              <option value="model:">模型配置</option>
+            </select>
+            <input
+              value={auditQuery}
+              onChange={(e) => setAuditQuery(e.target.value)}
+              placeholder="搜索主体/资源…"
+              className="w-36 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-700"
+            />
+            <select
+              aria-label="显示条数"
+              value={auditLimit}
+              onChange={(e) => setAuditLimit(Number(e.target.value))}
+              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
+            >
+              <option value={20}>20 条</option>
+              <option value={50}>50 条</option>
+              <option value={100}>100 条</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => setAuditRefresh((value) => value + 1)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-50"
+            >
+              <RefreshCw className="h-3 w-3" /> 刷新
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -254,6 +322,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           </table>
         </div>
       </section>
+      )}
     </div>
   );
 }

@@ -1,12 +1,16 @@
 # 暂缓重型项待办与资源评估
 
-> 更新日期：2026-12-19 · 基准提交：`main @ c8d5dad`
+> 更新日期：2026-12-19 · 基准提交：`main @ b9038c5`
 >
-> 原则：在出现明确业务场景与验收样本之前，不提前引入高体积镜像、常驻重服务或复杂运维依赖。
+> 原则：在出现明确业务场景与验收样本之前，不提前引入高体积镜像、常驻重服务或复杂运维依赖。本机当前根分区可用空间约 **16 GiB**（Docker 已占约 `6.09 GB` 镜像 + `2.52 GB` 卷 + `1.25 GB` 构建缓存）。
 
 ## 1. 复杂 PDF / 扫描件 OCR 与跨页表格解析
 
-- **现状**：API 环境已通过统一薄适配层 [parser.py](../../services/api/src/api/domains/ingest/parser.py) 接入轻量成熟组件（`markitdown[docx]`、`pdfplumber`、`beautifulsoup4` + `markdownify`、`charset_normalizer`），支持 `.md/.txt/.csv/.json/.html/.htm`、带文字层 `.pdf`（含表格与页码锚点）、`.docx` 与 GBK/GB18030 中文解码，并已启用扫描页判定（图片面积占比 ≥ 0.5 或字符数 < 10）；**扫描件 PDF OCR、独立图片 OCR 与跨页复杂合并表格仍待按需启用**。
+- **现状**：
+  - API 环境已通过统一薄适配层 [parser.py](../../services/api/src/api/domains/ingest/parser.py) 接入轻量成熟组件（`markitdown[docx]`、`pdfplumber`、`beautifulsoup4` + `markdownify`、`charset_normalizer`），支持 `.md/.txt/.csv/.json/.html/.htm`、带文字层 `.pdf`（含表格与页码锚点）、`.docx` 与 GBK/GB18030 中文解码，并已启用扫描页判定（图片面积占比 ≥ 0.5 或字符数 < 10）。
+  - **已补齐 Web 热配置与 MinerU 按需挂载通道**：Alembic `0012_ocr_model_type` + `ModelsPage.tsx`「文档 OCR / 扫描件解析（MinerU）」页签 + `POST {base}/file_parse` 调用与 fail-closed `422`（未配置 `MINERU_API_URL` / Web 未启用时拒绝并提示，无需重启 API 热生效）。
+  - **合并单元格实测记录**：在空测试库「测试」中上传含垂直合并 + 水平合并单元格的 `sla_merged_e2e.docx` 并完成 `POST /api/v1/qa/query` 实机问答（回答命中 `17 分钟`/`23 分钟`，`top_score=0.887`，测试文档已删除）；实测确认 **`markitdown[docx]` 底层 `mammoth` 会省略垂直合并行的首列，导致该行左移 1 列**，强对齐复杂表格/财务报表场景仍建议外挂 `MinerU` 或 `WeKnora DocReader`。
+  - **本地推理现状（无需 Ollama）**：本机未安装 Ollama 也无 Ollama 容器；当前 `tenant_demo` 的 Embedding 与 Rerank 均由 **`reranker-1`（Docker ONNX，端口 `11435`）** 承载（`jinaai/jina-embeddings-v2-base-zh` 768 维 + `BAAI/bge-reranker-base`），LLM 走免 Key 网关 `http://127.0.0.1:10100/v1`（`dsh-account/deepseek-flash`）。
 - **候选方案与空间/资源影响**：
   - **`MinerU` API（远程/独立部署）**：参考 `OpenViking` 的 `local`/`mineru`/`auto` 双策略做法，主 API 进程零额外重依赖，仅在扫描/复杂 PDF 时外呼。
   - **`WeKnora DocReader v0.9.1`**（MIT，已实测注册表 ARM64 压缩下载量）：**1,517.3 MiB**（仅 DocReader 镜像本身，不含主应用/UI/模型；其 `pdf_parser.py` 自身不跑 OCR，扫描页转图后交由主服务 VLM/OCR 处理）；解压后磁盘占用明显大于压缩层，常驻内存估算 1.5–3 GiB。

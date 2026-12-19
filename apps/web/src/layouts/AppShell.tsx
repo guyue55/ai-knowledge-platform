@@ -10,6 +10,8 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Shield,
   ShieldCheck,
@@ -29,14 +31,36 @@ import { WikiPage } from '../features/wiki/WikiPage';
 import { WorkspaceDocumentLink } from '../components/ui/WorkspaceDocumentLink';
 import { readWorkspaceLocation, workspaceHref, type WorkspaceView } from './workspaceLocation';
 
-const NAV_ITEMS: { key: WorkspaceView; label: string; icon: typeof MessageSquare }[] = [
-  { key: 'chat', label: 'AI 问答台', icon: MessageSquare },
-  { key: 'knowledge', label: '知识库', icon: Database },
-  { key: 'review', label: '知识审核', icon: ShieldCheck },
-  { key: 'analytics', label: '统计看板', icon: BarChart3 },
-  { key: 'governance', label: '成员与权限', icon: Shield },
-  { key: 'models', label: '模型配置', icon: Cpu },
+type NavGroup = {
+  title: string;
+  items: { key: WorkspaceView; label: string; icon: typeof MessageSquare }[];
+};
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    title: '日常工作',
+    items: [
+      { key: 'chat', label: 'AI 问答台', icon: MessageSquare },
+      { key: 'knowledge', label: '知识库', icon: Database },
+    ],
+  },
+  {
+    title: '质量与洞察',
+    items: [
+      { key: 'review', label: '知识审核', icon: ShieldCheck },
+      { key: 'analytics', label: '统计看板', icon: BarChart3 },
+    ],
+  },
+  {
+    title: '空间管理',
+    items: [
+      { key: 'governance', label: '成员与权限', icon: Shield },
+      { key: 'models', label: '模型配置', icon: Cpu },
+    ],
+  },
 ];
+
+const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 function isNavItemActive(itemKey: WorkspaceView, activeTab: WorkspaceView): boolean {
   if (itemKey === 'knowledge') {
@@ -67,6 +91,7 @@ export function AppShell() {
 
   const signIn = () => void auth.signinRedirect({ state: window.location.search });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -276,22 +301,60 @@ export function AppShell() {
       </header>
 
       <div className="flex flex-1 relative">
-        <aside className="hidden md:block w-56 shrink-0 border-r border-slate-200 bg-white p-3 space-y-1">
-          {NAV_ITEMS.map(({ key, label, icon: Icon }) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => navigate(key)}
-              className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition ${
-                isNavItemActive(key, activeTab)
-                  ? 'bg-slate-900 text-white font-medium shadow-sm'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {label}
-            </button>
-          ))}
+        <aside
+          className={`hidden md:flex shrink-0 flex-col justify-between border-r border-slate-200/80 bg-white py-3 transition-all duration-200 ${
+            sidebarCollapsed ? 'w-14 px-2' : 'w-56 px-3'
+          }`}
+        >
+          <nav className="space-y-4">
+            {NAV_GROUPS.map((group) => (
+              <div key={group.title} className="space-y-1">
+                {!sidebarCollapsed && (
+                  <div className="px-2.5 pb-0.5 text-[11px] font-medium tracking-wide text-slate-400">
+                    {group.title}
+                  </div>
+                )}
+                {group.items.map(({ key, label, icon: Icon }) => {
+                  const active = isNavItemActive(key, activeTab);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      title={sidebarCollapsed ? label : undefined}
+                      onClick={() => navigate(key)}
+                      className={`w-full flex items-center rounded-xl py-2 text-left text-[13px] transition ${
+                        sidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
+                      } ${
+                        active
+                          ? 'bg-indigo-50 text-indigo-700 font-medium'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      {!sidebarCollapsed && <span className="truncate">{label}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+          <button
+            type="button"
+            title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+            onClick={() => setSidebarCollapsed((prev) => !prev)}
+            className={`mt-4 flex items-center rounded-xl border border-slate-200/80 py-1.5 text-xs text-slate-500 hover:bg-slate-50 hover:text-slate-800 ${
+              sidebarCollapsed ? 'justify-center px-0' : 'gap-2 px-2.5'
+            }`}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-3.5 w-3.5" />
+            ) : (
+              <>
+                <PanelLeftClose className="h-3.5 w-3.5" />
+                <span>收起侧栏</span>
+              </>
+            )}
+          </button>
         </aside>
 
         {mobileNavOpen && (
@@ -335,8 +398,12 @@ export function AppShell() {
           </div>
         )}
 
-        <main className="flex-1 p-5 overflow-x-hidden">
-          <div className="mx-auto max-w-6xl">
+        <main className="flex-1 p-4 md:p-6 overflow-x-hidden">
+          <div
+            className={`mx-auto ${
+              activeTab === 'chat' || activeTab === 'wiki' ? 'max-w-[1440px]' : 'max-w-5xl'
+            }`}
+          >
             {auth.error && (
               <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
                 登录状态提示：{auth.error.message}

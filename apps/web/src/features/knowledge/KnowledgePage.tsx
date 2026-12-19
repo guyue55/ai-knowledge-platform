@@ -59,6 +59,21 @@ export function KnowledgePage({
   const [movingDocId, setMovingDocId] = useState<string | null>(null);
   const [moveTargetProjectId, setMoveTargetProjectId] = useState('');
   const [moveBusy, setMoveBusy] = useState(false);
+  const [moveError, setMoveError] = useState('');
+  const [moveBanner, setMoveBanner] = useState('');
+
+  useEffect(() => {
+    if (!movingDocId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !moveBusy) {
+        setMovingDocId(null);
+        setMoveTargetProjectId('');
+        setMoveError('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [movingDocId, moveBusy]);
   const [listMode, setListMode] = useState<'docs' | 'jobs'>('docs');
   const [jobs, setJobs] = useState<{
     id: string; source_system: string; external_id: string; generation: number;
@@ -243,6 +258,7 @@ export function KnowledgePage({
   const handleMove = async (docId: string) => {
     if (!token || !moveTargetProjectId) return;
     setMoveBusy(true);
+    setMoveError('');
     try {
       await apiJson(`/api/v1/workspace/documents/${encodeURIComponent(docId)}/move`, token, {
         method: 'PUT',
@@ -250,10 +266,10 @@ export function KnowledgePage({
       });
       setMovingDocId(null);
       setMoveTargetProjectId('');
-      setIngestBanner('已移动文档并同步更新访问权限。');
+      setMoveBanner('已移动文档并同步更新访问权限。');
       await loadData(searchQ);
     } catch (err) {
-      setIngestBanner(err instanceof Error ? err.message : '移动失败，请稍后重试。');
+      setMoveError(err instanceof Error ? err.message : '移动失败，请稍后重试。');
     } finally {
       setMoveBusy(false);
     }
@@ -382,12 +398,25 @@ export function KnowledgePage({
       )}
 
       {listError && <p role="alert" className="text-sm text-rose-700">文档加载失败，请重新筛选。</p>}
+      {moveBanner && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+          <span>{moveBanner}</span>
+          <button
+            type="button"
+            aria-label="关闭提示"
+            onClick={() => setMoveBanner('')}
+            className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
       {/* 2. 已授权文档管理表 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
             <FileText className="h-4 w-4 text-indigo-600" />
-            已授权知识库文档（{docs.length}）
+            已授权知识库文档（{docTotal}）
           </div>
           <form
             onSubmit={(e) => {
@@ -502,6 +531,7 @@ export function KnowledgePage({
                               onClick={() => {
                                 setMovingDocId(d.id);
                                 setMoveTargetProjectId('');
+                                setMoveError('');
                               }}
                               className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
                             >
@@ -663,6 +693,7 @@ export function KnowledgePage({
           if (moveBusy) return;
           setMovingDocId(null);
           setMoveTargetProjectId('');
+          setMoveError('');
         };
         return (
           <div
@@ -705,7 +736,10 @@ export function KnowledgePage({
                     aria-label="选择目标知识库"
                     value={moveTargetProjectId}
                     disabled={moveBusy}
-                    onChange={(e) => setMoveTargetProjectId(e.target.value)}
+                    onChange={(e) => {
+                      setMoveTargetProjectId(e.target.value);
+                      setMoveError('');
+                    }}
                     className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-normal text-slate-900"
                   >
                     <option value="">请选择目标知识库</option>
@@ -718,6 +752,11 @@ export function KnowledgePage({
                       ))}
                   </select>
                 </label>
+                {moveError && (
+                  <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                    {moveError}
+                  </p>
+                )}
               </div>
               <div className="flex justify-end gap-2 pt-1">
                 <button

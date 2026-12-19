@@ -1,0 +1,62 @@
+# 生产全容器化切流覆盖编排（与 infra/docker-compose.yml 叠加使用，消除 host.docker.internal 依赖）
+# 用法：docker compose --env-file infra/.env -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d --build
+
+services:
+  caddy:
+    volumes:
+      - ./caddy/Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      api:
+        condition: service_started
+      web:
+        condition: service_started
+
+  api:
+    build:
+      context: ..
+      dockerfile: services/api/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+asyncpg://app_runtime:${APP_RUNTIME_PASSWORD}@pgbouncer:5432/app_db
+      OPENFGA_API_URL: http://openfga:8080
+      OPENFGA_PRESHARED_KEYS: ${OPENFGA_PRESHARED_KEYS}
+      OIDC_JWKS_URL: http://keycloak:8080/auth/realms/ai-kb/protocol/openid-connect/certs
+      OIDC_ISSUER: https://${PUBLIC_DOMAIN}/auth/realms/ai-kb
+      OIDC_CLIENT_ID: ai-kb-web
+      VALKEY_URL: redis://valkey:6379/0
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      openfga:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    restart: unless-stopped
+
+  taskiq-worker:
+    build:
+      context: ..
+      dockerfile: services/api/Dockerfile
+    command: ["taskiq", "worker", "api.tasks.ingest_worker:broker", "--workers", "2"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://app_runtime:${APP_RUNTIME_PASSWORD}@pgbouncer:5432/app_db
+      OPENFGA_API_URL: http://openfga:8080
+      OPENFGA_PRESHARED_KEYS: ${OPENFGA_PRESHARED_KEYS}
+      VALKEY_URL: redis://valkey:6379/0
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      openfga:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped

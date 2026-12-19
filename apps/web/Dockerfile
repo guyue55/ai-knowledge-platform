@@ -7,5 +7,6 @@ COPY apps/web ./
 RUN pnpm typecheck && pnpm build
 
 FROM caddy:2.9.1-alpine
-COPY --from=builder /app/dist /srv
+COPY --from=builder /app/dist /srv/web
 EXPOSE 80
+CMD ["caddy", "file-server", "--root", "/srv/web", "--listen", ":80"]

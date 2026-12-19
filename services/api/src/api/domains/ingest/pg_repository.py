@@ -1,5 +1,6 @@
 """基于 PostgreSQL 17 + PgBouncer (SET LOCAL RLS) + pg_bigm 的真实入库与检索仓储。"""
 
+import re
 import uuid
 from datetime import datetime
 from typing import Any
@@ -470,8 +471,13 @@ class PgKnowledgeRepository:
         if not proj_list and not folder_list:
             return []
 
-        q_vec, _ = await embed_text(query.strip())
+        q_clean = query.strip()
+        q_vec, _ = await embed_text(q_clean)
         q_vec_lit = format_pgvector(q_vec)
+        # 提取高信息密度词元（>=2字符英文/数字实体词，如 GKE、BigQuery、Compute、Engine、VM、SQL）用于精准实体加权
+        entity_terms = sorted(
+            {t.lower() for t in re.findall(r"[A-Za-z][A-Za-z0-9_-]{1,24}", q_clean)}
+        )[:8]
 
         async with tenant_transaction(self._session_factory, tenant_id) as session:
             sql = text(
@@ -489,6 +495,13 @@ class PgKnowledgeRepository:
                     GREATEST(
                         bigm_similarity(c.content, :q),
                         CASE WHEN c.content ILIKE ('%' || :q || '%') THEN 0.85 ELSE 0.0 END,
+                        CASE WHEN cardinality(CAST(:terms AS text[])) > 0
+                             THEN (
+                                 SELECT count(*)::float / cardinality(CAST(:terms AS text[])) * 0.72
+                                 FROM unnest(CAST(:terms AS text[])) AS kw
+                                 WHERE c.content ILIKE ('%' || kw || '%')
+                             )
+                             ELSE 0.0 END,
                         CASE WHEN c.embedding IS NOT NULL
                              THEN GREATEST(0.0, 1.0 - (c.embedding <=> CAST(:qvec AS vector)))
                              ELSE 0.0 END
@@ -513,8 +526,9 @@ class PgKnowledgeRepository:
                 await session.execute(
                     sql,
                     {
-                        "q": query.strip(),
+                        "q": q_clean,
                         "qvec": q_vec_lit,
+                        "terms": entity_terms,
                         "project_ids": proj_list,
                         "folder_ids": folder_list,
                         "lim": limit,

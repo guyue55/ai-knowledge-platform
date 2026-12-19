@@ -13,4 +13,4 @@ FROM python:3.12-slim-bookworm
 WORKDIR /app/services/ingestion
 COPY --from=builder /app/services/ingestion/.venv /app/services/ingestion/.venv
 ENV PATH="/app/services/ingestion/.venv/bin:$PATH"
-CMD ["python", "-c", "import ingestion; print('ingestion-worker ready')"]
+CMD ["taskiq", "worker", "ingestion.worker:broker", "--workers", "2"]

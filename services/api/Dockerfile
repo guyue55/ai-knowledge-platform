@@ -14,7 +14,8 @@ RUN uv sync --frozen --no-dev --no-editable
 FROM python:3.12-slim-bookworm
 WORKDIR /app/services/api
 COPY --from=builder /app/services/api/.venv /app/services/api/.venv
-COPY --from=builder /app/services/api/alembic.ini /app/services/api/migrations ./
+COPY --from=builder /app/services/api/alembic.ini ./alembic.ini
+COPY --from=builder /app/services/api/migrations ./migrations
 ENV PATH="/app/services/api/.venv/bin:$PATH"
 EXPOSE 8000
 CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]

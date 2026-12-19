@@ -14,6 +14,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.auth.jwt import VerifiedUser
+from api.auth.keycloak_admin import (
+    KeycloakAdminClient,
+    KeycloakAdminError,
+    KeycloakAdminNotConfigured,
+    KeycloakTenantMismatch,
+)
 from api.authz.openfga_client import OpenFGAAuthzClient
 
 router = APIRouter(prefix="/api/v1/governance", tags=["governance"])
@@ -33,6 +39,16 @@ class TenantMemberCreateRequest(BaseModel):
     display_name: str = Field(default="", max_length=200)
     email: str = Field(default="", max_length=256)
     role: Literal["admin", "member"] = "member"
+    create_login_account: bool = False
+    initial_password: str | None = Field(default=None, max_length=128)
+    temporary_password: bool = True
+
+
+class TenantMemberResetPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    new_password: str = Field(min_length=8, max_length=128)
+    temporary: bool = True
 
 
 class TenantMemberUpdateRequest(BaseModel):
@@ -264,7 +280,9 @@ async def list_tenant_members(
                 )
             )
         ).mappings().all()
+    kc = KeycloakAdminClient()
     return {
+        "account_management_enabled": kc.is_configured,
         "items": [
             {
                 "user_id": str(r["user_id"]),
@@ -291,6 +309,27 @@ async def add_tenant_member(
     target_uid = body.user_id.strip()
     if not target_uid:
         raise HTTPException(status_code=422, detail="user_id 不能为空")
+    account_created = False
+    if body.create_login_account:
+        if not (body.initial_password or "").strip():
+            raise HTTPException(status_code=422, detail="创建登录账号时必须填写初始密码（至少 8 位）")
+        kc = KeycloakAdminClient()
+        try:
+            await kc.create_user(
+                username=target_uid,
+                email=body.email.strip(),
+                display_name=body.display_name.strip() or target_uid,
+                password=body.initial_password.strip(),  # type: ignore[union-attr]
+                tenant_id=user.tenant_id,
+                temporary=body.temporary_password,
+            )
+            account_created = True
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except KeycloakAdminNotConfigured as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except KeycloakAdminError as exc:
+            raise HTTPException(status_code=409 if "已存在" in str(exc) else 502, detail=str(exc)) from exc
     tenant_obj = f"tenant:{user.tenant_id}"
     try:
         await fga.grant_relation(user_id=target_uid, relation=body.role, object_ref=tenant_obj)
@@ -323,10 +362,23 @@ async def add_tenant_member(
                 "t": user.tenant_id,
                 "a": f"user:{user.user_id}",
                 "uid": target_uid,
-                "detail": json.dumps({"role": body.role, "email": body.email.strip()}, ensure_ascii=False),
+                "detail": json.dumps(
+                    {
+                        "role": body.role,
+                        "email": body.email.strip(),
+                        "account_created": account_created,
+                    },
+                    ensure_ascii=False,
+                ),
             },
         )
-    return {"user_id": target_uid, "display_name": body.display_name.strip() or target_uid, "role": body.role, "status": "active"}
+    return {
+        "user_id": target_uid,
+        "display_name": body.display_name.strip() or target_uid,
+        "role": body.role,
+        "status": "active",
+        "account_created": account_created,
+    }
 
 
 @router.patch("/tenant-members/{target_user_id}")
@@ -381,6 +433,21 @@ async def update_tenant_member(
             ),
             {"dn": new_dn, "em": new_em, "r": new_role, "st": new_status, "u": target_user_id},
         )
+        kc_synced: bool | None = None
+        if body.status is not None and body.status != str(existing["status"]):
+            kc = KeycloakAdminClient()
+            if kc.is_configured:
+                try:
+                    await kc.set_user_enabled(
+                        username=target_user_id,
+                        tenant_id=user.tenant_id,
+                        enabled=(new_status == "active"),
+                    )
+                    kc_synced = True
+                except KeycloakTenantMismatch as exc:
+                    raise HTTPException(status_code=403, detail=str(exc)) from exc
+                except KeycloakAdminError:
+                    kc_synced = False
         await session.execute(
             text(
                 "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
@@ -390,10 +457,59 @@ async def update_tenant_member(
                 "t": user.tenant_id,
                 "a": f"user:{user.user_id}",
                 "uid": target_user_id,
-                "detail": json.dumps({"role": new_role, "status": new_status}, ensure_ascii=False),
+                "detail": json.dumps({"role": new_role, "status": new_status, "kc_synced": kc_synced}, ensure_ascii=False),
             },
         )
-    return {"user_id": target_user_id, "display_name": new_dn, "email": new_em, "role": new_role, "status": new_status}
+    return {
+        "user_id": target_user_id,
+        "display_name": new_dn,
+        "email": new_em,
+        "role": new_role,
+        "status": new_status,
+        "kc_synced": kc_synced,
+    }
+
+
+@router.post("/tenant-members/{target_user_id}/reset-password")
+async def reset_tenant_member_password(
+    target_user_id: str,
+    body: TenantMemberResetPasswordRequest,
+    user: GovUserDep,
+    sf: GovSfDep,
+    fga: GovFgaDep,
+) -> dict[str, Any]:
+    """重置本空间成员的 Keycloak 登录密码（严格校验 tenant_id 归属，防止跨租户操作）。"""
+    await _require_tenant_admin(user, fga)
+    kc = KeycloakAdminClient()
+    try:
+        await kc.reset_password(
+            username=target_user_id,
+            tenant_id=user.tenant_id,
+            new_password=body.new_password,
+            temporary=body.temporary,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except KeycloakAdminNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except KeycloakTenantMismatch as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except KeycloakAdminError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        await session.execute(
+            text(
+                "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
+                "VALUES (:t, :a, 'member:reset_password', 'tenant_member', :uid, CAST(:detail AS jsonb))"
+            ),
+            {
+                "t": user.tenant_id,
+                "a": f"user:{user.user_id}",
+                "uid": target_user_id,
+                "detail": json.dumps({"temporary": body.temporary}, ensure_ascii=False),
+            },
+        )
+    return {"status": "password_reset", "user_id": target_user_id, "temporary": body.temporary}
 
 
 @router.delete("/tenant-members/{target_user_id}")

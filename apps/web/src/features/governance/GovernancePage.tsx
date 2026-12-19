@@ -17,6 +17,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'member:add': '添加空间成员',
   'member:update': '更新成员信息',
   'member:remove': '移出空间成员',
+  'member:reset_password': '重置成员密码',
   'credential:create': '创建接入凭据',
   'credential:revoke': '吊销接入凭据',
   'project:creation_requested': '申请创建知识库',

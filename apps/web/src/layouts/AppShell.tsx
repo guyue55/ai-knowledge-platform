@@ -31,13 +31,19 @@ import { readWorkspaceLocation, workspaceHref, type WorkspaceView } from './work
 
 const NAV_ITEMS: { key: WorkspaceView; label: string; icon: typeof MessageSquare }[] = [
   { key: 'chat', label: 'AI 问答台', icon: MessageSquare },
-  { key: 'knowledge', label: '知识沉淀与管理', icon: Database },
-  { key: 'wiki', label: '在线 Wiki', icon: BookMarked },
-  { key: 'review', label: '知识审核台', icon: ShieldCheck },
-  { key: 'analytics', label: '确定性统计看板', icon: BarChart3 },
-  { key: 'governance', label: '权限与成员治理', icon: Shield },
-  { key: 'models', label: '模型与服务配置', icon: Cpu },
+  { key: 'knowledge', label: '知识库', icon: Database },
+  { key: 'review', label: '知识审核', icon: ShieldCheck },
+  { key: 'analytics', label: '统计看板', icon: BarChart3 },
+  { key: 'governance', label: '成员与权限', icon: Shield },
+  { key: 'models', label: '模型配置', icon: Cpu },
 ];
+
+function isNavItemActive(itemKey: WorkspaceView, activeTab: WorkspaceView): boolean {
+  if (itemKey === 'knowledge') {
+    return activeTab === 'knowledge' || activeTab === 'wiki';
+  }
+  return itemKey === activeTab;
+}
 
 export function AppShell() {
   const auth = useAuth();
@@ -277,7 +283,7 @@ export function AppShell() {
               type="button"
               onClick={() => navigate(key)}
               className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition ${
-                activeTab === key
+                isNavItemActive(key, activeTab)
                   ? 'bg-slate-900 text-white font-medium shadow-sm'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
@@ -316,7 +322,7 @@ export function AppShell() {
                     setMobileNavOpen(false);
                   }}
                   className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition ${
-                    activeTab === key
+                    isNavItemActive(key, activeTab)
                       ? 'bg-slate-900 text-white font-medium shadow-sm'
                       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                   }`}
@@ -352,7 +358,9 @@ export function AppShell() {
             )}
             {activeTab !== 'chat' && !token && (
               <section aria-label="登录后继续" className="rounded-2xl border border-slate-200 bg-white p-6">
-                <h1 className="font-semibold">{NAV_ITEMS.find(({ key }) => key === activeTab)?.label}</h1>
+                <h1 className="font-semibold">
+                  {activeTab === 'wiki' ? '知识库 · 阅读与手册' : NAV_ITEMS.find(({ key }) => key === activeTab)?.label}
+                </h1>
                 <p className="mt-2 text-sm text-slate-600">
                   {auth.isLoading ? '正在检查登录态…' : '登录后查看此工作台。'}
                 </p>
@@ -361,6 +369,34 @@ export function AppShell() {
                     className="mt-3 rounded-lg bg-slate-900 px-3 py-2 text-sm text-white">立即登录</button>
                 )}
               </section>
+            )}
+            {token && (activeTab === 'knowledge' || activeTab === 'wiki') && (
+              <div className="mb-4 inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => navigate('knowledge')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+                    activeTab === 'knowledge'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <Database className="h-3.5 w-3.5" />
+                  文档与空间
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('wiki')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+                    activeTab === 'wiki'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <BookMarked className="h-3.5 w-3.5" />
+                  阅读与手册
+                </button>
+              </div>
             )}
             {token && activeTab === 'knowledge' && (
               <KnowledgePage

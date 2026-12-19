@@ -145,6 +145,18 @@ export function ModelsPage({ token }: { token?: string }) {
   const [reindexing, setReindexing] = useState(false);
   const [reindexMsg, setReindexMsg] = useState<string | null>(null);
 
+  const operationBusy = loading || saving !== null || testing !== null || reindexing;
+  const savedEmbedding = data?.models.embedding;
+  const embedding = forms.embedding;
+  // 重建读取服务端已保存配置，不能把表单草稿当成重建目标。
+  const embeddingDirty = Boolean(savedEmbedding && (
+    embedding.provider !== savedEmbedding.provider || embedding.base_url.trim() !== savedEmbedding.base_url ||
+    embedding.model_name.trim() !== savedEmbedding.model_name || embedding.enabled !== savedEmbedding.enabled ||
+    embedding.api_key.trim() || embedding.clear_api_key
+  ));
+  const canReindex = Boolean(savedEmbedding && !operationBusy && !embeddingDirty);
+
+
   const loadConfigs = useCallback(async () => {
     if (!token) return;
     setLoading(true);
@@ -179,6 +191,7 @@ export function ModelsPage({ token }: { token?: string }) {
         },
       });
     } catch (e) {
+      setData(null);
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
@@ -195,10 +208,11 @@ export function ModelsPage({ token }: { token?: string }) {
       [mt]: { ...prev[mt], [key]: value },
     }));
     setSaveNotice((prev) => ({ ...prev, [mt]: undefined }));
+    setTestResults((prev) => ({ ...prev, [mt]: undefined }));
   };
 
   const handleTest = async (mt: ModelType) => {
-    if (!token) return;
+    if (!token || operationBusy || !data) return;
     const f = forms[mt];
     setTesting(mt);
     setTestResults((prev) => ({ ...prev, [mt]: undefined }));
@@ -225,7 +239,7 @@ export function ModelsPage({ token }: { token?: string }) {
   };
 
   const handleSave = async (mt: ModelType) => {
-    if (!token) return;
+    if (!token || operationBusy || !data) return;
     const f = forms[mt];
     setSaving(mt);
     setError(null);
@@ -252,7 +266,7 @@ export function ModelsPage({ token }: { token?: string }) {
   };
 
   const handleReindex = async () => {
-    if (!token) return;
+    if (!token || !canReindex) return;
     setReindexing(true);
     setReindexMsg(null);
     setError(null);
@@ -264,7 +278,7 @@ export function ModelsPage({ token }: { token?: string }) {
         latency_ms: number;
       }>('/api/v1/models/reindex', token, { method: 'POST' });
       setReindexMsg(
-        `重建完成：使用 ${res.embedding_model}，扫描 ${res.total_chunks} 条切片，更新 ${res.updated_chunks} 条（耗时 ${res.latency_ms} ms）。`
+        `重建结果：使用 ${res.embedding_model}，扫描 ${res.total_chunks} 条切片，更新 ${res.updated_chunks} 条（耗时 ${res.latency_ms} ms）。`
       );
       await loadConfigs();
     } catch (e) {
@@ -297,7 +311,7 @@ export function ModelsPage({ token }: { token?: string }) {
         <button
           type="button"
           onClick={() => void loadConfigs()}
-          disabled={loading}
+          disabled={operationBusy}
           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -320,13 +334,13 @@ export function ModelsPage({ token }: { token?: string }) {
               当前租户向量索引分布
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              更换 Embedding 模型后，新旧向量按模型名严格隔离不会混算；点击右侧按钮可将全部活跃知识切片重建为当前模型向量。
+              重建使用服务端已保存的向量模型。检索只使用配置匹配的索引。
             </p>
           </div>
           <button
             type="button"
             onClick={() => void handleReindex()}
-            disabled={reindexing}
+            disabled={!canReindex}
             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-xs hover:bg-indigo-700 disabled:opacity-60"
           >
             {reindexing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
@@ -334,11 +348,15 @@ export function ModelsPage({ token }: { token?: string }) {
           </button>
         </div>
 
+        {embeddingDirty && <p role="status" className="mt-3 text-sm text-amber-800">
+          向量模型有未保存的修改。保存或刷新配置后才能重建。
+        </p>}
+
         {data && data.stale_chunks > 0 && (
           <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
             <span>
-              检测到 <strong>{data.stale_chunks}</strong> 条活跃切片仍使用旧向量模型，建议点击上方「一键重建向量索引」以启用新模型语义召回。
+              检测到 <strong>{data.stale_chunks}</strong> 条活跃切片仍使用旧向量模型，建议点击上方「一键重建向量索引」，完成后核对索引分布。
             </span>
           </div>
         )}
@@ -385,7 +403,7 @@ export function ModelsPage({ token }: { token?: string }) {
           const notice = saveNotice[mt];
 
           return (
-            <div key={mt} className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <fieldset key={mt} disabled={operationBusy || !data} className="min-w-0 flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -404,6 +422,8 @@ export function ModelsPage({ token }: { token?: string }) {
                       key={p.label}
                       type="button"
                       onClick={() => {
+                        setTestResults((prev) => ({ ...prev, [mt]: undefined }));
+                        setSaveNotice((prev) => ({ ...prev, [mt]: undefined }));
                         setForms((prev) => ({
                           ...prev,
                           [mt]: {
@@ -544,7 +564,7 @@ export function ModelsPage({ token }: { token?: string }) {
                   保存热生效
                 </button>
               </div>
-            </div>
+            </fieldset>
           );
         })}
       </div>

@@ -646,7 +646,7 @@ export function ModelsPage({ token }: { token?: string }) {
                     <select
                       value={form.provider}
                       onChange={(e) => updateField(mt, 'provider', e.target.value as ProviderType)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-indigo-400"
+                      className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 outline-none focus:border-indigo-400"
                     >
                       {PROTOCOL_OPTIONS[mt].map((opt) => (
                         <option key={opt.value} value={opt.value}>

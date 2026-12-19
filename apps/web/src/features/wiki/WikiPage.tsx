@@ -362,7 +362,7 @@ export function WikiPage({
                 <fieldset disabled={saving} className="grid gap-3">
                   <label className="grid gap-1 text-sm">目标知识库
                     <select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: event.target.value })}
-                      className="rounded-lg border border-slate-300 p-2" required>
+                      className="h-9 rounded-lg border border-slate-300 px-3" required>
                       <option value="">请选择可写知识库</option>
                       {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
                     </select>

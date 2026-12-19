@@ -172,7 +172,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
               aria-label="筛选知识库范围"
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
             >
               <option value="">全部可见知识库</option>
               {projects.map((p) => (
@@ -191,7 +191,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
                 type="button"
                   aria-pressed={metric === k}
                 onClick={() => setMetric(k)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                className={`h-8 rounded-lg px-3 text-xs font-medium transition ${
                   metric === k
                     ? 'bg-slate-900 text-white'
                     : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -204,7 +204,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
               type="button"
               disabled={!data || data.series.length === 0}
               onClick={exportCsv}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
             >
               <Download className="h-3.5 w-3.5" /> CSV
             </button>

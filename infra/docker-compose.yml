@@ -125,7 +125,7 @@ services:
     command:
       - |
         set -eu
-        for bucket in langfuse documents; do
+        for bucket in langfuse documents backups; do
           if ! aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket "$$bucket" 2>/dev/null; then
             aws --endpoint-url http://rustfs:9000 s3 mb "s3://$$bucket"
           fi

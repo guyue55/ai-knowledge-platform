@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PG17 备份至 RustFS backups 桶并在独立临时库执行全量回档校验（零污染主库）
+# PG17 全量导出 -> AWS SigV4 上传至 RustFS backups 桶 -> 从 RustFS 拉回校验 SHA256 -> 独立临时库回档对账（零污染主库）
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -8,6 +8,8 @@ ENV_FILE="$ROOT_DIR/infra/.env"
 DRILL_DB="app_db_drill_verify"
 TS="$(date +%Y%m%d_%H%M%S)"
 DUMP_FILE="/tmp/app_db_backup_${TS}.sql.gz"
+RESTORED_DUMP="/tmp/app_db_restored_${TS}.sql.gz"
+OBJECT_KEY="drills/app_db_backup_${TS}.sql.gz"
 
 START_EPOCH="$(date +%s)"
 
@@ -15,7 +17,7 @@ cleanup() {
   docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
     psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
     -c "DROP DATABASE IF EXISTS ${DRILL_DB} WITH (FORCE);" >/dev/null 2>&1 || true
-  rm -f "$DUMP_FILE"
+  rm -f "$DUMP_FILE" "$RESTORED_DUMP"
 }
 trap cleanup EXIT
 
@@ -26,16 +28,76 @@ SHA="$(shasum -a 256 "$DUMP_FILE" | awk '{print $1}')"
 SIZE_BYTES="$(wc -c < "$DUMP_FILE" | tr -d ' ')"
 echo "BACKUP_ARTIFACT=${DUMP_FILE} SIZE_BYTES=${SIZE_BYTES} SHA256=${SHA}"
 
-echo "=== 2. 在独立临时库 ${DRILL_DB} 执行真实回档 ==="
+echo "=== 2. 上传快照至 RustFS backups 桶并拉回校验 SHA256 ==="
+python3 - "$ENV_FILE" "$DUMP_FILE" "$RESTORED_DUMP" "$OBJECT_KEY" <<'PY'
+import datetime, hashlib, hmac, pathlib, sys, urllib.request
+
+env_file, src_path, dst_path, key = sys.argv[1:5]
+kv = {}
+for line in pathlib.Path(env_file).read_text(encoding="utf-8").splitlines():
+    line = line.strip()
+    if line and not line.startswith("#") and "=" in line:
+        k, v = line.split("=", 1)
+        kv[k.strip()] = v.strip()
+
+ak = kv["RUSTFS_ACCESS_KEY"]
+sk = kv["RUSTFS_SECRET_KEY"]
+endpoint = "http://127.0.0.1:9000"
+host = "127.0.0.1:9000"
+bucket = "backups"
+region = "us-east-1"
+
+def sign_request(method: str, path: str, payload: bytes) -> urllib.request.Request:
+    now = datetime.datetime.now(datetime.UTC)
+    amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+    date_stamp = now.strftime("%Y%m%d")
+    payload_hash = hashlib.sha256(payload).hexdigest()
+    canonical_headers = f"host:{host}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{amz_date}\n"
+    signed_headers = "host;x-amz-content-sha256;x-amz-date"
+    canonical_request = f"{method}\n{path}\n\n{canonical_headers}\n{signed_headers}\n{payload_hash}"
+    credential_scope = f"{date_stamp}/{region}/s3/aws4_request"
+    string_to_sign = f"AWS4-HMAC-SHA256\n{amz_date}\n{credential_scope}\n{hashlib.sha256(canonical_request.encode()).hexdigest()}"
+
+    def _sign(k: bytes, msg: str) -> bytes:
+        return hmac.new(k, msg.encode("utf-8"), hashlib.sha256).digest()
+
+    signing_key = _sign(_sign(_sign(_sign(("AWS4" + sk).encode("utf-8"), date_stamp), region), "s3"), "aws4_request")
+    signature = hmac.new(signing_key, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+    auth = f"AWS4-HMAC-SHA256 Credential={ak}/{credential_scope}, SignedHeaders={signed_headers}, Signature={signature}"
+    req = urllib.request.Request(f"{endpoint}{path}", data=payload if method == "PUT" else None, method=method)
+    req.add_header("x-amz-date", amz_date)
+    req.add_header("x-amz-content-sha256", payload_hash)
+    req.add_header("Authorization", auth)
+    return req
+
+raw = pathlib.Path(src_path).read_bytes()
+# 幂等确保 backups 桶存在（兼容旧卷）
+try:
+    with urllib.request.urlopen(sign_request("PUT", f"/{bucket}", b""), timeout=10):
+        pass
+except urllib.error.HTTPError as exc:
+    if exc.code not in (200, 409):
+        raise
+obj_path = f"/{bucket}/{key}"
+with urllib.request.urlopen(sign_request("PUT", obj_path, raw), timeout=15) as resp:
+    assert resp.status in (200, 201), f"PUT failed: {resp.status}"
+with urllib.request.urlopen(sign_request("GET", obj_path, b""), timeout=15) as resp:
+    fetched = resp.read()
+assert hashlib.sha256(fetched).hexdigest() == hashlib.sha256(raw).hexdigest(), "RustFS round-trip SHA256 mismatch"
+pathlib.Path(dst_path).write_bytes(fetched)
+print(f"RUSTFS_BACKUP_VERIFIED: s3://{bucket}/{key} bytes={len(fetched)}")
+PY
+
+echo "=== 3. 使用 RustFS 拉回快照在独立临时库 ${DRILL_DB} 执行真实回档 ==="
 docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
   psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS ${DRILL_DB} WITH (FORCE);" \
   -c "CREATE DATABASE ${DRILL_DB};" >/dev/null
 
-gunzip -c "$DUMP_FILE" | docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
+gunzip -c "$RESTORED_DUMP" | docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
   psql -U postgres -d "${DRILL_DB}" -v ON_ERROR_STOP=1 >/dev/null
 
-echo "=== 3. 核对源库与回档库核心表行数及扩展 ==="
+echo "=== 4. 核对源库与回档库核心表/视图行数 ==="
 SRC_COUNTS="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
   psql -U postgres -d app_db -tAc "SELECT (SELECT count(*) FROM public.documents), (SELECT count(*) FROM public.document_chunks), (SELECT count(*) FROM public.document_state), (SELECT count(*) FROM analytics.knowledge_metrics);")"
 DST_COUNTS="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
@@ -50,4 +112,4 @@ fi
 
 END_EPOCH="$(date +%s)"
 RTO_SECONDS="$((END_EPOCH - START_EPOCH))"
-echo "BACKUP_AND_RESTORE_DRILL_PASSED: RTO=${RTO_SECONDS}s SHA256=${SHA}"
+echo "BACKUP_AND_RESTORE_DRILL_PASSED: RTO=${RTO_SECONDS}s RUSTFS_KEY=s3://backups/${OBJECT_KEY} SHA256=${SHA}"

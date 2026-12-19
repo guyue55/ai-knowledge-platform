@@ -133,6 +133,43 @@ class OpenFGAAuthzClient:
             },
         )
 
+    async def replace_document_tuples(
+        self,
+        *,
+        document_id: str,
+        old_project_id: str,
+        old_folder_id: str | None,
+        new_project_id: str,
+        new_folder_id: str | None,
+    ) -> None:
+        """文档迁移容器时先清理旧容器关系再写入新关系，防止旧项目/文件夹成员残留读权限。"""
+        deletes: list[dict[str, str]] = []
+        writes: list[dict[str, str]] = []
+        if old_project_id != new_project_id:
+            deletes.append(
+                {"user": f"project:{old_project_id}", "relation": "project", "object": f"document:{document_id}"}
+            )
+            writes.append(
+                {"user": f"project:{new_project_id}", "relation": "project", "object": f"document:{document_id}"}
+            )
+        if old_folder_id != new_folder_id:
+            if old_folder_id:
+                deletes.append(
+                    {"user": f"folder:{old_folder_id}", "relation": "folder", "object": f"document:{document_id}"}
+                )
+            if new_folder_id:
+                writes.append(
+                    {"user": f"folder:{new_folder_id}", "relation": "folder", "object": f"document:{document_id}"}
+                )
+        if not deletes and not writes:
+            return
+        payload: dict[str, object] = {"authorization_model_id": self._model_id}
+        if deletes:
+            payload["deletes"] = {"tuple_keys": deletes}
+        if writes:
+            payload["writes"] = {"tuple_keys": writes}
+        await self._post(f"/stores/{self._store_id}/write", payload)
+
     async def check_relation(self, *, user_id: str, relation: str, object_ref: str) -> bool:
         """检查用户对指定对象是否具有特定关系（固定 authorization_model_id）。"""
         data = await self._post(

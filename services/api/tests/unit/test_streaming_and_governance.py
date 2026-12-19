@@ -203,3 +203,42 @@ def test_workspace_ingest_file_rejects_disallowed_extension_and_accepts_markdown
     assert good.status_code == 201
     assert good.json()["status"] == "indexed"
     assert good.json()["filename"] == "runbook.md"
+
+
+def test_openfga_replace_document_tuples_deletes_old_and_writes_new() -> None:
+    import asyncio
+    import json
+
+    import httpx
+
+    from api.authz.openfga_client import OpenFGAAuthzClient
+
+    captured: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(json.loads(request.content.decode()))
+        return httpx.Response(200, json={})
+
+    client = OpenFGAAuthzClient(
+        api_url="http://openfga.test",
+        store_id="store_1",
+        authorization_model_id="model_1",
+        preshared_key="secret",
+        transport=httpx.MockTransport(handler),
+    )
+    asyncio.run(
+        client.replace_document_tuples(
+            document_id="doc_9",
+            old_project_id="proj_old",
+            old_folder_id="fld_old",
+            new_project_id="proj_new",
+            new_folder_id="fld_new",
+        )
+    )
+    assert len(captured) == 1
+    body = captured[0]
+    assert body["authorization_model_id"] == "model_1"
+    assert {"user": "project:proj_old", "relation": "project", "object": "document:doc_9"} in body["deletes"]["tuple_keys"]
+    assert {"user": "folder:fld_old", "relation": "folder", "object": "document:doc_9"} in body["deletes"]["tuple_keys"]
+    assert {"user": "project:proj_new", "relation": "project", "object": "document:doc_9"} in body["writes"]["tuple_keys"]
+    assert {"user": "folder:fld_new", "relation": "folder", "object": "document:doc_9"} in body["writes"]["tuple_keys"]

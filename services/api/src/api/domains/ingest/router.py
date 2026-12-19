@@ -267,10 +267,12 @@ async def update_ingested_acl(
                 folder_id=body.folder_id,
             )
             if live_fga is not None:
-                await live_fga.write_document_tuples(
+                await live_fga.replace_document_tuples(
                     document_id=res["document_id"],
-                    project_id=body.project_id,
-                    folder_id=body.folder_id,
+                    old_project_id=res["old_project_id"],
+                    old_folder_id=res["old_folder_id"],
+                    new_project_id=body.project_id,
+                    new_folder_id=body.folder_id,
                 )
             return res
         return svc.update_acl(

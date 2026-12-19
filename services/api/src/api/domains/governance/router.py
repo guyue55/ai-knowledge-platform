@@ -152,18 +152,26 @@ async def list_recent_audit_logs(
     user: GovUserDep,
     sf: GovSfDep,
     limit: int = 25,
+    action: str = "",
+    q: str = "",
 ) -> dict[str, Any]:
-    """查询当前租户近期不可篡改审计日志（严格在 PG17 RLS 事务内只读返回）。"""
+    """查询当前租户近期不可篡改审计日志（支持按动作前缀与关键词过滤，严格在 PG17 RLS 事务内只读返回）。"""
     capped = max(1, min(limit, 100))
+    act = action.strip()
+    kw = q.strip()
     async with tenant_transaction(sf, user.tenant_id) as session:
         rows = (
             await session.execute(
                 text(
                     "SELECT id, actor_id, action, resource_type, resource_id, detail, created_at "
                     "FROM audit.audit_events "
+                    "WHERE (:act = '' OR action LIKE (:act || '%')) "
+                    "  AND (:kw = '' OR actor_id ILIKE ('%' || :kw || '%') "
+                    "       OR resource_id ILIKE ('%' || :kw || '%') "
+                    "       OR action ILIKE ('%' || :kw || '%')) "
                     "ORDER BY created_at DESC LIMIT :lim"
                 ),
-                {"lim": capped},
+                {"lim": capped, "act": act, "kw": kw},
             )
         ).mappings().all()
         return {

@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify SemVer Tag & Manifest Version Sync
         run: python3 scripts/check-version-sync.py --tag "${GITHUB_REF_NAME}"
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
       - name: Backend Lint, RLS SQL & Test
         working-directory: services/api
         run: |

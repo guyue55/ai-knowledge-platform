@@ -66,6 +66,8 @@ export function ChatPage({
   const [input, setInput] = useState('');
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [projectId, setProjectId] = useState('');
+  const [sessions, setSessions] = useState<{ id: string; title: string }[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
@@ -88,6 +90,52 @@ export function ChatPage({
     setActiveCitation(null);
     setError(null);
   }, [storageKey, userScope]);
+
+  useEffect(() => {
+    if (!token) {
+      setProjects([]);
+      setProjectId('');
+      setSessions([]);
+      setActiveSessionId('');
+      return;
+    }
+    const controller = new AbortController();
+    void apiJson<{ sessions: { id: string; title: string }[] }>('/api/v1/qa/sessions?limit=20', token, {
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted) setSessions(res.sessions);
+      })
+      .catch(() => { /* fallback to sessionStorage */ });
+    return () => controller.abort();
+  }, [token]);
+
+  const selectSession = async (sid: string) => {
+    setActiveSessionId(sid);
+    setActiveCitation(null);
+    setError(null);
+    if (!sid || !token) {
+      setTurns([]);
+      return;
+    }
+    try {
+      const res = await apiJson<{
+        messages: { id: string; role: 'user' | 'assistant'; content: string; citations: Citation[]; trace_id: string | null }[];
+      }>(`/api/v1/qa/sessions/${encodeURIComponent(sid)}/messages`, token);
+      setTurns(
+        res.messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          qa: m.role === 'assistant' && m.trace_id
+            ? { trace_id: m.trace_id, refused: false, model_used: 'history', answer: m.content, citations: m.citations, top_score: 0 }
+            : undefined,
+        }))
+      );
+    } catch {
+      setError('加载历史会话失败。');
+    }
+  };
 
   useEffect(() => {
     if (!token) {
@@ -147,12 +195,37 @@ export function ChatPage({
     const controller = new AbortController();
     abortRef.current = controller;
 
+    // 异步持久化会话与消息到服务端 PG17（失败不阻断问答体验）
+    let sidForSave = activeSessionId;
+    let assistantContent = '';
+    let latestMeta: { trace_id: string; citations: Citation[] } | null = null;
+    if (!sidForSave) {
+      try {
+        const created = await apiJson<{ id: string; title: string }>('/api/v1/qa/sessions', token, {
+          method: 'POST',
+          body: JSON.stringify({ title: q.slice(0, 32) }),
+        });
+        sidForSave = created.id;
+        setActiveSessionId(created.id);
+        setSessions((prev) => [created, ...prev]);
+      } catch {
+        sidForSave = '';
+      }
+    }
+    if (sidForSave) {
+      void apiJson(`/api/v1/qa/sessions/${encodeURIComponent(sidForSave)}/messages`, token, {
+        method: 'POST',
+        body: JSON.stringify({ role: 'user', content: q }),
+      }).catch(() => {});
+    }
+
     try {
       await streamQA(
         { question: q, top_k: 5, ...(projectId ? { project_id: projectId } : {}), history },
         token,
         {
           onMeta: (meta) => {
+            latestMeta = { trace_id: meta.trace_id, citations: meta.citations };
             setTurns((prev) =>
               prev.map((t) =>
                 t.id === assistantId
@@ -173,6 +246,7 @@ export function ChatPage({
             if (meta.citations.length > 0) setActiveCitation(meta.citations[0]);
           },
           onDelta: (delta) => {
+            assistantContent += delta;
             setTurns((prev) =>
               prev.map((t) => (t.id === assistantId ? { ...t, content: t.content + delta } : t))
             );
@@ -185,6 +259,17 @@ export function ChatPage({
                   : t
               )
             );
+            if (sidForSave && assistantContent.trim()) {
+              void apiJson(`/api/v1/qa/sessions/${encodeURIComponent(sidForSave)}/messages`, token, {
+                method: 'POST',
+                body: JSON.stringify({
+                  role: 'assistant',
+                  content: assistantContent,
+                  citations: latestMeta?.citations ?? [],
+                  trace_id: latestMeta?.trace_id ?? done.trace_id ?? null,
+                }),
+              }).catch(() => {});
+            }
           },
         },
         controller.signal
@@ -228,6 +313,19 @@ export function ChatPage({
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {token && sessions.length > 0 && (
+              <select
+                aria-label="切换历史会话"
+                value={activeSessionId}
+                onChange={(e) => void selectSession(e.target.value)}
+                className="max-w-[160px] rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600"
+              >
+                <option value="">新对话</option>
+                {sessions.map((s) => (
+                  <option key={s.id} value={s.id}>{s.title}</option>
+                ))}
+              </select>
+            )}
             {token && projects.length > 0 && (
               <select
                 aria-label="问答知识库范围"

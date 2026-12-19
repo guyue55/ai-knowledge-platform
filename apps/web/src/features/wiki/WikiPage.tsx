@@ -32,6 +32,8 @@ export function WikiPage({
   const [saving, setSaving] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [editingDoc, setEditingDoc] = useState<{ id: string; title: string; content: string } | null>(null);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [versions, setVersions] = useState<{ version: number; status: string; chunk_count: number; created_at: string | null }[]>([]);
   const [previewDraft, setPreviewDraft] = useState(false);
   const [saveStatus, setSaveStatus] = useState<{ message: string; documentId?: string }>();
   const currentDocument = detail?.id === documentId ? detail : undefined;
@@ -66,6 +68,8 @@ export function WikiPage({
   useEffect(() => {
     setDetail(undefined);
     setDetailError('');
+    setVersionsOpen(false);
+    setVersions([]);
     if (!documentId || !token) return;
     const controller = new AbortController();
     const query = chunkId ? `?chunk_id=${encodeURIComponent(chunkId)}` : '';
@@ -213,8 +217,43 @@ export function WikiPage({
                     className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm disabled:opacity-50">
                     另存为文档
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !versionsOpen;
+                      setVersionsOpen(next);
+                      if (next && token) {
+                        void apiJson<{ versions: { version: number; status: string; chunk_count: number; created_at: string | null }[] }>(
+                          `/api/v1/workspace/documents/${encodeURIComponent(currentDocument.id)}/versions`,
+                          token
+                        )
+                          .then((res) => setVersions(res.versions))
+                          .catch(() => setVersions([]));
+                      }
+                    }}
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
+                  >
+                    版本历史
+                  </button>
                 </div>
               </header>
+              {versionsOpen && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs space-y-1.5">
+                  <div className="font-medium text-slate-700">历史版本记录</div>
+                  {versions.length === 0 ? (
+                    <div className="text-slate-400">暂无版本记录</div>
+                  ) : (
+                    versions.map((v) => (
+                      <div key={`${v.version}-${v.status}`} className="flex items-center justify-between text-slate-600">
+                        <span className="font-mono">v{v.version} · {v.status === 'active' ? '当前生效' : '历史'} · {v.chunk_count} 段</span>
+                        <span className="font-mono text-[11px] text-slate-400">
+                          {v.created_at ? v.created_at.replace('T', ' ').slice(0, 19) : '—'}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
               {editingDoc && editingDoc.id === currentDocument.id ? (
                 <form onSubmit={(e) => { e.preventDefault(); void saveEdit(); }} className="space-y-3">
                   <label className="grid gap-1 text-sm font-medium text-slate-700">

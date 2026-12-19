@@ -91,7 +91,24 @@ export function AppShell() {
 
   const signIn = () => void auth.signinRedirect({ state: window.location.search });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem('ai_kb_sidebar_collapsed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('ai_kb_sidebar_collapsed_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -129,6 +146,9 @@ export function AppShell() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCmdOpen((prev) => !prev);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
       } else if (e.key === 'Escape') {
         setCmdOpen(false);
         setUserMenuOpen(false);
@@ -184,6 +204,19 @@ export function AppShell() {
             className="md:hidden rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
           >
             <Menu className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            aria-label={sidebarCollapsed ? '展开左侧菜单' : '收起左侧菜单'}
+            title={sidebarCollapsed ? '展开侧栏 (⌘B / Ctrl+B)' : '收起侧栏 (⌘B / Ctrl+B)'}
+            onClick={toggleSidebar}
+            className="hidden md:inline-flex rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-4 w-4" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" />
+            )}
           </button>
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-slate-900 text-xs font-bold text-white shadow-sm">
             KB
@@ -302,11 +335,11 @@ export function AppShell() {
 
       <div className="flex flex-1 relative">
         <aside
-          className={`hidden md:flex shrink-0 flex-col justify-between border-r border-slate-200/80 bg-white py-3 transition-all duration-200 ${
+          className={`hidden md:flex sticky top-14 h-[calc(100vh-3.5rem)] shrink-0 flex-col justify-between border-r border-slate-200/80 bg-white py-3 transition-all duration-200 ${
             sidebarCollapsed ? 'w-14 px-2' : 'w-56 px-3'
           }`}
         >
-          <nav className="space-y-4">
+          <nav className="flex-1 overflow-y-auto space-y-4">
             {NAV_GROUPS.map((group) => (
               <div key={group.title} className="space-y-1">
                 {!sidebarCollapsed && (
@@ -340,9 +373,9 @@ export function AppShell() {
           </nav>
           <button
             type="button"
-            title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
-            onClick={() => setSidebarCollapsed((prev) => !prev)}
-            className={`mt-4 flex items-center rounded-xl border border-slate-200/80 py-1.5 text-xs text-slate-500 hover:bg-slate-50 hover:text-slate-800 ${
+            title={sidebarCollapsed ? '展开侧栏 (⌘B / Ctrl+B)' : '收起侧栏 (⌘B / Ctrl+B)'}
+            onClick={toggleSidebar}
+            className={`mt-3 shrink-0 flex items-center rounded-xl border border-slate-200/80 py-1.5 text-xs text-slate-500 hover:bg-slate-50 hover:text-slate-800 ${
               sidebarCollapsed ? 'justify-center px-0' : 'gap-2 px-2.5'
             }`}
           >

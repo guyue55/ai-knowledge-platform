@@ -234,24 +234,30 @@ export function AppShell() {
                 type="button"
                 aria-expanded={userMenuOpen}
                 onClick={() => setUserMenuOpen((prev) => !prev)}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs transition hover:border-slate-300 hover:bg-slate-50"
+                className={`inline-flex items-center gap-2 rounded-full py-1 pl-1 pr-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 ${
+                  userMenuOpen ? 'bg-slate-100' : ''
+                }`}
               >
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-semibold text-white uppercase">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-slate-900 text-[11px] font-semibold text-white uppercase">
                   {(displayName || 'U').slice(0, 1)}
                 </span>
-                <span className="hidden sm:inline max-w-[140px] truncate">
-                  {currentIdentity?.workspace_name || '当前空间'} · {displayName}
+                <span className="hidden sm:inline max-w-[120px] truncate text-slate-800">
+                  {displayName}
                 </span>
-                <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition ${userMenuOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-150 ${
+                    userMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
               {userMenuOpen && (
-                <div className="absolute right-0 z-30 mt-2 w-60 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
-                  <div className="border-b border-slate-100 bg-slate-50/70 px-4 py-3">
+                <div className="absolute right-0 z-30 mt-2 w-56 overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-lg shadow-slate-900/5">
+                  <div className="border-b border-slate-100 px-3.5 py-2.5">
                     <div className="truncate text-xs font-semibold text-slate-900">{displayName}</div>
                     <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
                       <span className="truncate">{currentIdentity?.workspace_name || '当前空间'}</span>
-                      <span>·</span>
-                      <span className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+                      <span className="text-slate-300">·</span>
+                      <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
                         {currentIdentity?.role === 'admin'
                           ? '空间管理员'
                           : currentIdentity?.role === 'member'
@@ -260,17 +266,17 @@ export function AppShell() {
                       </span>
                     </div>
                   </div>
-                  <div className="p-1.5 space-y-0.5">
+                  <div className="p-1 space-y-0.5">
                     <button
                       type="button"
                       onClick={() => {
                         setUserMenuOpen(false);
                         navigate('governance');
                       }}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-100"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 transition-colors hover:bg-slate-100"
                     >
                       <Shield className="h-3.5 w-3.5 text-slate-400" />
-                      权限与成员治理
+                      成员与权限
                     </button>
                     <button
                       type="button"
@@ -278,13 +284,13 @@ export function AppShell() {
                         setUserMenuOpen(false);
                         navigate('models');
                       }}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-100"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 transition-colors hover:bg-slate-100"
                     >
                       <Cpu className="h-3.5 w-3.5 text-slate-400" />
-                      模型与服务配置
+                      模型配置
                     </button>
                   </div>
-                  <div className="border-t border-slate-100 p-1.5">
+                  <div className="border-t border-slate-100 p-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -298,7 +304,7 @@ export function AppShell() {
                         }
                         void auth.signoutRedirect();
                       }}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-rose-600 transition-colors hover:bg-rose-50"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       退出登录

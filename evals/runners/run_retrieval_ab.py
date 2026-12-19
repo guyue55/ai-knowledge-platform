@@ -126,7 +126,7 @@ async def main() -> None:
         preshared_key=os.environ.get("OPENFGA_PRESHARED_KEYS", "change_me_openfga_preshared_key"),
     )
 
-    modes = ("lexical_only", "hybrid_jina", "hybrid_jina_bge")
+    modes = ("lexical_only", "hybrid_jina", "hybrid_bge_top10", "hybrid_bge_top20")
     stats = {m: {"r1": [], "r3": [], "r5": [], "mrr": [], "ms": []} for m in modes}
     misses: dict[str, list[str]] = {m: [] for m in modes}
 
@@ -172,33 +172,65 @@ async def main() -> None:
             if r5 == 0.0:
                 misses["hybrid_jina"].append(f"{case['id']} ({case['expected_doc_ids'][0]})")
 
-            # C: hybrid_jina_bge (叠加 BGE Rerank)
+            # C1: hybrid_bge_top10（与生产默认 RERANK_TOP_N=10 一致，仅在已重排池内终排）
+            allowed_chunks = sorted(
+                [c for c in coarse_hyb if c.document_id in allowed_hyb],
+                key=lambda c: c.base_score,
+                reverse=True,
+            )
+            pool_10 = allowed_chunks[:10]
             t2 = time.perf_counter()
-            allowed_chunks = [c for c in coarse_hyb if c.document_id in allowed_hyb]
-            rr_list = await rerank_documents(
+            rr10_list = await rerank_documents(
+                query=q,
+                documents=[c.content for c in pool_10],
+                config=model_cfgs["rerank"],
+            )
+            rr10_map = (
+                {c.chunk_id: s for c, s in zip(pool_10, rr10_list, strict=True)}
+                if rr10_list is not None
+                else None
+            )
+            out_rr10 = finalize_authorized_retrieval(
+                pool_10 if rr10_map is not None else coarse_hyb,
+                batch_checked_doc_ids=allowed_hyb,
+                rerank_scores=rr10_map,
+                top_k=5,
+                confidence_threshold=0.0,
+            )
+            ms_rr10 = ms_hyb + (time.perf_counter() - t2) * 1000
+            docs_rr10 = _dedupe_doc_ids(out_rr10.chunks)
+            r1, r3, r5, mrr = _metrics(docs_rr10, expected)
+            for k, v in (("r1", r1), ("r3", r3), ("r5", r5), ("mrr", mrr), ("ms", ms_rr10)):
+                stats["hybrid_bge_top10"][k].append(v)
+            if r5 == 0.0:
+                misses["hybrid_bge_top10"].append(f"{case['id']} ({case['expected_doc_ids'][0]})")
+
+            # C2: hybrid_bge_top20（对照基线：前 20 条全部送重排）
+            t3 = time.perf_counter()
+            rr20_list = await rerank_documents(
                 query=q,
                 documents=[c.content for c in allowed_chunks],
                 config=model_cfgs["rerank"],
             )
-            rr_map = (
-                {c.chunk_id: s for c, s in zip(allowed_chunks, rr_list, strict=True)}
-                if rr_list is not None
+            rr20_map = (
+                {c.chunk_id: s for c, s in zip(allowed_chunks, rr20_list, strict=True)}
+                if rr20_list is not None
                 else None
             )
-            out_rr = finalize_authorized_retrieval(
-                coarse_hyb,
+            out_rr20 = finalize_authorized_retrieval(
+                allowed_chunks if rr20_map is not None else coarse_hyb,
                 batch_checked_doc_ids=allowed_hyb,
-                rerank_scores=rr_map,
+                rerank_scores=rr20_map,
                 top_k=5,
                 confidence_threshold=0.0,
             )
-            ms_rr = ms_hyb + (time.perf_counter() - t2) * 1000
-            docs_rr = _dedupe_doc_ids(out_rr.chunks)
-            r1, r3, r5, mrr = _metrics(docs_rr, expected)
-            for k, v in (("r1", r1), ("r3", r3), ("r5", r5), ("mrr", mrr), ("ms", ms_rr)):
-                stats["hybrid_jina_bge"][k].append(v)
+            ms_rr20 = ms_hyb + (time.perf_counter() - t3) * 1000
+            docs_rr20 = _dedupe_doc_ids(out_rr20.chunks)
+            r1, r3, r5, mrr = _metrics(docs_rr20, expected)
+            for k, v in (("r1", r1), ("r3", r3), ("r5", r5), ("mrr", mrr), ("ms", ms_rr20)):
+                stats["hybrid_bge_top20"][k].append(v)
             if r5 == 0.0:
-                misses["hybrid_jina_bge"].append(f"{case['id']} ({case['expected_doc_ids'][0]})")
+                misses["hybrid_bge_top20"].append(f"{case['id']} ({case['expected_doc_ids'][0]})")
 
         print(
             f"EMBEDDING_MODEL={model_cfgs['embedding'].model_name} "

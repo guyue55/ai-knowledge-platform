@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Trash2, UserPlus, Users } from 'lucide-react';
+import { KeyRound, RefreshCw, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { apiJson } from '../../api/client';
 
 export interface TenantMemberItem {
@@ -26,17 +26,37 @@ export function TenantMembersPanel({
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newRole, setNewRole] = useState<'member' | 'admin'>('member');
+  const [createAccount, setCreateAccount] = useState(false);
+  const [initialPassword, setInitialPassword] = useState('');
+  const [temporaryPassword, setTemporaryPassword] = useState(true);
+  const [accountMgmtEnabled, setAccountMgmtEnabled] = useState(false);
+  const [resetUserId, setResetUserId] = useState<string | null>(null);
+  const [resetPasswordVal, setResetPasswordVal] = useState('');
+  const [resetTemp, setResetTemp] = useState(true);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!resetUserId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) {
+        setResetUserId(null);
+        setResetPasswordVal('');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [resetUserId, busy]);
 
   const load = useCallback(async () => {
     if (!token) return;
     setLoading(true);
     setError('');
     try {
-      const res = await apiJson<{ items: TenantMemberItem[] }>(
+      const res = await apiJson<{ account_management_enabled?: boolean; items: TenantMemberItem[] }>(
         '/api/v1/governance/tenant-members',
         token
       );
+      setAccountMgmtEnabled(Boolean(res.account_management_enabled));
       setItems(res.items);
       onLoaded?.(res.items);
     } catch (err) {
@@ -57,19 +77,27 @@ export function TenantMembersPanel({
     setNotice('');
     setError('');
     try {
-      await apiJson('/api/v1/governance/tenant-members', token, {
+      const res = await apiJson<{ account_created?: boolean }>('/api/v1/governance/tenant-members', token, {
         method: 'POST',
         body: JSON.stringify({
           user_id: newUid.trim(),
           display_name: newName.trim(),
           email: newEmail.trim(),
           role: newRole,
+          create_login_account: createAccount,
+          initial_password: createAccount ? initialPassword.trim() : null,
+          temporary_password: temporaryPassword,
         }),
       });
       setNewUid('');
       setNewName('');
       setNewEmail('');
-      setNotice('已登记成员并同步空间角色。');
+      setInitialPassword('');
+      setNotice(
+        res.account_created
+          ? '已创建登录账号、登记成员并同步空间角色。'
+          : '已登记成员并同步空间角色。',
+      );
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : '添加成员失败');
@@ -97,8 +125,28 @@ export function TenantMembersPanel({
     }
   };
 
+  const handleResetPassword = async () => {
+    if (!token || !resetUserId || resetPasswordVal.length < 8 || busy) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await apiJson(`/api/v1/governance/tenant-members/${encodeURIComponent(resetUserId)}/reset-password`, token, {
+        method: 'POST',
+        body: JSON.stringify({ new_password: resetPasswordVal, temporary: resetTemp }),
+      });
+      setNotice(`已重置成员「${resetUserId}」的登录密码。`);
+      setResetUserId(null);
+      setResetPasswordVal('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '重置密码失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleRemove = async (uid: string) => {
-    if (!token || busy || !window.confirm(`确认将成员「${uid}」移出当前空间并撤销其空间角色吗？`)) return;
+    if (!token || busy || !window.confirm(`确认将成员「${uid}」移出当前空间并级联撤销其全部知识库权限吗？`)) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -179,16 +227,53 @@ export function TenantMembersPanel({
             </select>
           </label>
         </div>
+        {accountMgmtEnabled && (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200/70 bg-white px-3 py-2 text-xs">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={createAccount}
+                onChange={(e) => setCreateAccount(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              同时创建可登录账号
+            </label>
+            {createAccount && (
+              <>
+                <input
+                  type="password"
+                  value={initialPassword}
+                  onChange={(e) => setInitialPassword(e.target.value)}
+                  placeholder="初始密码（至少 8 位）"
+                  minLength={8}
+                  required
+                  className="h-8 w-48 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                />
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={temporaryPassword}
+                    onChange={(e) => setTemporaryPassword(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  首次登录强制改密
+                </label>
+              </>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-slate-500">
-            提示：如需创建可登录的新账号密码，请先在 Keycloak 控制台建号，再在此登记。
+            {accountMgmtEnabled
+              ? '已接入认证服务账号管理：可直接创建账号（自动绑定当前空间）、重置密码及同步启停登录。'
+              : '提示：后端未配置 KEYCLOAK_ADMIN_PASSWORD，如需新建可登录账号请先在 Keycloak 控制台建号，再在此登记。'}
           </span>
           <button
             type="submit"
-            disabled={busy || !newUid.trim()}
+            disabled={busy || !newUid.trim() || (createAccount && initialPassword.length < 8)}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
           >
-            <UserPlus className="h-3.5 w-3.5" /> 添加成员
+            <UserPlus className="h-3.5 w-3.5" /> {createAccount ? '创建并添加' : '添加成员'}
           </button>
         </div>
       </form>
@@ -237,6 +322,20 @@ export function TenantMembersPanel({
                 </td>
                 <td className="py-2.5 pl-3 text-right">
                   <div className="inline-flex items-center gap-1.5">
+                    {accountMgmtEnabled && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setResetUserId(m.user_id);
+                          setResetPasswordVal('');
+                          setResetTemp(true);
+                        }}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        <KeyRound className="h-3 w-3" /> 重置密码
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={busy}
@@ -260,6 +359,89 @@ export function TenantMembersPanel({
           </tbody>
         </table>
       </div>
+
+      {resetUserId && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          onClick={() => {
+            if (!busy) {
+              setResetUserId(null);
+              setResetPasswordVal('');
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reset-pwd-title"
+            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 id="reset-pwd-title" className="text-sm font-semibold text-slate-900">
+                  重置登录密码
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">账号：{resetUserId}</p>
+              </div>
+              <button
+                type="button"
+                aria-label="关闭重置密码弹窗"
+                disabled={busy}
+                onClick={() => {
+                  setResetUserId(null);
+                  setResetPasswordVal('');
+                }}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <label className="grid gap-1.5 text-xs font-medium text-slate-700">
+              新密码（至少 8 位）
+              <input
+                type="password"
+                value={resetPasswordVal}
+                disabled={busy}
+                onChange={(e) => setResetPasswordVal(e.target.value)}
+                placeholder="请输入新密码"
+                className="h-9 rounded-lg border border-slate-300 px-3 text-xs font-normal text-slate-900"
+              />
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-600">
+              <input
+                type="checkbox"
+                checked={resetTemp}
+                disabled={busy}
+                onChange={(e) => setResetTemp(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              要求首次登录修改密码
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setResetUserId(null);
+                  setResetPasswordVal('');
+                }}
+                className="h-8 rounded-lg border border-slate-200 px-3 text-xs text-slate-600 hover:bg-slate-50"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={busy || resetPasswordVal.length < 8}
+                onClick={() => void handleResetPassword()}
+                className="h-8 rounded-lg bg-slate-900 px-3.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {busy ? '提交中…' : '确认重置'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

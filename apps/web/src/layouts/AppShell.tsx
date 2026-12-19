@@ -290,6 +290,16 @@ export function AppShell() {
                       <Cpu className="h-3.5 w-3.5 text-slate-400" />
                       模型配置
                     </button>
+                    <a
+                      href={`${window.location.origin}/auth/realms/ai-kb/account/`}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 transition-colors hover:bg-slate-100"
+                    >
+                      <Shield className="h-3.5 w-3.5 text-slate-400" />
+                      账号安全与改密
+                    </a>
                   </div>
                   <div className="border-t border-slate-100 p-1">
                     <button

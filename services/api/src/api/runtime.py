@@ -78,7 +78,32 @@ def get_live_openfga_client() -> OpenFGAAuthzClient:
     )
 
 
-def require_verified_user(authorization: str | None = Header(default=None)) -> VerifiedUser:
+async def _assert_member_active(user: VerifiedUser) -> None:
+    """若成员目录中该用户已被标记 disabled，强制 fail-closed 返回 403。"""
+    if not os.environ.get("DATABASE_URL"):
+        return
+    try:
+        sf = get_live_session_factory()
+        async with tenant_transaction(sf, user.tenant_id) as session:
+            row = (
+                await session.execute(
+                    text("SELECT status FROM public.tenant_members WHERE user_id = :u"),
+                    {"u": user.user_id},
+                )
+            ).first()
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="无法校验成员状态，请稍后重试。",
+        ) from exc
+    if row is not None and row[0] == "disabled":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="该账号已被空间管理员禁用，无法继续访问。",
+        )
+
+
+async def require_verified_user(authorization: str | None = Header(default=None)) -> VerifiedUser:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -86,21 +111,23 @@ def require_verified_user(authorization: str | None = Header(default=None)) -> V
         )
     token = authorization.removeprefix("Bearer ").strip()
     try:
-        return get_live_jwt_verifier().verify_bearer_token(token)
+        user = get_live_jwt_verifier().verify_bearer_token(token)
     except (jwt.PyJWTError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Invalid access token: {exc}",
         ) from exc
+    await _assert_member_active(user)
+    return user
 
 
-def get_live_qa_user(authorization: str | None = Header(default=None)) -> QAUser:
-    user = require_verified_user(authorization)
+async def get_live_qa_user(authorization: str | None = Header(default=None)) -> QAUser:
+    user = await require_verified_user(authorization)
     return QAUser(user_id=user.user_id, tenant_id=user.tenant_id)
 
 
-def get_live_feedback_user(authorization: str | None = Header(default=None)) -> FeedbackUser:
-    user = require_verified_user(authorization)
+async def get_live_feedback_user(authorization: str | None = Header(default=None)) -> FeedbackUser:
+    user = await require_verified_user(authorization)
     return FeedbackUser(user_id=user.user_id, tenant_id=user.tenant_id)
 
 

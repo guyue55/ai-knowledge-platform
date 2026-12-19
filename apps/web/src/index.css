@@ -49,10 +49,13 @@
   }
 }
 
-/* 保持下拉箭头右侧安全间距并屏蔽原生箭头，避免被工具类 padding 覆盖 */
+/* 保持下拉箭头右侧安全间距、单行省略并屏蔽原生箭头，避免被工具类覆盖 */
 select {
   appearance: none;
   -webkit-appearance: none;
   -moz-appearance: none;
   padding-right: 2.25rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

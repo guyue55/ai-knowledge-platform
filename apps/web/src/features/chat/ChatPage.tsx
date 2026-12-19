@@ -321,11 +321,13 @@ export function ChatPage({
                   aria-label="切换历史会话"
                   value={activeSessionId}
                   onChange={(e) => void selectSession(e.target.value)}
-                  className="h-8 max-w-[180px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-600"
+                  className="h-8 w-[180px] truncate whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-600"
                 >
                   <option value="">新对话</option>
                   {sessions.map((s) => (
-                    <option key={s.id} value={s.id}>{s.title}</option>
+                    <option key={s.id} value={s.id} title={s.title}>
+                      {s.title.length > 14 ? `${s.title.slice(0, 14)}…` : s.title}
+                    </option>
                   ))}
                 </select>
                 {activeSessionId && (
@@ -379,7 +381,7 @@ export function ChatPage({
                     // ignore
                   }
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-xs text-slate-600 hover:bg-slate-50"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 清空对话

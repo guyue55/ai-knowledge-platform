@@ -79,4 +79,74 @@ def test_parse_blank_pdf_raises_scanned_error() -> None:
 
 def test_parse_unsupported_extension_raises() -> None:
     with pytest.raises(UnsupportedFileError, match="不支持的文件类型"):
-        parse_document_bytes("photo.png", b"\x89PNG")
+        parse_document_bytes("archive.bin", b"\x00\x01")
+
+
+def test_parse_image_fails_closed_without_mineru_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MINERU_API_URL", raising=False)
+    with pytest.raises(ScannedDocumentError, match="MINERU_API_URL"):
+        parse_document_bytes("shot.png", b"\x89PNG")
+
+
+def test_parse_scanned_pdf_and_image_route_to_mineru_api() -> None:
+    import httpx
+
+    captured: list[tuple[str, str | None]] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        captured.append((str(request.url), request.headers.get("authorization")))
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "results": {
+                    "scan.pdf": {"status": "completed", "md_content": "# 扫描件提取结果\n\n金额：9850 元"}
+                },
+            },
+        )
+
+    transport = httpx.MockTransport(_handler)
+    pdf_parsed = parse_document_bytes(
+        "scan.pdf",
+        _build_blank_pdf_bytes(pages=1),
+        mineru_endpoint="http://mineru.local:8080",
+        mineru_token="tok_123",
+        mineru_transport=transport,
+    )
+    assert pdf_parsed.parser_name == "mineru_api"
+    assert "9850 元" in pdf_parsed.text
+    assert captured[0] == ("http://mineru.local:8080/file_parse", "Bearer tok_123")
+
+    img_parsed = parse_document_bytes(
+        "shot.png",
+        b"\x89PNG",
+        mineru_endpoint="http://mineru.local:8080/file_parse",
+        mineru_transport=transport,
+    )
+    assert img_parsed.parser_name == "mineru_api"
+    assert captured[1] == ("http://mineru.local:8080/file_parse", None)
+
+
+def test_parse_docx_with_merged_cells() -> None:
+    doc = DocxDocument()
+    doc.add_heading("SLA 分级表", level=1)
+    table = doc.add_table(rows=3, cols=3)
+    table.cell(0, 0).text = "等级"
+    table.cell(0, 1).text = "模块"
+    table.cell(0, 2).text = "响应时限"
+    table.cell(1, 0).merge(table.cell(2, 0))
+    table.cell(1, 0).text = "P1 故障"
+    table.cell(1, 1).text = "核心数据库"
+    table.cell(1, 2).text = "15 分钟"
+    table.cell(2, 1).text = "网关鉴权"
+    table.cell(2, 2).text = "20 分钟"
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    parsed = parse_document_bytes("sla.docx", buf.getvalue())
+    assert parsed.parser_name == "markitdown"
+    assert "P1 故障" in parsed.text
+    assert "核心数据库" in parsed.text
+    assert "15 分钟" in parsed.text
+    assert "网关鉴权" in parsed.text
+    assert "20 分钟" in parsed.text

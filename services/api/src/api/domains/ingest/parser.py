@@ -9,10 +9,12 @@
 """
 
 import io
+import os
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import httpx
 import pdfplumber
 from bs4 import BeautifulSoup
 from charset_normalizer import from_bytes
@@ -22,7 +24,8 @@ from markitdown import MarkItDown
 PLAIN_TEXT_EXTS = frozenset({".md", ".markdown", ".txt", ".csv", ".json"})
 HTML_EXTS = frozenset({".html", ".htm"})
 OFFICE_EXTS = frozenset({".docx"})
-SUPPORTED_EXTS = PLAIN_TEXT_EXTS | HTML_EXTS | OFFICE_EXTS | frozenset({".pdf"})
+IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
+SUPPORTED_EXTS = PLAIN_TEXT_EXTS | HTML_EXTS | OFFICE_EXTS | IMAGE_EXTS | frozenset({".pdf"})
 
 # 与 WeKnora pdf_parser.py 默认口径一致。
 SCAN_IMAGE_AREA_RATIO = 0.5
@@ -139,15 +142,105 @@ def _parse_office_with_markitdown(suffix: str, raw_bytes: bytes) -> ParsedDocume
         return ParsedDocument(text=(converted.text_content or "").strip(), parser_name="markitdown")
 
 
-def parse_document_bytes(filename: str, raw_bytes: bytes) -> ParsedDocument:
-    """按扩展名分发到成熟开源解析库，保留编码、Markdown 结构、页码与扫描页告警。"""
+def _guess_mime(filename: str) -> str:
+    suffix = Path(filename).suffix.lower()
+    if suffix == ".pdf":
+        return "application/pdf"
+    if suffix == ".png":
+        return "image/png"
+    if suffix in {".jpg", ".jpeg"}:
+        return "image/jpeg"
+    if suffix == ".webp":
+        return "image/webp"
+    return "application/octet-stream"
+
+
+def _parse_via_mineru(
+    filename: str,
+    raw_bytes: bytes,
+    *,
+    endpoint: str | None = None,
+    token: str | None = None,
+    timeout_sec: float | None = None,
+    transport: httpx.BaseTransport | None = None,
+) -> ParsedDocument:
+    """按需调用自建 MinerU HTTP 服务（POST /file_parse），用于扫描件 PDF 与图片 OCR。"""
+    base = (endpoint if endpoint is not None else os.environ.get("MINERU_API_URL", "")).strip().rstrip("/")
+    if not base:
+        raise ScannedDocumentError(
+            "检测到扫描件 PDF 或图片文件，当前未配置 MINERU_API_URL 外部 OCR 服务；"
+            "请配置 MinerU/OCR 服务地址，或先转换后上传。"
+        )
+    if not base.startswith(("http://", "https://")):
+        raise ScannedDocumentError("MINERU_API_URL 必须以 http:// 或 https:// 开头。")
+
+    url = base if base.endswith("/file_parse") else f"{base}/file_parse"
+    api_token = (token if token is not None else os.environ.get("MINERU_API_TOKEN", "")).strip()
+    timeout = timeout_sec if timeout_sec is not None else float(os.environ.get("MINERU_TIMEOUT_SEC", "60"))
+    headers = {"Authorization": f"Bearer {api_token}"} if api_token else {}
+
+    try:
+        with httpx.Client(timeout=timeout, transport=transport) as client:
+            resp = client.post(
+                url,
+                headers=headers,
+                files={"files": (Path(filename).name, raw_bytes, _guess_mime(filename))},
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+    except httpx.HTTPError as exc:
+        raise ScannedDocumentError(f"调用外部 MinerU/OCR 服务失败：{exc}") from exc
+
+    if payload.get("status") not in (None, "completed"):
+        raise ScannedDocumentError(f"MinerU/OCR 解析未完成：{payload.get('status')}")
+    results = payload.get("results") or {}
+    file_res = results.get(Path(filename).name) or next(iter(results.values()), {})
+    if file_res.get("error") or file_res.get("err_msg"):
+        raise ScannedDocumentError(f"MinerU/OCR 解析错误：{file_res.get('error') or file_res.get('err_msg')}")
+    md_text = str(file_res.get("md_content") or payload.get("md_content") or "").strip()
+    if not md_text:
+        raise ScannedDocumentError("MinerU/OCR 未返回有效正文。")
+    return ParsedDocument(text=md_text, parser_name="mineru_api")
+
+
+def parse_document_bytes(
+    filename: str,
+    raw_bytes: bytes,
+    *,
+    mineru_endpoint: str | None = None,
+    mineru_token: str | None = None,
+    mineru_transport: httpx.BaseTransport | None = None,
+) -> ParsedDocument:
+    """按扩展名分发到成熟开源解析库；扫描件 PDF 与图片按需外呼 MinerU/OCR 服务。"""
     suffix = Path(filename).suffix.lower()
     if suffix in PLAIN_TEXT_EXTS or not suffix:
         return ParsedDocument(text=_decode_bytes(raw_bytes), parser_name="text_native")
     if suffix in HTML_EXTS:
         return _parse_html(raw_bytes)
     if suffix == ".pdf":
-        return _parse_pdf(raw_bytes)
+        try:
+            return _parse_pdf(raw_bytes)
+        except ScannedDocumentError:
+            effective_url = (
+                mineru_endpoint if mineru_endpoint is not None else os.environ.get("MINERU_API_URL", "")
+            ).strip()
+            if not effective_url:
+                raise
+            return _parse_via_mineru(
+                filename,
+                raw_bytes,
+                endpoint=effective_url,
+                token=mineru_token,
+                transport=mineru_transport,
+            )
     if suffix in OFFICE_EXTS:
         return _parse_office_with_markitdown(suffix, raw_bytes)
+    if suffix in IMAGE_EXTS:
+        return _parse_via_mineru(
+            filename,
+            raw_bytes,
+            endpoint=mineru_endpoint,
+            token=mineru_token,
+            transport=mineru_transport,
+        )
     raise UnsupportedFileError(f"不支持的文件类型：{suffix}")

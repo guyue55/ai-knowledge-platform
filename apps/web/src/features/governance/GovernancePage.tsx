@@ -6,18 +6,18 @@ export function GovernancePage({ token }: { token: string | undefined }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [projectId, setProjectId] = useState('');
   const [members, setMembers] = useState<ProjectMember[]>([]);
-  const [isOwner, setIsOwner] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [targetUser, setTargetUser] = useState('');
-  const [relation, setRelation] = useState<'viewer' | 'editor' | 'owner'>('viewer');
+  const [relation, setRelation] = useState<'viewer' | 'editor' | 'admin'>('viewer');
   const [banner, setBanner] = useState<string | null>(null);
 
   const loadMembers = async (pid: string) => {
     if (!token || !pid) return;
-    const res = await apiJson<{ is_owner: boolean; members: ProjectMember[] }>(
+    const res = await apiJson<{ is_admin: boolean; members: ProjectMember[] }>(
       `/api/v1/governance/projects/${pid}/members`,
       token
     );
-    setIsOwner(res.is_owner);
+    setIsAdmin(res.is_admin);
     setMembers(res.members);
   };
 
@@ -92,7 +92,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           </select>
         </div>
 
-        {isOwner && (
+        {isAdmin && (
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
             <input
               value={targetUser}
@@ -102,12 +102,12 @@ export function GovernancePage({ token }: { token: string | undefined }) {
             />
             <select
               value={relation}
-              onChange={(e) => setRelation(e.target.value as 'viewer' | 'editor' | 'owner')}
+              onChange={(e) => setRelation(e.target.value as 'viewer' | 'editor' | 'admin')}
               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
             >
               <option value="viewer">viewer（只读问答与浏览）</option>
               <option value="editor">editor（读写沉淀）</option>
-              <option value="owner">owner（成员治理）</option>
+              <option value="admin">admin（项目管理员）</option>
             </select>
             <button
               type="button"
@@ -138,7 +138,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
                     {m.relation}
                   </span>
                 </div>
-                {isOwner && (
+                {isAdmin && (
                   <button
                     type="button"
                     onClick={() => void handleRevoke(m.user_id, m.relation)}

@@ -159,7 +159,7 @@ class OpenFGAAuthzClient:
             key = entry.get("key", {})
             user = key.get("user", "")
             relation = key.get("relation", "")
-            if user.startswith("user:") and relation in {"owner", "editor", "viewer"}:
+            if user.startswith("user:") and relation in {"admin", "editor", "viewer"}:
                 items.append({"user_id": user.removeprefix("user:"), "relation": relation})
         return items
 

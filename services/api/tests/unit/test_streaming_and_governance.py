@@ -39,12 +39,12 @@ class _FakeFGA:
         return set(doc_ids) & self._allowed
 
     async def check_relation(self, *, user_id: str, relation: str, object_ref: str) -> bool:
-        if relation == "owner":
+        if relation == "admin":
             return self._is_owner
         return True
 
     async def read_object_tuples(self, object_ref: str) -> list[dict[str, str]]:
-        return [{"user_id": "alice", "relation": "owner"}]
+        return [{"user_id": "alice", "relation": "admin"}]
 
     async def grant_relation(self, *, user_id: str, relation: str, object_ref: str) -> None:
         self.granted.append((user_id, relation, object_ref))
@@ -143,6 +143,6 @@ def test_governance_only_owner_can_grant_and_cannot_self_revoke_owner() -> None:
 
     self_revoke = client.delete(
         "/api/v1/governance/projects/proj_1/members",
-        params={"target_user_id": "alice", "relation": "owner"},
+        params={"target_user_id": "alice", "relation": "admin"},
     )
     assert self_revoke.status_code == 400

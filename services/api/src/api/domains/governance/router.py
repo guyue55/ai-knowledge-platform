@@ -19,7 +19,7 @@ class MemberGrantRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     target_user_id: str = Field(min_length=1, max_length=128)
-    relation: Literal["viewer", "editor", "owner"] = "viewer"
+    relation: Literal["viewer", "editor", "admin"] = "viewer"
 
 
 def get_gov_user() -> VerifiedUser:
@@ -50,9 +50,9 @@ async def list_project_members(
     can_view = await fga.check_relation(user_id=user.user_id, relation="viewer", object_ref=obj)
     if not can_view:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to inspect project members")
-    is_owner = await fga.check_relation(user_id=user.user_id, relation="owner", object_ref=obj)
+    is_admin = await fga.check_relation(user_id=user.user_id, relation="admin", object_ref=obj)
     members = await fga.read_object_tuples(obj)
-    return {"project_id": project_id, "is_owner": is_owner, "members": members}
+    return {"project_id": project_id, "is_admin": is_admin, "members": members}
 
 
 @router.post("/projects/{project_id}/members", status_code=status.HTTP_201_CREATED)
@@ -65,9 +65,9 @@ async def grant_project_member(
 ) -> dict[str, Any]:
     """授予项目成员权限（仅项目 owner 可执行，强制写 audit.audit_events）。"""
     obj = f"project:{project_id}"
-    is_owner = await fga.check_relation(user_id=user.user_id, relation="owner", object_ref=obj)
-    if not is_owner:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only project owner can grant access")
+    is_admin = await fga.check_relation(user_id=user.user_id, relation="admin", object_ref=obj)
+    if not is_admin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only project admin can grant access")
 
     try:
         await fga.grant_relation(user_id=body.target_user_id.strip(), relation=body.relation, object_ref=obj)
@@ -97,18 +97,18 @@ async def grant_project_member(
 async def revoke_project_member(
     project_id: str,
     target_user_id: str,
-    relation: Literal["viewer", "editor", "owner"],
+    relation: Literal["viewer", "editor", "admin"],
     user: GovUserDep,
     sf: GovSfDep,
     fga: GovFgaDep,
 ) -> dict[str, Any]:
-    """撤销项目成员权限（仅项目 owner 可执行；禁止撤销自身 owner 防止项目无主）。"""
+    """撤销项目成员权限（仅项目 admin 可执行；禁止撤销自身 admin 防止项目无主）。"""
     obj = f"project:{project_id}"
-    is_owner = await fga.check_relation(user_id=user.user_id, relation="owner", object_ref=obj)
-    if not is_owner:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only project owner can revoke access")
-    if target_user_id == user.user_id and relation == "owner":
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot revoke your own owner role")
+    is_admin = await fga.check_relation(user_id=user.user_id, relation="admin", object_ref=obj)
+    if not is_admin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only project admin can revoke access")
+    if target_user_id == user.user_id and relation == "admin":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot revoke your own admin role")
 
     try:
         await fga.revoke_relation(user_id=target_user_id, relation=relation, object_ref=obj)

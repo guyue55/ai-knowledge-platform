@@ -50,7 +50,7 @@ export interface DocumentDetail {
 
 export interface ProjectMember {
   user_id: string;
-  relation: 'viewer' | 'editor' | 'owner';
+  relation: 'viewer' | 'editor' | 'admin';
 }
 
 export interface ReviewItem {

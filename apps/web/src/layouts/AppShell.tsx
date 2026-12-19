@@ -223,6 +223,7 @@ export function AppShell() {
             {activeTab === 'chat' && (
               <ChatPage
                 token={token}
+                onLogin={() => void auth.signinRedirect()}
                 initialPrompt={pendingPrompt}
                 onClearInitialPrompt={() => setPendingPrompt(null)}
                 onSaveAsKnowledge={(title, content) => {

@@ -37,11 +37,13 @@ const CHAT_STORAGE_KEY = 'ai_kb_chat_turns_v1';
 
 export function ChatPage({
   token,
+  onLogin,
   initialPrompt,
   onClearInitialPrompt,
   onSaveAsKnowledge,
 }: {
   token: string | undefined;
+  onLogin?: () => void;
   initialPrompt?: string | null;
   onClearInitialPrompt?: () => void;
   onSaveAsKnowledge?: (title: string, content: string) => void;
@@ -84,6 +86,10 @@ export function ChatPage({
   const sendQuestion = async (rawQuestion: string) => {
     const q = rawQuestion.trim();
     if (!q || loading) return;
+    if (!token) {
+      setError('当前未登录或登录态已过期，请先点击「OIDC 登录」后再提问。');
+      return;
+    }
     setError(null);
     setInput('');
 
@@ -196,6 +202,23 @@ export function ChatPage({
             </button>
           )}
         </div>
+        {!token && (
+          <div className="mx-5 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+            <span className="inline-flex items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+              当前未登录或登录态已过期，发消息前请先完成身份认证。
+            </span>
+            {onLogin && (
+              <button
+                type="button"
+                onClick={onLogin}
+                className="rounded-lg bg-amber-600 px-3 py-1 font-medium text-white hover:bg-amber-700"
+              >
+                立即登录
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
           {turns.length === 0 && (

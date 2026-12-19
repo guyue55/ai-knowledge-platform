@@ -1,209 +1,215 @@
 import { useEffect, useState } from 'react';
-import { BookMarked, Columns2, Eye, FilePlus2, Pencil, Save } from 'lucide-react';
-import {
-  apiJson,
-  type DocumentDetail,
-  type DocumentItem,
-  type ProjectItem,
-} from '../../api/client';
+import { FilePlus2 } from 'lucide-react';
+import { apiJson, type DocumentDetail, type DocumentItem, type ProjectItem } from '../../api/client';
 import { SimpleMarkdown } from '../../components/ui/SimpleMarkdown';
+import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
+
+interface Draft {
+  externalId: string;
+  projectId: string;
+  title: string;
+  content: string;
+}
 
 export function WikiPage({
   token,
-  initialDocId,
-  onClearInitialDoc,
+  documentId,
+  onOpenDocument,
 }: {
   token: string | undefined;
-  initialDocId?: string | null;
-  onClearInitialDoc?: () => void;
+  documentId?: string;
+  onOpenDocument: (id?: string) => void;
 }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [docs, setDocs] = useState<DocumentItem[]>([]);
-  const [projectId, setProjectId] = useState('');
-  const [externalId, setExternalId] = useState('');
-  const [title, setTitle] = useState('');
-  const [content, setContent] = useState('');
-  const [viewMode, setViewMode] = useState<'split' | 'edit' | 'preview'>('split');
+  const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [detail, setDetail] = useState<DocumentDetail>();
+  const [detailError, setDetailError] = useState('');
+  const [draft, setDraft] = useState<Draft>();
   const [saving, setSaving] = useState(false);
-  const [banner, setBanner] = useState<string | null>(null);
-
-  const loadList = async () => {
-    if (!token) return;
-    const [pRes, dRes] = await Promise.all([
-      apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/projects', token),
-      apiJson<{ documents: DocumentItem[] }>('/api/v1/workspace/documents?limit=25', token),
-    ]);
-    setProjects(pRes.projects);
-    if (pRes.projects.length > 0 && !projectId) setProjectId(pRes.projects[0].id);
-    setDocs(dRes.documents);
-  };
+  const [previewDraft, setPreviewDraft] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<{ message: string; documentId?: string }>();
+  const currentDocument = detail?.id === documentId ? detail : undefined;
 
   useEffect(() => {
-    void loadList();
+    setProjects([]);
+    setDocs([]);
+    setListStatus('loading');
+    setDraft(undefined);
+    setSaveStatus(undefined);
+    if (!token) return;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    void Promise.all([
+      apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/projects', token, options),
+      apiJson<{ documents: DocumentItem[] }>('/api/v1/workspace/documents?limit=25', token, options),
+    ]).then(([pRes, dRes]) => {
+      if (controller.signal.aborted) return;
+      setProjects(pRes.projects);
+      setDocs(dRes.documents);
+      setListStatus('ready');
+    }).catch(() => {
+      if (!controller.signal.aborted) setListStatus('error');
+    });
+    return () => controller.abort();
   }, [token]);
 
   useEffect(() => {
-    if (initialDocId && token) {
-      void openDocument(initialDocId);
-      onClearInitialDoc?.();
-    }
-  }, [initialDocId, token]);
+    setDetail(undefined);
+    setDetailError('');
+    if (!documentId || !token) return;
+    const controller = new AbortController();
+    void apiJson<DocumentDetail>(`/api/v1/workspace/documents/${encodeURIComponent(documentId)}`, token, {
+      signal: controller.signal,
+    }).then((result) => {
+      if (!controller.signal.aborted) setDetail(result);
+    }).catch(() => {
+      if (!controller.signal.aborted) setDetailError('无法查看此文档。请确认链接和访问权限后重试。');
+    });
+    return () => controller.abort();
+  }, [documentId, token]);
 
-  const openDocument = async (docId: string) => {
-    if (!token) return;
-    setBanner(null);
-    const detail = await apiJson<DocumentDetail>(`/api/v1/workspace/documents/${docId}`, token);
-    setProjectId(detail.project_id);
-    setExternalId(detail.external_id || '');
-    setTitle(detail.title);
-    setContent(detail.content);
-  };
+  function startDraft(source?: DocumentDetail) {
+    // 另存使用新的外部编号，同一草稿重试沿用该编号，避免覆盖来源记录。
+    setDraft({
+      externalId: `WEB-${crypto.randomUUID()}`,
+      projectId: source && projects.some((p) => p.id === source.project_id)
+        ? source.project_id : projects[0]?.id ?? '',
+      title: source?.title ? `${source.title}（副本）` : '',
+      content: source?.content ?? '',
+    });
+    setSaveStatus(undefined);
+    setPreviewDraft(false);
+    onOpenDocument();
+  }
 
-  const resetNew = () => {
-    setExternalId('');
-    setTitle('');
-    setContent('# 文档标题\n\n## 背景与结论\n\n在此编写 Markdown 知识内容，保存后自动触发增量切块与向量索引。');
-    setBanner(null);
-  };
-
-  const saveWiki = async () => {
-    if (!projectId || !title.trim() || !content.trim()) return;
+  async function saveDraft() {
+    if (!token || !draft || saving || !draft.projectId || !draft.title.trim() || !draft.content.trim()) return;
     setSaving(true);
-    setBanner(null);
+    setSaveStatus(undefined);
     try {
-      const res = await apiJson<Record<string, unknown>>('/api/v1/workspace/ingest', token, {
+      const result = await apiJson<{ status: string; document_id?: string }>('/api/v1/workspace/ingest', token, {
         method: 'POST',
         body: JSON.stringify({
-          project_id: projectId,
-          title: title.trim(),
-          content,
+          project_id: draft.projectId,
+          title: draft.title.trim(),
+          content: draft.content,
           ingest_mode: 'raw',
-          external_id: externalId || undefined,
+          external_id: draft.externalId,
         }),
       });
-      setBanner(`已保存并增量索引：文档 ${String(res.document_id)} · 分块数 ${String(res.chunk_count)}`);
-      await loadList();
-    } catch (err) {
-      setBanner(`保存失败：${err instanceof Error ? err.message : String(err)}`);
+      setDraft(undefined);
+      if (result.status === 'indexed' && result.document_id) {
+        setSaveStatus({ message: '文档已入库。', documentId: result.document_id });
+        // 刷新目录失败时保留已确认的入库结果。
+        void apiJson<{ documents: DocumentItem[] }>('/api/v1/workspace/documents?limit=25', token)
+          .then((response) => setDocs(response.documents)).catch(() => {});
+      } else {
+        const message = result.status === 'pending_review'
+          ? '文档已提交审核。' : result.status === 'discarded'
+            ? '本次内容未进入知识库。' : '入库状态待确认，请勿重复提交。';
+        setSaveStatus({ message });
+      }
+    } catch {
+      setSaveStatus({ message: '未能确认入库结果。检查文档目录后，可重试当前草稿。' });
     } finally {
       setSaving(false);
     }
-  };
+  }
+
+  if (!token) return <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm">登录后查看授权文档。</p>;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-[calc(100vh-7.5rem)]">
-      {/* 左侧文档树 */}
-      <aside className="lg:col-span-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-            <BookMarked className="h-4 w-4 text-indigo-600" />
-            在线 Wiki 目录
-          </div>
-          <button
-            type="button"
-            onClick={resetNew}
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2 py-1 text-[11px] font-medium text-white hover:bg-slate-800"
-          >
-            <FilePlus2 className="h-3 w-3" /> 新建
+    <div className="grid gap-4 lg:grid-cols-[minmax(13rem,1fr)_3fr]">
+      <aside aria-label="文档目录" className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-sm font-semibold">文档目录</h1>
+          <button type="button" disabled={saving || !projects.length} onClick={() => startDraft()}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs disabled:opacity-50">
+            <FilePlus2 className="h-4 w-4" /> 新建文档
           </button>
         </div>
-        <div className="mt-2 flex-1 overflow-y-auto space-y-1">
-          {docs.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              onClick={() => void openDocument(d.id)}
-              className="w-full rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-100 transition"
-            >
-              <div className="font-medium text-slate-800 truncate">{d.title}</div>
-              <div className="text-[10px] text-slate-400 font-mono">
-                {d.authority_tier} · v{d.current_version}
-              </div>
-            </button>
+        <div className="mt-3 max-h-64 space-y-1 overflow-auto lg:max-h-[70vh]">
+          {listStatus === 'loading' && <p role="status" className="text-sm text-slate-500">正在加载目录…</p>}
+          {listStatus === 'error' && <p role="alert" className="text-sm text-rose-700">目录加载失败，请刷新重试。</p>}
+          {listStatus === 'ready' && !docs.length && <p className="text-sm text-slate-500">暂无可查看的文档。</p>}
+          {docs.map((doc) => (
+            <WorkspaceDocumentLink key={doc.id} documentId={doc.id} onOpen={onOpenDocument}
+              current={doc.id === documentId}
+              className="block rounded-lg px-2.5 py-2 text-sm hover:bg-slate-100 aria-[current=page]:bg-indigo-50">
+              <span className="block truncate font-medium">{doc.title}</span>
+              <span className="text-xs text-slate-500">{doc.authority_tier} · v{doc.current_version}</span>
+            </WorkspaceDocumentLink>
           ))}
         </div>
       </aside>
 
-      {/* 右侧编辑与实时预览 */}
-      <section className="lg:col-span-9 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col gap-3 overflow-hidden">
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-3">
-          <select
-            value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
-            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-          >
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="输入 Wiki 文档标题…"
-            className="flex-1 min-w-[200px] rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium"
-          />
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
-            {(
-              [
-                ['edit', '编辑', Pencil],
-                ['split', '分栏', Columns2],
-                ['preview', '阅读', Eye],
-              ] as const
-            ).map(([m, label, Icon]) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setViewMode(m)}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition ${
-                  viewMode === m ? 'bg-white text-slate-900 font-medium shadow-xs' : 'text-slate-500'
-                }`}
-              >
-                <Icon className="h-3 w-3" /> {label}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            disabled={saving || !projectId || !title.trim() || !content.trim()}
-            onClick={() => void saveWiki()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            <Save className="h-3.5 w-3.5" />
-            {saving ? '增量索引中…' : '保存并入库'}
-          </button>
-        </div>
-
-        {banner && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
-            {banner}
-          </div>
-        )}
-
-        <div
-          className={`grid gap-3 flex-1 min-h-0 ${
-            viewMode === 'split' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
-          }`}
-        >
-          {viewMode !== 'preview' && (
-            <textarea
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder="Markdown 编辑区…"
-              className="h-full w-full resize-none rounded-xl border border-slate-200 bg-slate-50/40 p-3 font-mono text-xs leading-relaxed focus:border-indigo-400 focus:outline-none"
-            />
-          )}
-          {viewMode !== 'edit' && (
-            <div className="h-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-slate-800">
-              {content ? (
-                <SimpleMarkdown content={content} />
-              ) : (
-                <span className="text-slate-400 text-xs">右侧实时 Markdown 排版预览…</span>
+      <section aria-label="文档内容" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
+        {documentId ? (
+          detailError ? <p role="alert" className="text-sm text-rose-700">{detailError}</p> :
+          currentDocument ? (
+            <article>
+              <header className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                <div>
+                  <h2 className="text-lg font-semibold">{currentDocument.title}</h2>
+                  <p className="mt-1 text-xs text-slate-500">当前版本 v{currentDocument.current_version} · {currentDocument.authority_tier}</p>
+                </div>
+                <button type="button" disabled={saving || !projects.length} onClick={() => startDraft(currentDocument)}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm disabled:opacity-50">
+                  另存为文档
+                </button>
+              </header>
+              {currentDocument.overview_l1 && (
+                <details className="mb-4 rounded-lg border border-slate-200 p-3">
+                  <summary className="cursor-pointer text-sm font-medium">章节概览</summary>
+                  <div className="mt-3"><SimpleMarkdown content={currentDocument.overview_l1} /></div>
+                </details>
               )}
-            </div>
-          )}
-        </div>
+              <SimpleMarkdown content={currentDocument.content} />
+            </article>
+          ) : <p role="status" className="text-sm text-slate-500">正在加载文档…</p>
+        ) : (
+          <>
+            {saveStatus && <p role="status" className="mb-4 text-sm text-slate-700">
+              {saveStatus.message}{' '}
+              {saveStatus.documentId && <WorkspaceDocumentLink documentId={saveStatus.documentId}
+                onOpen={onOpenDocument} className="text-indigo-700 underline">查看文档</WorkspaceDocumentLink>}
+            </p>}
+            {draft ? (
+              <form onSubmit={(event) => { event.preventDefault(); void saveDraft(); }} className="space-y-3">
+                <h2 className="text-lg font-semibold">新文档草稿</h2>
+                <fieldset disabled={saving} className="grid gap-3">
+                  <label className="grid gap-1 text-sm">目标项目
+                    <select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: event.target.value })}
+                      className="rounded-lg border border-slate-300 p-2" required>
+                      <option value="">请选择项目</option>
+                      {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-sm">文档标题
+                    <input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+                      className="rounded-lg border border-slate-300 p-2" required maxLength={500} />
+                  </label>
+                  <label className="grid gap-1 text-sm">Markdown 正文
+                    <textarea value={draft.content} onChange={(event) => setDraft({ ...draft, content: event.target.value })}
+                      className="min-h-56 rounded-lg border border-slate-300 p-2 font-mono" required />
+                  </label>
+                  <button type="button" aria-expanded={previewDraft}
+                    onClick={() => setPreviewDraft(!previewDraft)}
+                    className="w-fit rounded-lg border border-slate-200 px-3 py-1.5 text-sm">
+                    {previewDraft ? '隐藏预览' : '预览草稿'}
+                  </button>
+                  {previewDraft && <div className="rounded-lg border border-slate-200 p-3">
+                    <SimpleMarkdown content={draft.content} />
+                  </div>}
+                  <button type="submit" className="w-fit rounded-lg bg-slate-900 px-3 py-2 text-sm text-white">
+                    {saving ? '正在入库…' : '提交入库'}
+                  </button>
+                </fieldset>
+              </form>
+            ) : !saveStatus && <p className="text-sm text-slate-500">选择目录中的文档，或新建文档。</p>}
+          </>
+        )}
       </section>
     </div>
   );

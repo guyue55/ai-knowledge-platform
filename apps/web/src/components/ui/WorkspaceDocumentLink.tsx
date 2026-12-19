@@ -1,0 +1,28 @@
+import type { ReactNode } from 'react';
+import { workspaceHref } from '../../layouts/workspaceLocation';
+
+export function WorkspaceDocumentLink({
+  documentId, onOpen, className, children, current,
+}: {
+  documentId: string;
+  onOpen: (id: string) => void;
+  className?: string;
+  children: ReactNode;
+  current?: boolean;
+}) {
+  return (
+    <a
+      href={workspaceHref({ view: 'wiki', documentId })}
+      aria-current={current ? 'page' : undefined}
+      className={className}
+      onClick={(event) => {
+        // 保留浏览器的新标签页、复制地址和中键行为。
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        onOpen(documentId);
+      }}
+    >
+      {children}
+    </a>
+  );
+}

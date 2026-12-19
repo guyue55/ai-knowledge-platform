@@ -45,6 +45,7 @@ export interface DocumentDetail {
   current_version: number;
   external_id: string;
   ingest_mode: string;
+  overview_l1?: string;
   content: string;
 }
 

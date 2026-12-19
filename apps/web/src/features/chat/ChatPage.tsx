@@ -15,6 +15,7 @@ import {
   ThumbsUp,
   X,
 } from 'lucide-react';
+import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
 import { streamQA, type Citation, type QAResponse } from '../../api/client';
 import { SimpleMarkdown } from '../../components/ui/SimpleMarkdown';
 
@@ -42,6 +43,7 @@ export function ChatPage({
   initialPrompt,
   onClearInitialPrompt,
   onSaveAsKnowledge,
+  onOpenDocument,
 }: {
   token: string | undefined;
   userScope?: string;
@@ -49,6 +51,7 @@ export function ChatPage({
   initialPrompt?: string | null;
   onClearInitialPrompt?: () => void;
   onSaveAsKnowledge?: (title: string, content: string) => void;
+  onOpenDocument: (id: string) => void;
 }) {
   const storageKey = userScope ? `${CHAT_STORAGE_KEY}:${userScope}` : CHAT_STORAGE_KEY;
   const [turns, setTurns] = useState<ChatTurn[]>(() => {
@@ -467,6 +470,10 @@ export function ChatPage({
               </span>
               <span className="font-mono text-slate-400 truncate">{activeCitation.document_id}</span>
             </div>
+            <WorkspaceDocumentLink documentId={activeCitation.document_id} onOpen={onOpenDocument}
+              className="block font-medium text-indigo-700 underline">
+              查看知识库文档
+            </WorkspaceDocumentLink>
             {activeCitation.source_url && (
               <a
                 href={activeCitation.source_url}

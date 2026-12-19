@@ -25,9 +25,9 @@ import { ModelsPage } from '../features/models/ModelsPage';
 import { ReviewPage } from '../features/review/ReviewPage';
 import { WikiPage } from '../features/wiki/WikiPage';
 
-type TabKey = 'chat' | 'knowledge' | 'wiki' | 'review' | 'analytics' | 'governance' | 'models';
+import { readWorkspaceLocation, workspaceHref, type WorkspaceView } from './workspaceLocation';
 
-const NAV_ITEMS: { key: TabKey; label: string; icon: typeof MessageSquare }[] = [
+const NAV_ITEMS: { key: WorkspaceView; label: string; icon: typeof MessageSquare }[] = [
   { key: 'chat', label: 'AI 问答台', icon: MessageSquare },
   { key: 'knowledge', label: '知识沉淀与管理', icon: Database },
   { key: 'wiki', label: '在线 Wiki', icon: BookMarked },
@@ -39,17 +39,37 @@ const NAV_ITEMS: { key: TabKey; label: string; icon: typeof MessageSquare }[] = 
 
 export function AppShell() {
   const auth = useAuth();
-  const [activeTab, setActiveTab] = useState<TabKey>('chat');
+  const [location, setLocation] = useState(() => readWorkspaceLocation(window.location.search));
+  const activeTab = location.view;
+
+  useEffect(() => {
+    const syncLocation = () => setLocation(readWorkspaceLocation(window.location.search));
+    window.addEventListener('popstate', syncLocation);
+    return () => window.removeEventListener('popstate', syncLocation);
+  }, []);
+
+  function navigate(view: WorkspaceView, documentId?: string) {
+    const target = { view, documentId };
+    const href = workspaceHref(target);
+    if (href !== window.location.pathname + window.location.search) {
+      window.history.pushState(null, '', href);
+    }
+    setLocation(target);
+  }
+
+  const signIn = () => void auth.signinRedirect({ state: window.location.search });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
   const [cmdDocs, setCmdDocs] = useState<DocumentItem[]>([]);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
-  const [pendingWikiDocId, setPendingWikiDocId] = useState<string | null>(null);
   const [pendingDraft, setPendingDraft] = useState<{ title: string; content: string } | null>(null);
 
   const token = auth.user?.access_token;
   const tenantId = (auth.user?.profile as Record<string, unknown> | undefined)?.tenant_id;
+  const userScope = auth.user?.profile?.sub
+    ? `${typeof tenantId === 'string' && tenantId ? tenantId : 'default'}:${auth.user.profile.sub}`
+    : undefined;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -65,16 +85,22 @@ export function AppShell() {
   }, []);
 
   useEffect(() => {
+    setCmdDocs([]);
     if (!cmdOpen || !token) return;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
       void apiJson<{ documents: DocumentItem[] }>(
         `/api/v1/workspace/documents?q=${encodeURIComponent(cmdQuery)}&limit=8`,
-        token
+        token,
+        { signal: controller.signal }
       )
-        .then((res) => setCmdDocs(res.documents))
-        .catch(() => setCmdDocs([]));
+        .then((res) => { if (!controller.signal.aborted) setCmdDocs(res.documents); })
+        .catch(() => { if (!controller.signal.aborted) setCmdDocs([]); });
     }, 120);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [cmdOpen, cmdQuery, token]);
 
   return (
@@ -145,7 +171,7 @@ export function AppShell() {
           ) : (
             <button
               type="button"
-              onClick={() => void auth.signinRedirect()}
+              onClick={signIn}
               className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
             >
               <LogIn className="h-3.5 w-3.5" />
@@ -161,7 +187,7 @@ export function AppShell() {
             <button
               key={key}
               type="button"
-              onClick={() => setActiveTab(key)}
+              onClick={() => navigate(key)}
               className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition ${
                 activeTab === key
                   ? 'bg-slate-900 text-white font-medium shadow-sm'
@@ -198,7 +224,7 @@ export function AppShell() {
                   key={key}
                   type="button"
                   onClick={() => {
-                    setActiveTab(key);
+                    navigate(key);
                     setMobileNavOpen(false);
                   }}
                   className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition ${
@@ -225,32 +251,32 @@ export function AppShell() {
             {activeTab === 'chat' && (
               <ChatPage
                 token={token}
-                userScope={
-                  auth.user?.profile?.sub
-                    ? `${typeof tenantId === 'string' && tenantId ? tenantId : 'default'}:${auth.user.profile.sub}`
-                    : undefined
-                }
-                onLogin={() => void auth.signinRedirect()}
+                userScope={userScope}
+                onLogin={signIn}
                 initialPrompt={pendingPrompt}
                 onClearInitialPrompt={() => setPendingPrompt(null)}
+                onOpenDocument={(id) => navigate('wiki', id)}
                 onSaveAsKnowledge={(title, content) => {
                   setPendingDraft({ title, content });
-                  setActiveTab('knowledge');
+                  navigate('knowledge');
                 }}
               />
             )}
             {activeTab === 'knowledge' && (
               <KnowledgePage
+                key={userScope ?? 'guest'}
                 token={token}
                 draft={pendingDraft}
                 onClearDraft={() => setPendingDraft(null)}
+                onOpenDocument={(id) => navigate('wiki', id)}
               />
             )}
             {activeTab === 'wiki' && (
               <WikiPage
+                key={userScope ?? 'guest'}
                 token={token}
-                initialDocId={pendingWikiDocId}
-                onClearInitialDoc={() => setPendingWikiDocId(null)}
+                documentId={location.documentId}
+                onOpenDocument={(id) => navigate('wiki', id)}
               />
             )}
             {activeTab === 'review' && <ReviewPage token={token} />}
@@ -281,7 +307,7 @@ export function AppShell() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && cmdQuery.trim()) {
                     setPendingPrompt(cmdQuery.trim());
-                    setActiveTab('chat');
+                    navigate('chat');
                     setCmdOpen(false);
                     setCmdQuery('');
                   }
@@ -302,7 +328,7 @@ export function AppShell() {
                   type="button"
                   onClick={() => {
                     setPendingPrompt(cmdQuery.trim());
-                    setActiveTab('chat');
+                    navigate('chat');
                     setCmdOpen(false);
                     setCmdQuery('');
                   }}
@@ -321,7 +347,7 @@ export function AppShell() {
                       key={key}
                       type="button"
                       onClick={() => {
-                        setActiveTab(key);
+                        navigate(key);
                         setCmdOpen(false);
                       }}
                       className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-700 hover:bg-slate-100"
@@ -344,8 +370,7 @@ export function AppShell() {
                         key={d.id}
                         type="button"
                         onClick={() => {
-                          setPendingWikiDocId(d.id);
-                          setActiveTab('wiki');
+                          navigate('wiki', d.id);
                           setCmdOpen(false);
                         }}
                         className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-slate-100"

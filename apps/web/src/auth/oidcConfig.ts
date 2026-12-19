@@ -1,4 +1,5 @@
 import type { AuthProviderProps } from 'react-oidc-context';
+import { workspaceSigninTarget } from '../layouts/workspaceLocation';
 
 const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
 
@@ -10,7 +11,8 @@ export const oidcConfig: AuthProviderProps = {
   post_logout_redirect_uri: `${origin}/`,
   response_type: 'code',
   scope: 'openid profile email',
-  onSigninCallback: () => {
-    window.history.replaceState({}, document.title, window.location.pathname);
+  onSigninCallback: (user) => {
+    window.history.replaceState({}, document.title, workspaceSigninTarget(user?.state));
+    window.dispatchEvent(new PopStateEvent('popstate'));
   },
 };

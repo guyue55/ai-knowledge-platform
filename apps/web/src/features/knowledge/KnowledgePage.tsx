@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
 import { FileText, Search, Trash2, Upload } from 'lucide-react';
+import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
 import { apiJson, type DocumentItem, type ProjectItem } from '../../api/client';
 
 export function KnowledgePage({
   token,
   draft,
   onClearDraft,
+  onOpenDocument,
 }: {
   token: string | undefined;
   draft?: { title: string; content: string } | null;
   onClearDraft?: () => void;
+  onOpenDocument: (id: string) => void;
 }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [projectId, setProjectId] = useState('');
@@ -162,7 +165,7 @@ export function KnowledgePage({
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
               {projects.length === 0 ? (
-                <option value="">暂无可写项目</option>
+                <option value="">{token ? '暂无可选项目' : '登录后选择项目'}</option>
               ) : (
                 projects.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -273,7 +276,8 @@ export function KnowledgePage({
                 {docs.map((d) => (
                   <tr key={d.id} className="hover:bg-slate-50/70">
                     <td className="py-2.5 pr-3">
-                      <div className="font-medium text-slate-800 max-w-md truncate">{d.title}</div>
+                      <WorkspaceDocumentLink documentId={d.id} onOpen={onOpenDocument}
+                        className="block max-w-md truncate font-medium text-slate-800 hover:underline">{d.title}</WorkspaceDocumentLink>
                       <div className="font-mono text-[11px] text-slate-400">{d.id}</div>
                     </td>
                     <td className="py-2.5 px-3">

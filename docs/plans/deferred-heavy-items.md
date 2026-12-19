@@ -1,15 +1,16 @@
 # 暂缓重型项待办与资源评估
 
-> 记录日期：2026-12-19 · 基准提交：`main @ 6a8a9bc`
+> 更新日期：2026-12-19 · 基准提交：`main @ c8d5dad`
 >
 > 原则：在出现明确业务场景与验收样本之前，不提前引入高体积镜像、常驻重服务或复杂运维依赖。
 
 ## 1. 复杂 PDF / 扫描件 OCR 与跨页表格解析
 
-- **现状**：API 环境当前未安装 `markitdown` / OCR；纯文本、Markdown 及常规工单入库正常，扫描 PDF 和复杂合并单元格表格尚未闭环。
+- **现状**：API 环境已通过统一薄适配层 [parser.py](../../services/api/src/api/domains/ingest/parser.py) 接入轻量成熟组件（`markitdown[docx]`、`pdfplumber`、`beautifulsoup4` + `markdownify`、`charset_normalizer`），支持 `.md/.txt/.csv/.json/.html/.htm`、带文字层 `.pdf`（含表格与页码锚点）、`.docx` 与 GBK/GB18030 中文解码，并已启用扫描页判定（图片面积占比 ≥ 0.5 或字符数 < 10）；**扫描件 PDF OCR、独立图片 OCR 与跨页复杂合并表格仍待按需启用**。
 - **候选方案与空间/资源影响**：
-  - **`WeKnora DocReader v0.9.1`**（已实测注册表 ARM64 压缩下载量）：**1,517.3 MiB**（仅 DocReader 镜像本身，不含主应用/UI/模型）；解压后磁盘占用通常明显大于压缩层，常驻内存估算 1.5–3 GiB。
-  - **`Docling`（MIT）**：可在现有 Python 3.12 Worker 容器或独立解析容器内按需部署；不含大模型时镜像较轻，但加载版面分析 + OCR 权重后磁盘与内存需求与 DocReader 同量级（估算 2–4 GiB 内存峰值，取决于并发与 PDF 页数）。
+  - **`MinerU` API（远程/独立部署）**：参考 `OpenViking` 的 `local`/`mineru`/`auto` 双策略做法，主 API 进程零额外重依赖，仅在扫描/复杂 PDF 时外呼。
+  - **`WeKnora DocReader v0.9.1`**（MIT，已实测注册表 ARM64 压缩下载量）：**1,517.3 MiB**（仅 DocReader 镜像本身，不含主应用/UI/模型；其 `pdf_parser.py` 自身不跑 OCR，扫描页转图后交由主服务 VLM/OCR 处理）；解压后磁盘占用明显大于压缩层，常驻内存估算 1.5–3 GiB。
+  - **`Docling`（MIT）**：当前 `services/ingestion/uv.lock` 共锁定 **158 个包**（含 `torch`、`torchvision`、`transformers`、`onnxruntime`、`opencv-python-headless`、`rapidocr` 等），仅作独立解析 Worker 按需部署，内存峰值估算 2–4 GiB。
 - **业务影响**：不阻塞当前基于文本/工单/在线文档的问答与管理闭环；若后续接入大量扫描合同、发票或带复杂表格的 SOP PDF，则成为必做项。
 - **启动门槛**：准备 5–10 份真实脱敏样本（扫描 PDF、跨页表、Word），同卷对比数值准确率、页码锚点、合并单元格保真、单份耗时和峰值内存后再选型。
 

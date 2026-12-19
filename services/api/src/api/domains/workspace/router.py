@@ -320,7 +320,7 @@ async def get_authorized_document(
             await session.execute(
                 text(
                     "SELECT content FROM public.document_chunks "
-                    "WHERE document_id = :id AND status = 'active' ORDER BY created_at ASC, id ASC"
+                    "WHERE document_id = :id AND status = 'active' ORDER BY ordinal ASC, created_at ASC, id ASC"
                 ),
                 {"id": document_id},
             )

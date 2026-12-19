@@ -24,6 +24,7 @@ from api.domains.ingest.router import (
 )
 from api.domains.ingest.router import router as ingest_router
 from api.domains.models.router import (
+    get_models_fga,
     get_models_session_factory,
     get_models_user,
 )
@@ -96,6 +97,7 @@ if os.environ.get("DATABASE_URL"):
     app.dependency_overrides[get_gov_fga] = get_live_openfga_client
     app.dependency_overrides[get_models_user] = require_verified_user
     app.dependency_overrides[get_models_session_factory] = get_live_session_factory
+    app.dependency_overrides[get_models_fga] = get_live_openfga_client
     app.dependency_overrides[get_mcp_user] = require_verified_user
     app.dependency_overrides[get_mcp_repo] = get_live_pg_repo
     app.dependency_overrides[get_mcp_fga] = get_live_openfga_client

@@ -206,6 +206,7 @@ class PgKnowledgeRepository:
                             document_version=next_gen,
                             project_id=project_id,
                             folder_id=folder_id,
+                            ordinal=chunk_ord,
                             heading_path=heading_path,
                             content=piece,
                             embedding_model=model_used,

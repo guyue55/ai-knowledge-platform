@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.auth.jwt import VerifiedUser
+from api.authz.openfga_client import OpenFGAAuthzClient
 from api.rag.model_client import (
     embed_text,
     format_pgvector,
@@ -58,8 +59,26 @@ def get_models_session_factory() -> async_sessionmaker[AsyncSession]:
     raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database not configured")
 
 
+def get_models_fga() -> OpenFGAAuthzClient:
+    raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="OpenFGA not configured")
+
+
 ModelsUserDep = Annotated[VerifiedUser, Depends(get_models_user)]
 ModelsSfDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_models_session_factory)]
+ModelsFgaDep = Annotated[OpenFGAAuthzClient, Depends(get_models_fga)]
+
+
+async def _require_tenant_admin(user: VerifiedUser, fga: OpenFGAAuthzClient) -> None:
+    is_admin = await fga.check_relation(
+        user_id=user.user_id,
+        relation="admin",
+        object_ref=f"tenant:{user.tenant_id}",
+    )
+    if not is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only tenant admin can modify or test model configurations",
+        )
 
 
 @router.get("/config")
@@ -127,8 +146,10 @@ async def update_model_config(
     body: ModelConfigUpdateRequest,
     user: ModelsUserDep,
     sf: ModelsSfDep,
+    fga: ModelsFgaDep,
 ) -> dict[str, Any]:
-    """保存租户模型配置并立即热生效（支持免重启切换，留空 api_key 时保留旧值，记录审计日志）。"""
+    """保存租户模型配置并立即热生效（仅租户管理员可执行，留空 api_key 时保留旧值，记录审计日志）。"""
+    await _require_tenant_admin(user, fga)
     try:
         cleaned_url = validate_model_base_url(body.base_url)
     except ValueError as exc:
@@ -214,8 +235,10 @@ async def test_model_endpoint(
     body: ModelTestRequest,
     user: ModelsUserDep,
     sf: ModelsSfDep,
+    fga: ModelsFgaDep,
 ) -> dict[str, Any]:
-    """实时探测表单中填写的模型服务连通性（仅当目标地址与原配置完全一致时才复用已存 Key）。"""
+    """实时探测表单中填写的模型服务连通性（仅租户管理员可执行，且仅当地址一致时复用已存 Key）。"""
+    await _require_tenant_admin(user, fga)
     try:
         target_url = validate_model_base_url(body.base_url)
     except ValueError as exc:
@@ -249,8 +272,10 @@ async def test_model_endpoint(
 async def reindex_tenant_embeddings(
     user: ModelsUserDep,
     sf: ModelsSfDep,
+    fga: ModelsFgaDep,
 ) -> dict[str, Any]:
-    """使用当前租户生效的 Embedding 模型全量重建活跃 Chunk 向量索引。"""
+    """使用当前租户生效的 Embedding 模型全量重建活跃 Chunk 向量索引（仅租户管理员可执行）。"""
+    await _require_tenant_admin(user, fga)
     configs = await load_tenant_model_configs(
         tenant_id=user.tenant_id,
         session_factory=sf,

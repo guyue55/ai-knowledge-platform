@@ -198,6 +198,7 @@ class DocumentChunk(Base):
     document_version: Mapped[int] = mapped_column(Integer, nullable=False)
     project_id: Mapped[str] = mapped_column(String(64), nullable=False)
     folder_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    ordinal: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     heading_path: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     embedding_model: Mapped[str] = mapped_column(String(128), nullable=False)

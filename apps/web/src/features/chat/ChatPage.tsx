@@ -78,6 +78,7 @@ export function ChatPage({
   useEffect(() => {
     if (!userScope) {
       setTurns([]);
+      setActiveSessionId('');
       setActiveCitation(null);
       return;
     }
@@ -314,17 +315,41 @@ export function ChatPage({
           </div>
           <div className="flex items-center gap-2">
             {token && sessions.length > 0 && (
-              <select
-                aria-label="切换历史会话"
-                value={activeSessionId}
-                onChange={(e) => void selectSession(e.target.value)}
-                className="max-w-[160px] rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600"
-              >
-                <option value="">新对话</option>
-                {sessions.map((s) => (
-                  <option key={s.id} value={s.id}>{s.title}</option>
-                ))}
-              </select>
+              <div className="inline-flex items-center gap-1">
+                <select
+                  aria-label="切换历史会话"
+                  value={activeSessionId}
+                  onChange={(e) => void selectSession(e.target.value)}
+                  className="max-w-[160px] rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600"
+                >
+                  <option value="">新对话</option>
+                  {sessions.map((s) => (
+                    <option key={s.id} value={s.id}>{s.title}</option>
+                  ))}
+                </select>
+                {activeSessionId && (
+                  <button
+                    type="button"
+                    title="删除当前会话"
+                    disabled={loading}
+                    onClick={() => {
+                      const targetId = activeSessionId;
+                      if (!window.confirm('确认删除当前历史会话及其全部消息吗？')) return;
+                      void apiJson(`/api/v1/qa/sessions/${encodeURIComponent(targetId)}`, token, {
+                        method: 'DELETE',
+                      }).then(() => {
+                        setSessions((prev) => prev.filter((s) => s.id !== targetId));
+                        setActiveSessionId('');
+                        setTurns([]);
+                        setActiveCitation(null);
+                      }).catch(() => setError('删除会话失败。'));
+                    }}
+                    className="rounded-lg border border-slate-200 p-1 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             )}
             {token && projects.length > 0 && (
               <select
@@ -344,6 +369,7 @@ export function ChatPage({
                 type="button"
                 onClick={() => {
                   setTurns([]);
+                  setActiveSessionId('');
                   setActiveCitation(null);
                   setError(null);
                   try {

@@ -49,6 +49,26 @@ class DocumentUpdateRequest(BaseModel):
     content: str = Field(min_length=1)
 
 
+class DocumentMoveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_project_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    target_folder_id: str | None = Field(default=None, max_length=64)
+
+
+class FolderCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    parent_id: str | None = Field(default=None, max_length=64)
+
+
+class FolderRenameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
 class CreateProjectRequest(ProjectNameRequest):
     request_id: uuid.UUID
 
@@ -265,6 +285,358 @@ async def rename_project(
                 detail={"from": project["name"], "to": body.name, "description": new_desc, "is_public": new_pub},
             ))
         return result
+
+
+@router.delete("/projects/{project_id}")
+async def delete_project(
+    project_id: str, user: WsUserDep, sf: WsSfDep, fga: WsFgaDep
+) -> dict[str, Any]:
+    """仅允许空间管理员删除无活跃文档的空知识库，避免级联误删正式知识。"""
+    await _require_workspace_admin(user, fga)
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        project = (
+            await session.execute(
+                text(
+                    "SELECT id, name, is_public FROM public.projects "
+                    "WHERE id = :id AND tenant_id = :t FOR UPDATE"
+                ),
+                {"id": project_id, "t": user.tenant_id},
+            )
+        ).mappings().first()
+        if not project:
+            raise HTTPException(status_code=404, detail="知识库不存在")
+        active_docs = int(
+            (
+                await session.execute(
+                    text(
+                        "SELECT COUNT(*) FROM public.documents "
+                        "WHERE project_id = :id AND tenant_id = :t AND status = 'active'"
+                    ),
+                    {"id": project_id, "t": user.tenant_id},
+                )
+            ).scalar_one()
+        )
+        if active_docs > 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"知识库内仍有 {active_docs} 篇活跃文档，请先移动或删除后再删除知识库",
+            )
+        await session.execute(
+            text("DELETE FROM public.projects WHERE id = :id AND tenant_id = :t"),
+            {"id": project_id, "t": user.tenant_id},
+        )
+        session.add(
+            AuditEvent(
+                tenant_id=user.tenant_id,
+                actor_id=f"user:{user.user_id}",
+                action="project:delete",
+                resource_type="project",
+                resource_id=project_id,
+                detail={"name": project["name"], "was_public": bool(project["is_public"])},
+            )
+        )
+    if bool(project["is_public"]):
+        try:
+            await fga.set_project_public_viewer(
+                project_id=project_id, tenant_id=user.tenant_id, is_public=False
+            )
+        except httpx.HTTPError:
+            pass
+    return {"status": "deleted", "id": project_id}
+
+
+@router.get("/projects/{project_id}/folders")
+async def list_project_folders(
+    project_id: str, user: WsUserDep, sf: WsSfDep, fga: WsFgaDep
+) -> dict[str, Any]:
+    can_view = await fga.check_relation(
+        user_id=user.user_id, relation="viewer", object_ref=f"project:{project_id}"
+    )
+    if not can_view:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权查看该知识库的目录")
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT id, project_id, parent_id, name, created_at "
+                    "FROM public.folders WHERE project_id = :pid AND tenant_id = :t "
+                    "ORDER BY created_at ASC, id ASC"
+                ),
+                {"pid": project_id, "t": user.tenant_id},
+            )
+        ).mappings().all()
+    return {
+        "folders": [
+            {
+                "id": str(r["id"]),
+                "project_id": str(r["project_id"]),
+                "parent_id": str(r["parent_id"]) if r["parent_id"] else None,
+                "name": str(r["name"]),
+                "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/projects/{project_id}/folders", status_code=status.HTTP_201_CREATED)
+async def create_project_folder(
+    project_id: str, body: FolderCreateRequest, user: WsUserDep, sf: WsSfDep, fga: WsFgaDep
+) -> dict[str, Any]:
+    can_edit = await fga.check_relation(
+        user_id=user.user_id, relation="editor", object_ref=f"project:{project_id}"
+    )
+    if not can_edit:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="仅编辑者或管理员可创建目录")
+    parent_id = (body.parent_id or "").strip() or None
+    folder_id = f"fld_{uuid.uuid4().hex[:16]}"
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        proj = (
+            await session.execute(
+                text("SELECT id FROM public.projects WHERE id = :pid AND tenant_id = :t"),
+                {"pid": project_id, "t": user.tenant_id},
+            )
+        ).first()
+        if not proj:
+            raise HTTPException(status_code=404, detail="知识库不存在")
+        if parent_id:
+            parent_row = (
+                await session.execute(
+                    text(
+                        "SELECT id FROM public.folders "
+                        "WHERE id = :fid AND project_id = :pid AND tenant_id = :t"
+                    ),
+                    {"fid": parent_id, "pid": project_id, "t": user.tenant_id},
+                )
+            ).first()
+            if not parent_row:
+                raise HTTPException(status_code=404, detail="父目录不存在或不属于当前知识库")
+        await session.execute(
+            text(
+                "INSERT INTO public.folders (id, tenant_id, project_id, parent_id, name) "
+                "VALUES (:id, :t, :pid, :parent, :name)"
+            ),
+            {"id": folder_id, "t": user.tenant_id, "pid": project_id, "parent": parent_id, "name": body.name},
+        )
+        session.add(
+            AuditEvent(
+                tenant_id=user.tenant_id,
+                actor_id=f"user:{user.user_id}",
+                action="folder:create",
+                resource_type="folder",
+                resource_id=folder_id,
+                detail={"project_id": project_id, "parent_id": parent_id, "name": body.name},
+            )
+        )
+    return {"id": folder_id, "project_id": project_id, "parent_id": parent_id, "name": body.name}
+
+
+@router.patch("/folders/{folder_id}")
+async def rename_folder(
+    folder_id: str, body: FolderRenameRequest, user: WsUserDep, sf: WsSfDep, fga: WsFgaDep
+) -> dict[str, Any]:
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        folder = (
+            await session.execute(
+                text("SELECT id, project_id, name FROM public.folders WHERE id = :id AND tenant_id = :t"),
+                {"id": folder_id, "t": user.tenant_id},
+            )
+        ).mappings().first()
+        if not folder:
+            raise HTTPException(status_code=404, detail="目录不存在")
+        project_id = str(folder["project_id"])
+    can_edit = await fga.check_relation(
+        user_id=user.user_id, relation="editor", object_ref=f"project:{project_id}"
+    )
+    if not can_edit:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="仅编辑者或管理员可重命名目录")
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        await session.execute(
+            text("UPDATE public.folders SET name = :name WHERE id = :id AND tenant_id = :t"),
+            {"id": folder_id, "t": user.tenant_id, "name": body.name},
+        )
+        session.add(
+            AuditEvent(
+                tenant_id=user.tenant_id,
+                actor_id=f"user:{user.user_id}",
+                action="folder:rename",
+                resource_type="folder",
+                resource_id=folder_id,
+                detail={"from": str(folder["name"]), "to": body.name, "project_id": project_id},
+            )
+        )
+    return {"id": folder_id, "project_id": project_id, "name": body.name}
+
+
+@router.delete("/folders/{folder_id}")
+async def delete_folder(
+    folder_id: str, user: WsUserDep, sf: WsSfDep, fga: WsFgaDep
+) -> dict[str, Any]:
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        folder = (
+            await session.execute(
+                text("SELECT id, project_id, name FROM public.folders WHERE id = :id AND tenant_id = :t"),
+                {"id": folder_id, "t": user.tenant_id},
+            )
+        ).mappings().first()
+        if not folder:
+            raise HTTPException(status_code=404, detail="目录不存在")
+        project_id = str(folder["project_id"])
+    can_edit = await fga.check_relation(
+        user_id=user.user_id, relation="editor", object_ref=f"project:{project_id}"
+    )
+    if not can_edit:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="仅编辑者或管理员可删除目录")
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        child_cnt = int(
+            (
+                await session.execute(
+                    text("SELECT COUNT(*) FROM public.folders WHERE parent_id = :id AND tenant_id = :t"),
+                    {"id": folder_id, "t": user.tenant_id},
+                )
+            ).scalar_one()
+        )
+        doc_cnt = int(
+            (
+                await session.execute(
+                    text(
+                        "SELECT COUNT(*) FROM public.documents "
+                        "WHERE folder_id = :id AND tenant_id = :t AND status = 'active'"
+                    ),
+                    {"id": folder_id, "t": user.tenant_id},
+                )
+            ).scalar_one()
+        )
+        if child_cnt > 0 or doc_cnt > 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="目录非空，请先移走或删除子目录与文档",
+            )
+        await session.execute(
+            text("DELETE FROM public.folders WHERE id = :id AND tenant_id = :t"),
+            {"id": folder_id, "t": user.tenant_id},
+        )
+        session.add(
+            AuditEvent(
+                tenant_id=user.tenant_id,
+                actor_id=f"user:{user.user_id}",
+                action="folder:delete",
+                resource_type="folder",
+                resource_id=folder_id,
+                detail={"name": str(folder["name"]), "project_id": project_id},
+            )
+        )
+    return {"status": "deleted", "id": folder_id}
+
+
+@router.put("/documents/{document_id}/move")
+async def move_authorized_document(
+    document_id: str,
+    body: DocumentMoveRequest,
+    user: WsUserDep,
+    sf: WsSfDep,
+    fga: WsFgaDep,
+) -> dict[str, Any]:
+    """跨知识库/目录移动文档：同时校验源文档与目标知识库的编辑权限，并同步 OpenFGA 关系。"""
+    can_edit_src = await fga.check_relation(
+        user_id=user.user_id, relation="editor", object_ref=f"document:{document_id}"
+    )
+    if not can_edit_src:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权移动该文档")
+    can_edit_dst = await fga.check_relation(
+        user_id=user.user_id, relation="editor", object_ref=f"project:{body.target_project_id}"
+    )
+    if not can_edit_dst:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权写入目标知识库")
+
+    target_folder_id = (body.target_folder_id or "").strip() or None
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        existing = (
+            await session.execute(
+                text(
+                    "SELECT id, project_id, folder_id FROM public.documents "
+                    "WHERE id = :id AND tenant_id = :t AND status = 'active' FOR UPDATE"
+                ),
+                {"id": document_id, "t": user.tenant_id},
+            )
+        ).mappings().first()
+        if not existing:
+            raise HTTPException(status_code=404, detail="文档不存在或已删除")
+        dst_proj = (
+            await session.execute(
+                text("SELECT id FROM public.projects WHERE id = :pid AND tenant_id = :t"),
+                {"pid": body.target_project_id, "t": user.tenant_id},
+            )
+        ).first()
+        if not dst_proj:
+            raise HTTPException(status_code=404, detail="目标知识库不存在")
+        if target_folder_id:
+            dst_fld = (
+                await session.execute(
+                    text(
+                        "SELECT id FROM public.folders "
+                        "WHERE id = :fid AND project_id = :pid AND tenant_id = :t"
+                    ),
+                    {"fid": target_folder_id, "pid": body.target_project_id, "t": user.tenant_id},
+                )
+            ).first()
+            if not dst_fld:
+                raise HTTPException(status_code=404, detail="目标目录不存在或不属于目标知识库")
+
+        old_project_id = str(existing["project_id"])
+        old_folder_id = str(existing["folder_id"]) if existing["folder_id"] else None
+        if old_project_id == body.target_project_id and old_folder_id == target_folder_id:
+            return {
+                "status": "unchanged",
+                "document_id": document_id,
+                "project_id": old_project_id,
+                "folder_id": old_folder_id,
+            }
+        try:
+            await fga.replace_document_tuples(
+                document_id=document_id,
+                old_project_id=old_project_id,
+                old_folder_id=old_folder_id,
+                new_project_id=body.target_project_id,
+                new_folder_id=target_folder_id,
+            )
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=503, detail="授权关系同步失败，请稍后重试") from exc
+
+        await session.execute(
+            text(
+                "UPDATE public.documents "
+                "SET project_id = :pid, folder_id = :fid, updated_at = NOW() "
+                "WHERE id = :id AND tenant_id = :t"
+            ),
+            {
+                "id": document_id,
+                "t": user.tenant_id,
+                "pid": body.target_project_id,
+                "fid": target_folder_id,
+            },
+        )
+        session.add(
+            AuditEvent(
+                tenant_id=user.tenant_id,
+                actor_id=f"user:{user.user_id}",
+                action="document:move",
+                resource_type="document",
+                resource_id=document_id,
+                detail={
+                    "from_project_id": old_project_id,
+                    "from_folder_id": old_folder_id,
+                    "to_project_id": body.target_project_id,
+                    "to_folder_id": target_folder_id,
+                },
+            )
+        )
+    return {
+        "status": "moved",
+        "document_id": document_id,
+        "project_id": body.target_project_id,
+        "folder_id": target_folder_id,
+    }
 
 
 @router.post("/ingest", status_code=status.HTTP_201_CREATED)

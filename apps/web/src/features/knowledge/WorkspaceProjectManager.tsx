@@ -6,6 +6,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Trash2,
   X,
 } from 'lucide-react';
 import { apiJson, type ProjectItem } from '../../api/client';
@@ -20,11 +21,13 @@ export function WorkspaceProjectManager({
   scope,
   projects,
   onChanged,
+  onDeleted,
 }: {
   token: string;
   scope: string;
   projects: ProjectItem[];
   onChanged: (project: ProjectItem) => void;
+  onDeleted?: (projectId: string) => void;
 }) {
   const [pending, setPending] = useState(() => readProjectCreation(window.sessionStorage, scope));
   const [showCreate, setShowCreate] = useState(Boolean(pending));
@@ -116,6 +119,28 @@ export function WorkspaceProjectManager({
       setNotice({ text: `已保存知识库「${project.name}」设置。` });
     } catch {
       setNotice({ text: '未能确认保存，请核对后重试。', error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDelete(project: ProjectItem) {
+    if (!window.confirm(`确认删除空知识库「${project.name}」吗？若库内仍有活跃文档，系统将拒绝删除。`)) {
+      return;
+    }
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      await apiJson<{ status: string; id: string }>(
+        `/api/v1/workspace/projects/${encodeURIComponent(project.id)}`,
+        token,
+        { method: 'DELETE' }
+      );
+      onDeleted?.(project.id);
+      setNotice({ text: `已删除空知识库「${project.name}」。` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '删除失败，请稍后重试。';
+      setNotice({ text: msg, error: true });
     } finally {
       setBusy(false);
     }
@@ -325,20 +350,34 @@ export function WorkspaceProjectManager({
                           </span>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        title="编辑知识库"
-                        onClick={() => {
-                          setEditingId(project.id);
-                          setEditingName(project.name);
-                          setEditingDesc(project.description ?? '');
-                          setEditingPublic(project.is_public);
-                          setNotice(undefined);
-                        }}
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          title="编辑知识库"
+                          disabled={busy}
+                          onClick={() => {
+                            setEditingId(project.id);
+                            setEditingName(project.name);
+                            setEditingDesc(project.description ?? '');
+                            setEditingPublic(project.is_public);
+                            setNotice(undefined);
+                          }}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="删除空知识库"
+                          disabled={busy}
+                          onClick={() => {
+                            void handleDelete(project);
+                          }}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                     {project.description && (
                       <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-500">

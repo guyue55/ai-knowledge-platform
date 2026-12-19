@@ -191,6 +191,13 @@ export function KnowledgePage({
           setProjects((current) => current.some((project) => project.id === updated.id)
             ? current.map((project) => project.id === updated.id ? updated : project)
             : [updated, ...current]);
+        }}
+        onDeleted={(deletedId) => {
+          loadWritableProjects();
+          setProjects((current) => current.filter((project) => project.id !== deletedId));
+          setVisibleProjects((current) => current.filter((project) => project.id !== deletedId));
+          if (filterProjectId === deletedId) setFilterProjectId('');
+          if (projectId === deletedId) setProjectId('');
         }} />}
       {/* 1. 可折叠知识导入面板（默认收起，释放首屏给空间卡片与文档表） */}
       <div className="flex flex-wrap items-center justify-between gap-3">

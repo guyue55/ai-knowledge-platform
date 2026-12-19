@@ -36,6 +36,30 @@ docker compose --profile observability --profile analytics --profile gateway --p
 
 ---
 
+## 本地应用运行与全量验收
+
+```bash
+# 1. 启动独立 Taskiq 异步入库 Worker（连接 Valkey Streams）
+./scripts/run-taskiq-worker.sh
+
+# 2. 启动主业务 FastAPI（启用本地/外部 OpenAI 兼容 LLM 与 Valkey 异步队列）
+cd services/api && uv run uvicorn api.main:app --host 0.0.0.0 --port 8000
+
+# 3. 启动 React 19 + Vite 前端工作台（通过 Caddy http://localhost 统一访问）
+cd apps/web && pnpm dev
+
+# 4. 全量一键回归（静态检查 + Cube 自检 + Alembic RLS + 24 项单测/Live E2E + 前端构建 + 评测集门禁）
+RUN_LIVE_E2E=1 OPENFGA_STORE_ID=<store_id> OPENFGA_MODEL_ID=<model_id> ./scripts/verify-all.sh
+
+# 5. RustFS 对象存储备份 + 独立临时库回档对账演练（零污染主库）
+./scripts/backup-and-restore-drill.sh
+
+# 6. 100 题四桶在线安全与召回评测
+cd services/api && EVAL_BASE_URL=http://localhost uv run python ../../evals/runners/run_seed_evals.py
+```
+
+---
+
 ## 核心目录结构
 
 | 目录 | 说明 |

@@ -16,6 +16,8 @@ export function KnowledgePage({
 }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [projectId, setProjectId] = useState('');
+  const [projectError, setProjectError] = useState(false);
+  const [listError, setListError] = useState(false);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [mode, setMode] = useState<'distill' | 'raw' | 'auto'>('distill');
@@ -40,24 +42,35 @@ export function KnowledgePage({
   const loadData = async (q = searchQ) => {
     if (!token) return;
     setLoadingDocs(true);
+    setListError(false);
     try {
-      const [pRes, dRes] = await Promise.all([
-        apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/projects', token),
-        apiJson<{ documents: DocumentItem[] }>(
-          `/api/v1/workspace/documents?q=${encodeURIComponent(q)}&limit=30`,
-          token
-        ),
-      ]);
-      setProjects(pRes.projects);
-      if (pRes.projects.length > 0 && !projectId) setProjectId(pRes.projects[0].id);
-      setDocs(dRes.documents);
+      const res = await apiJson<{ documents: DocumentItem[] }>(
+        `/api/v1/workspace/documents?q=${encodeURIComponent(q)}&limit=30`, token
+      );
+      setDocs(res.documents);
+    } catch {
+      setListError(true);
+      setDocs([]);
     } finally {
       setLoadingDocs(false);
     }
   };
 
   useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    setProjects([]);
+    setProjectId('');
+    setProjectError(false);
+    void apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/writable-projects', token, {
+      signal: controller.signal,
+    }).then(({ projects: writable }) => {
+      if (!controller.signal.aborted) setProjects(writable);
+    }).catch(() => {
+      if (!controller.signal.aborted) setProjectError(true);
+    });
     void loadData('');
+    return () => controller.abort();
   }, [token]);
 
   const handleFileLoad = async (file: File | undefined) => {
@@ -71,7 +84,7 @@ export function KnowledgePage({
       return;
     }
     if (!projectId) {
-      setIngestBanner('请先选择目标授权项目后再上传文件');
+      setIngestBanner('请先选择目标知识库后再上传文件');
       return;
     }
     setSubmitting(true);
@@ -158,22 +171,17 @@ export function KnowledgePage({
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">目标授权项目</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">目标知识库</label>
             <select
+              aria-label="目标知识库"
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
-              {projects.length === 0 ? (
-                <option value="">{token ? '暂无可选项目' : '登录后选择项目'}</option>
-              ) : (
-                projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.id})
-                  </option>
-                ))
-              )}
+              <option value="">请选择可写知识库</option>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
             </select>
+            {projectError && <p role="alert" className="mt-1 text-xs text-rose-700">可写知识库加载失败，请刷新重试。</p>}
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">文档 / 工单标题</label>
@@ -223,6 +231,7 @@ export function KnowledgePage({
         </div>
       </section>
 
+      {listError && <p role="alert" className="text-sm text-rose-700">文档加载失败，请重新筛选。</p>}
       {/* 2. 已授权文档管理表 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
+import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
 from shared_py.db.rls import tenant_transaction
@@ -54,26 +55,70 @@ WsRepoDep = Annotated[PgKnowledgeRepository, Depends(get_ws_pg_repo)]
 WsFgaDep = Annotated[OpenFGAAuthzClient, Depends(get_ws_fga)]
 
 
-@router.get("/projects")
-async def list_visible_projects(
-    user: WsUserDep,
-    sf: WsSfDep,
-    fga: WsFgaDep,
+@router.get("/identity")
+async def get_workspace_identity(
+    user: WsUserDep, sf: WsSfDep, fga: WsFgaDep
 ) -> dict[str, Any]:
-    visible = await fga.list_visible_containers(user.user_id)
-    proj_ids = sorted(visible.project_ids)
+    """只读取登录身份所在空间，空间角色由授权服务判断。"""
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        name = (
+            await session.execute(
+                text("SELECT name FROM public.tenants WHERE id = :tenant_id"),
+                {"tenant_id": user.tenant_id},
+            )
+        ).scalar_one_or_none()
+    role = None
+    try:
+        if await fga.check_relation(
+            user_id=user.user_id, relation="admin", object_ref=f"tenant:{user.tenant_id}"
+        ):
+            role = "admin"
+        elif await fga.check_relation(
+            user_id=user.user_id, relation="member", object_ref=f"tenant:{user.tenant_id}"
+        ):
+            role = "member"
+    except httpx.HTTPError:
+        # 授权服务不可用时仍可显示空间名，但不推断角色。
+        pass
+    return {"workspace_name": name, "role": role}
+
+
+async def _list_workspace_projects(
+    user: VerifiedUser,
+    sf: async_sessionmaker[AsyncSession],
+    fga: OpenFGAAuthzClient,
+    *,
+    relation: Literal["viewer", "editor"],
+) -> dict[str, Any]:
+    proj_ids = sorted(await fga.list_project_ids(user.user_id, relation=relation))
     if not proj_ids:
         return {"projects": []}
     async with tenant_transaction(sf, user.tenant_id) as session:
         rows = (
             await session.execute(
                 text(
-                    "SELECT id, name, is_public FROM public.projects WHERE id = ANY(CAST(:ids AS text[])) ORDER BY created_at DESC"
+                    "SELECT id, name, is_public FROM public.projects "
+                    "WHERE tenant_id = :tenant_id AND id = ANY(CAST(:ids AS text[])) "
+                    "ORDER BY created_at DESC, id ASC"
                 ),
-                {"ids": proj_ids},
+                {"tenant_id": user.tenant_id, "ids": proj_ids},
             )
         ).mappings().all()
         return {"projects": [dict(r) for r in rows]}
+
+
+@router.get("/projects")
+async def list_visible_projects(
+    user: WsUserDep, sf: WsSfDep, fga: WsFgaDep
+) -> dict[str, Any]:
+    return await _list_workspace_projects(user, sf, fga, relation="viewer")
+
+
+@router.get("/writable-projects")
+async def list_writable_projects(
+    user: WsUserDep, sf: WsSfDep, fga: WsFgaDep
+) -> dict[str, Any]:
+    return await _list_workspace_projects(user, sf, fga, relation="editor")
 
 
 @router.post("/ingest", status_code=status.HTTP_201_CREATED)

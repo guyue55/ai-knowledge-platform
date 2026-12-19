@@ -44,29 +44,30 @@ class OpenFGAAuthzClient:
             resp.raise_for_status()
             return resp.json()
 
-    async def list_visible_containers(self, user_id: str) -> VisibleContainers:
-        """同时枚举可见 project 与 folder（OpenFGA 自动展开 folder.parent 可继承子树）。"""
-        user_ref = f"user:{user_id}"
-        proj_resp = await self._post(
+    async def list_project_ids(self, user_id: str, *, relation: str) -> frozenset[str]:
+        """由授权服务枚举指定关系的项目，查看和编辑权限分别使用。"""
+        data = await self._post(
             f"/stores/{self._store_id}/list-objects",
             {
                 "authorization_model_id": self._model_id,
-                "user": user_ref,
-                "relation": "viewer",
+                "user": f"user:{user_id}",
+                "relation": relation,
                 "type": "project",
             },
         )
+        return frozenset(obj.removeprefix("project:") for obj in data.get("objects", []))
+
+    async def list_visible_containers(self, user_id: str) -> VisibleContainers:
+        """同时枚举可见 project 与 folder（OpenFGA 自动展开 folder.parent 可继承子树）。"""
+        project_ids = await self.list_project_ids(user_id, relation="viewer")
         folder_resp = await self._post(
             f"/stores/{self._store_id}/list-objects",
             {
                 "authorization_model_id": self._model_id,
-                "user": user_ref,
+                "user": f"user:{user_id}",
                 "relation": "viewer",
                 "type": "folder",
             },
-        )
-        project_ids = frozenset(
-            obj.removeprefix("project:") for obj in proj_resp.get("objects", [])
         )
         folder_ids = frozenset(
             obj.removeprefix("folder:") for obj in folder_resp.get("objects", [])

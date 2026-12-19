@@ -73,6 +73,23 @@ export function AppShell() {
     ? `${typeof tenantId === 'string' && tenantId ? tenantId : 'default'}:${auth.user.profile.sub}`
     : undefined;
 
+  const [identity, setIdentity] = useState<{ token: string; workspace_name: string | null; role: 'admin' | 'member' | null }>();
+  const currentIdentity = identity && identity.token === token ? identity : undefined;
+  const displayName = auth.user?.profile?.name || auth.user?.profile?.preferred_username || '已登录用户';
+
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    void apiJson<{ workspace_name: string | null; role: 'admin' | 'member' | null }>(
+      '/api/v1/workspace/identity', token, { signal: controller.signal }
+    ).then((result) => {
+      if (!controller.signal.aborted) setIdentity({ token, ...result });
+    }).catch(() => {
+      if (!controller.signal.aborted) setIdentity(undefined);
+    });
+    return () => controller.abort();
+  }, [token]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -128,9 +145,7 @@ export function AppShell() {
             KB
           </span>
           <span className="font-semibold tracking-tight text-slate-900">AI知识库</span>
-          <span className="hidden sm:inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200/70">
-            PG17 RLS · OpenFGA 私密隔离
-          </span>
+
         </div>
 
         <button
@@ -150,15 +165,22 @@ export function AppShell() {
           {auth.isLoading ? (
             <span className="text-xs text-slate-400">正在检查登录态…</span>
           ) : auth.isAuthenticated ? (
-            <>
-              {typeof tenantId === 'string' && tenantId && (
-                <span className="rounded-lg bg-indigo-50 px-2.5 py-1 font-mono text-[11px] font-medium text-indigo-700">
-                  {tenantId}
+            <details key={userScope} className="relative">
+              <summary className="cursor-pointer rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-700">
+                {currentIdentity?.workspace_name || '当前空间'} · {displayName}
+              </summary>
+              <div className="absolute right-0 mt-2 grid w-52 gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
+                <span className="text-xs text-slate-600">
+                  {currentIdentity?.role === 'admin' ? '空间管理员' : currentIdentity?.role === 'member' ? '空间成员' : '空间角色待确认'}
                 </span>
-              )}
-              <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
-                {auth.user?.profile?.preferred_username || '已登录用户'}
-              </span>
+                <button type="button" className="text-left text-xs"
+                  onClick={(event) => {
+                    const menu = event.currentTarget.closest('details');
+                    if (menu) menu.open = false;
+                    navigate('governance');
+                  }}>
+                  权限与成员治理
+                </button>
               <button
                 type="button"
                 onClick={() => {
@@ -176,7 +198,8 @@ export function AppShell() {
                 <LogOut className="h-3.5 w-3.5" />
                 退出登录
               </button>
-            </>
+              </div>
+            </details>
           ) : (
             <button
               type="button"
@@ -184,7 +207,7 @@ export function AppShell() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
             >
               <LogIn className="h-3.5 w-3.5" />
-              OIDC 登录
+              登录
             </button>
           )}
         </div>

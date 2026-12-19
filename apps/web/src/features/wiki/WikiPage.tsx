@@ -23,6 +23,7 @@ export function WikiPage({
   onOpenDocument: (id?: string) => void;
 }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [projectError, setProjectError] = useState(false);
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [detail, setDetail] = useState<DocumentDetail>();
@@ -42,17 +43,21 @@ export function WikiPage({
     if (!token) return;
     const controller = new AbortController();
     const options = { signal: controller.signal };
-    void Promise.all([
-      apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/projects', token, options),
-      apiJson<{ documents: DocumentItem[] }>('/api/v1/workspace/documents?limit=25', token, options),
-    ]).then(([pRes, dRes]) => {
-      if (controller.signal.aborted) return;
-      setProjects(pRes.projects);
-      setDocs(dRes.documents);
-      setListStatus('ready');
-    }).catch(() => {
-      if (!controller.signal.aborted) setListStatus('error');
-    });
+    setProjectError(false);
+    void apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/writable-projects', token, options)
+      .then(({ projects: writable }) => {
+        if (!controller.signal.aborted) setProjects(writable);
+      }).catch(() => {
+        if (!controller.signal.aborted) setProjectError(true);
+      });
+    void apiJson<{ documents: DocumentItem[] }>('/api/v1/workspace/documents?limit=25', token, options)
+      .then(({ documents }) => {
+        if (controller.signal.aborted) return;
+        setDocs(documents);
+        setListStatus('ready');
+      }).catch(() => {
+        if (!controller.signal.aborted) setListStatus('error');
+      });
     return () => controller.abort();
   }, [token]);
 
@@ -77,7 +82,7 @@ export function WikiPage({
     setDraft({
       externalId: `WEB-${crypto.randomUUID()}`,
       projectId: source && projects.some((p) => p.id === source.project_id)
-        ? source.project_id : projects[0]?.id ?? '',
+        ? source.project_id : '',
       title: source?.title ? `${source.title}（副本）` : '',
       content: source?.content ?? '',
     });
@@ -132,6 +137,7 @@ export function WikiPage({
             <FilePlus2 className="h-4 w-4" /> 新建文档
           </button>
         </div>
+        {projectError && <p role="alert" className="mt-2 text-xs text-rose-700">可写知识库加载失败，仍可阅读文档。</p>}
         <div className="mt-3 max-h-64 space-y-1 overflow-auto lg:max-h-[70vh]">
           {listStatus === 'loading' && <p role="status" className="text-sm text-slate-500">正在加载目录…</p>}
           {listStatus === 'error' && <p role="alert" className="text-sm text-rose-700">目录加载失败，请刷新重试。</p>}
@@ -191,10 +197,10 @@ export function WikiPage({
               <form onSubmit={(event) => { event.preventDefault(); void saveDraft(); }} className="space-y-3">
                 <h2 className="text-lg font-semibold">新文档草稿</h2>
                 <fieldset disabled={saving} className="grid gap-3">
-                  <label className="grid gap-1 text-sm">目标项目
+                  <label className="grid gap-1 text-sm">目标知识库
                     <select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: event.target.value })}
                       className="rounded-lg border border-slate-300 p-2" required>
-                      <option value="">请选择项目</option>
+                      <option value="">请选择可写知识库</option>
                       {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
                     </select>
                   </label>

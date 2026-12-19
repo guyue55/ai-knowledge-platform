@@ -111,7 +111,7 @@ export function ChatPage({
     const q = rawQuestion.trim();
     if (!q || loading) return;
     if (!token) {
-      setError('当前未登录或登录态已过期，请先点击「OIDC 登录」后再提问。');
+      setError('当前未登录或登录态已过期，请先点击「登录」后再提问。');
       return;
     }
     setError(null);
@@ -203,7 +203,7 @@ export function ChatPage({
           <div>
             <h1 className="text-base font-semibold text-slate-900">AI 知识问答台</h1>
             <p className="text-xs text-slate-500">
-              pgvector HNSW + pg_bigm 混合召回 · OpenFGA 两段式权限过滤 · 强制原文溯源
+              在您有权访问的知识中寻找依据，并提供引用。
             </p>
           </div>
           {turns.length > 0 && (

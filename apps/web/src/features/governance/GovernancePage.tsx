@@ -11,6 +11,69 @@ import { CredentialsPanel } from './CredentialsPanel';
 import { McpPanel } from './McpPanel';
 import { TenantMembersPanel, type TenantMemberItem } from './TenantMembersPanel';
 
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  'governance:grant': '授予知识库权限',
+  'governance:revoke': '撤销知识库权限',
+  'member:add': '添加空间成员',
+  'member:update': '更新成员信息',
+  'member:remove': '移出空间成员',
+  'credential:create': '创建接入凭据',
+  'credential:revoke': '吊销接入凭据',
+  'project:creation_requested': '申请创建知识库',
+  'project:create': '创建知识库',
+  'project:rename': '修改知识库设置',
+  'project:delete': '删除知识库',
+  'folder:create': '创建目录',
+  'folder:rename': '重命名目录',
+  'folder:delete': '删除目录',
+  'document:move': '移动文档',
+  'document:delete': '删除文档',
+  'model:config_update': '更新模型配置',
+};
+
+const RESOURCE_TYPE_LABELS: Record<string, string> = {
+  project: '知识库',
+  folder: '目录',
+  document: '文档',
+  tenant_member: '空间成员',
+  ingest_credential: '接入凭据',
+  model_config: '模型配置',
+};
+
+const RELATION_LABELS: Record<string, string> = {
+  viewer: '只读',
+  editor: '可编辑',
+  admin: '管理员',
+  member: '空间成员',
+};
+
+function formatAuditDetail(ev: AuditEventItem, projectMap: Map<string, string>): string {
+  const detail = (ev.detail || {}) as Record<string, unknown>;
+  const typeLabel = RESOURCE_TYPE_LABELS[ev.resource_type] || ev.resource_type;
+  if (ev.resource_type === 'project') {
+    const name = String(detail.to || detail.name || projectMap.get(ev.resource_id) || '').trim();
+    if (name) return `${typeLabel}「${name}」`;
+  }
+  if (ev.action === 'governance:grant' || ev.action === 'governance:revoke') {
+    const uid = String(detail.target_user_id || '').trim();
+    const rel = RELATION_LABELS[String(detail.relation || '')] || String(detail.relation || '');
+    const proj = projectMap.get(ev.resource_id) || '';
+    if (uid) return `${proj ? `知识库「${proj}」 · ` : ''}${uid}（${rel}）`;
+  }
+  if (ev.resource_type === 'tenant_member') {
+    const rel = RELATION_LABELS[String(detail.role || '')] || '';
+    const status = detail.status === 'disabled' ? '已禁用' : detail.status === 'active' ? '正常' : '';
+    return `${typeLabel}「${ev.resource_id}」${[rel, status].filter(Boolean).length ? `（${[rel, status].filter(Boolean).join(' · ')}）` : ''}`;
+  }
+  if (ev.resource_type === 'ingest_credential') {
+    const name = String(detail.name || '').trim();
+    return name ? `${typeLabel}「${name}」` : `${typeLabel}（${ev.resource_id}）`;
+  }
+  if (detail.name) return `${typeLabel}「${String(detail.name)}」`;
+  if (detail.model_name) return `${typeLabel}「${String(detail.model_name)}」`;
+  return `${typeLabel}（${ev.resource_id.length > 18 ? `${ev.resource_id.slice(0, 14)}…` : ev.resource_id}）`;
+}
+
 export function GovernancePage({ token }: { token: string | undefined }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [projectId, setProjectId] = useState('');
@@ -191,7 +254,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
       </div>
 
       {govTab === 'tenant' && <TenantMembersPanel token={token} onLoaded={setDirectoryMembers} />}
-      {govTab === 'credentials' && <CredentialsPanel token={token} />}
+      {govTab === 'credentials' && <CredentialsPanel token={token} projects={projects} />}
       {govTab === 'mcp' && <McpPanel />}
 
       {govTab === 'members' && (
@@ -242,17 +305,17 @@ export function GovernancePage({ token }: { token: string | undefined }) {
             <select
               value={relation}
               onChange={(e) => setRelation(e.target.value as 'viewer' | 'editor' | 'admin')}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
             >
-              <option value="viewer">viewer（只读问答与浏览）</option>
-              <option value="editor">editor（读写沉淀）</option>
-              <option value="admin">admin（项目管理员）</option>
+              <option value="viewer">只读（浏览与问答）</option>
+              <option value="editor">可编辑（写入与修改）</option>
+              <option value="admin">管理员（管理成员）</option>
             </select>
             <button
               type="button"
               disabled={busy || !targetUser.trim()}
               onClick={() => void changeMember('grant', targetUser.trim(), relation)}
-              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
             >
               <UserPlus className="h-3.5 w-3.5" /> 授予权限
             </button>
@@ -279,8 +342,8 @@ export function GovernancePage({ token }: { token: string | undefined }) {
               <div key={`${m.user_id}-${m.relation}`} className="flex items-center justify-between px-4 py-3 text-xs">
                 <div className="flex items-center gap-2">
                   <span className="font-medium text-slate-800">{m.user_id}</span>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600">
-                    {m.relation}
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                    {RELATION_LABELS[m.relation] || m.relation}
                   </span>
                 </div>
                 {isAdmin && (
@@ -318,10 +381,12 @@ export function GovernancePage({ token }: { token: string | undefined }) {
               aria-label="筛选操作类型"
               value={auditAction}
               onChange={(e) => { setAuditAction(e.target.value); setAuditOffset(0); }}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700"
+              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
             >
-              <option value="">全部动作</option>
-              <option value="governance:">成员授/撤权</option>
+              <option value="">全部操作</option>
+              <option value="governance:">知识库授权</option>
+              <option value="member:">空间成员变更</option>
+              <option value="credential:">接入凭据变更</option>
               <option value="project:">知识库变更</option>
               <option value="document:">文档变更</option>
               <option value="folder:">目录变更</option>
@@ -330,14 +395,14 @@ export function GovernancePage({ token }: { token: string | undefined }) {
             <input
               value={auditQuery}
               onChange={(e) => { setAuditQuery(e.target.value); setAuditOffset(0); }}
-              placeholder="搜索主体/资源…"
-              className="w-36 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-700"
+              placeholder="搜索操作人/对象…"
+              className="h-8 w-40 rounded-lg border border-slate-200 px-2.5 text-xs text-slate-700"
             />
             <select
               aria-label="显示条数"
               value={auditLimit}
               onChange={(e) => { setAuditLimit(Number(e.target.value)); setAuditOffset(0); }}
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
+              className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700"
             >
               <option value={20}>20 条</option>
               <option value={50}>50 条</option>
@@ -346,7 +411,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
             <button
               type="button"
               onClick={() => setAuditRefresh((value) => value + 1)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-50"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs text-slate-600 hover:bg-slate-50"
             >
               <RefreshCw className="h-3 w-3" /> 刷新
             </button>
@@ -357,9 +422,9 @@ export function GovernancePage({ token }: { token: string | undefined }) {
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-100 text-slate-500">
-                <th className="py-2 pr-3 font-medium">动作</th>
-                <th className="py-2 px-3 font-medium">操作主体</th>
-                <th className="py-2 px-3 font-medium">目标资源</th>
+                <th className="py-2 pr-3 font-medium">操作内容</th>
+                <th className="py-2 px-3 font-medium">操作人</th>
+                <th className="py-2 px-3 font-medium">影响对象</th>
                 <th className="py-2 pl-3 text-right font-medium">时间</th>
               </tr>
             </thead>
@@ -369,26 +434,34 @@ export function GovernancePage({ token }: { token: string | undefined }) {
               ) : auditLogs.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-6 text-center text-slate-400">
-                    暂无审计流水
+                    暂无操作记录
                   </td>
                 </tr>
               ) : (
-                auditLogs.map((ev) => (
-                  <tr key={ev.id} className="hover:bg-slate-50/70">
-                    <td className="py-2 pr-3">
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700">
-                        {ev.action}
-                      </span>
-                    </td>
-                    <td className="py-2 px-3 font-mono text-slate-600">{ev.actor_id}</td>
-                    <td className="py-2 px-3 font-mono text-slate-500">
-                      {ev.resource_type}:{ev.resource_id}
-                    </td>
-                    <td className="py-2 pl-3 text-right font-mono text-[11px] text-slate-400">
-                      {ev.created_at ? ev.created_at.replace('T', ' ').slice(0, 19) : '—'}
-                    </td>
-                  </tr>
-                ))
+                (() => {
+                  const projectMap = new Map(projects.map((p) => [p.id, p.name]));
+                  return auditLogs.map((ev) => (
+                    <tr key={ev.id} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 pr-3">
+                        <span
+                          title={ev.action}
+                          className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                        >
+                          {AUDIT_ACTION_LABELS[ev.action] || ev.action}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 font-medium text-slate-700">
+                        {ev.actor_id.replace(/^user:/, '')}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-600" title={`${ev.resource_type}:${ev.resource_id}`}>
+                        {formatAuditDetail(ev, projectMap)}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right font-mono text-[11px] text-slate-400">
+                        {ev.created_at ? ev.created_at.replace('T', ' ').slice(0, 19) : '—'}
+                      </td>
+                    </tr>
+                  ));
+                })()
               )}
             </tbody>
           </table>

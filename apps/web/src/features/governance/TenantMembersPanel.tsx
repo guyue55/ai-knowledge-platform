@@ -69,7 +69,7 @@ export function TenantMembersPanel({
       setNewUid('');
       setNewName('');
       setNewEmail('');
-      setNotice('已登记成员并同步空间权限。');
+      setNotice('已登记成员并同步空间角色。');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : '添加成员失败');
@@ -88,7 +88,7 @@ export function TenantMembersPanel({
         method: 'PATCH',
         body: JSON.stringify(patch),
       });
-      setNotice(`已更新成员 ${uid}。`);
+      setNotice(`已更新成员「${uid}」。`);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : '更新成员失败');
@@ -106,7 +106,7 @@ export function TenantMembersPanel({
       await apiJson(`/api/v1/governance/tenant-members/${encodeURIComponent(uid)}`, token, {
         method: 'DELETE',
       });
-      setNotice(`已移出成员 ${uid}。`);
+      setNotice(`已移出成员「${uid}」。`);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : '移出成员失败');
@@ -123,54 +123,74 @@ export function TenantMembersPanel({
             <Users className="h-4 w-4 text-indigo-600" />
             空间成员管理
           </h2>
-          <p className="text-xs text-slate-500">
-            身份凭据由 Keycloak 统一托管；此处管理成员目录、空间管理员角色与启停状态
+          <p className="mt-0.5 text-xs text-slate-500">
+            登录账号与密码由统一认证（Keycloak）托管；在此登记已有账号后，即可在「知识库授权」中下拉选人赋权。
           </p>
         </div>
         <button
           type="button"
           onClick={() => void load()}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-50"
+          className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs text-slate-600 hover:bg-slate-50"
         >
           <RefreshCw className="h-3 w-3" /> 刷新
         </button>
       </div>
 
-      <form onSubmit={(e) => void handleAdd(e)} className="grid grid-cols-1 gap-2 rounded-xl bg-slate-50 p-3 md:grid-cols-[1fr_1fr_1fr_120px_auto]">
-        <input
-          value={newUid}
-          onChange={(e) => setNewUid(e.target.value)}
-          placeholder="用户 ID（与登录账号一致）"
-          required
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-        />
-        <input
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-          placeholder="显示名称（选填）"
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-        />
-        <input
-          value={newEmail}
-          onChange={(e) => setNewEmail(e.target.value)}
-          placeholder="邮箱（选填）"
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-        />
-        <select
-          value={newRole}
-          onChange={(e) => setNewRole(e.target.value as 'member' | 'admin')}
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-        >
-          <option value="member">空间成员</option>
-          <option value="admin">空间管理员</option>
-        </select>
-        <button
-          type="submit"
-          disabled={busy || !newUid.trim()}
-          className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-        >
-          <UserPlus className="h-3.5 w-3.5" /> 添加
-        </button>
+      <form onSubmit={(e) => void handleAdd(e)} className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-4 space-y-3">
+        <div className="text-xs font-semibold text-slate-800">添加 / 登记空间成员</div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+          <label className="grid gap-1 text-[11px] font-medium text-slate-600">
+            登录账号 ID *
+            <input
+              value={newUid}
+              onChange={(e) => setNewUid(e.target.value)}
+              placeholder="例如 bob"
+              required
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-normal text-slate-900"
+            />
+          </label>
+          <label className="grid gap-1 text-[11px] font-medium text-slate-600">
+            显示名称（选填）
+            <input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="例如 张三"
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-normal text-slate-900"
+            />
+          </label>
+          <label className="grid gap-1 text-[11px] font-medium text-slate-600">
+            邮箱（选填）
+            <input
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+              placeholder="例如 bob@company.com"
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-normal text-slate-900"
+            />
+          </label>
+          <label className="grid gap-1 text-[11px] font-medium text-slate-600">
+            空间角色
+            <select
+              value={newRole}
+              onChange={(e) => setNewRole(e.target.value as 'member' | 'admin')}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-normal text-slate-900"
+            >
+              <option value="member">空间成员</option>
+              <option value="admin">空间管理员</option>
+            </select>
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] text-slate-500">
+            提示：如需创建可登录的新账号密码，请先在 Keycloak 控制台建号，再在此登记。
+          </span>
+          <button
+            type="submit"
+            disabled={busy || !newUid.trim()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            <UserPlus className="h-3.5 w-3.5" /> 添加成员
+          </button>
+        </div>
       </form>
 
       {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>}
@@ -180,7 +200,7 @@ export function TenantMembersPanel({
         <table className="w-full text-left text-xs">
           <thead>
             <tr className="border-b border-slate-100 text-slate-500">
-              <th className="py-2 pr-3 font-medium">用户 ID</th>
+              <th className="py-2 pr-3 font-medium">登录账号</th>
               <th className="py-2 px-3 font-medium">显示名 / 邮箱</th>
               <th className="py-2 px-3 font-medium">空间角色</th>
               <th className="py-2 px-3 font-medium">状态</th>
@@ -194,34 +214,34 @@ export function TenantMembersPanel({
               <tr><td colSpan={5} className="py-6 text-center text-slate-400">暂无成员记录</td></tr>
             ) : items.map((m) => (
               <tr key={m.user_id} className="hover:bg-slate-50/70">
-                <td className="py-2 pr-3 font-mono font-medium text-slate-800">{m.user_id}</td>
-                <td className="py-2 px-3 text-slate-600">{m.display_name}{m.email ? ` · ${m.email}` : ''}</td>
-                <td className="py-2 px-3">
+                <td className="py-2.5 pr-3 font-mono font-medium text-slate-800">{m.user_id}</td>
+                <td className="py-2.5 px-3 text-slate-600">{m.display_name}{m.email ? ` · ${m.email}` : ''}</td>
+                <td className="py-2.5 px-3">
                   <select
                     aria-label={`${m.user_id} 空间角色`}
                     value={m.role}
                     disabled={busy}
                     onChange={(e) => void handlePatch(m.user_id, { role: e.target.value as 'admin' | 'member' })}
-                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px]"
+                    className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
                   >
                     <option value="member">空间成员</option>
                     <option value="admin">空间管理员</option>
                   </select>
                 </td>
-                <td className="py-2 px-3">
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                <td className="py-2.5 px-3">
+                  <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
                     m.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-200 text-slate-600'
                   }`}>
                     {m.status === 'active' ? '正常' : '已禁用'}
                   </span>
                 </td>
-                <td className="py-2 pl-3 text-right">
+                <td className="py-2.5 pl-3 text-right">
                   <div className="inline-flex items-center gap-1.5">
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void handlePatch(m.user_id, { status: m.status === 'active' ? 'disabled' : 'active' })}
-                      className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+                      className="h-8 rounded-lg border border-slate-200 px-2.5 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50"
                     >
                       {m.status === 'active' ? '禁用' : '启用'}
                     </button>
@@ -229,7 +249,7 @@ export function TenantMembersPanel({
                       type="button"
                       disabled={busy}
                       onClick={() => void handleRemove(m.user_id)}
-                      className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 px-2.5 text-xs text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                     >
                       <Trash2 className="h-3 w-3" /> 移出
                     </button>

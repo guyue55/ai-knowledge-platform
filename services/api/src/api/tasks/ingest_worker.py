@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from shared_py.ingestion.distill import process_ingestion_record
+from shared_py.ingestion.redaction import redact_payload, redact_text_local
 from taskiq import InMemoryBroker
 from taskiq_redis import RedisStreamBroker
 
@@ -75,6 +76,8 @@ async def execute_async_ingest(
             provenance=provenance,
             metadata=metadata,
         )
+        safe_title = redact_text_local(title) if dec.resolved_mode == "distill" else title
+        safe_provenance = redact_payload(provenance) if dec.resolved_mode == "distill" else provenance
         res = await repo.upsert_and_index(
             tenant_id=tenant_id,
             credential_id=credential_id,
@@ -83,10 +86,10 @@ async def execute_async_ingest(
             source_system=source_system,
             external_id=external_id,
             source_updated_at=source_updated_at,
-            title=title,
+            title=safe_title,
             ingest_mode=dec.resolved_mode,
             authority_tier=authority_tier,
-            provenance=provenance,
+            provenance=safe_provenance,
             metadata=dec.redacted_metadata,
             prepared_status=dec.status,
             prepared_chunks=[(c.chunk_id, c.heading_path, c.content) for c in dec.chunks],

@@ -83,9 +83,11 @@ async def workspace_ingest(
     repo: WsRepoDep,
     fga: WsFgaDep,
 ) -> dict[str, Any]:
-    visible = await fga.list_visible_containers(user.user_id)
-    if body.project_id not in visible.project_ids:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to write to this project")
+    can_edit = await fga.check_relation(
+        user_id=user.user_id, relation="editor", object_ref=f"project:{body.project_id}"
+    )
+    if not can_edit:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only project editor or admin can write")
 
     ext_id = (body.external_id or "").strip() or f"WEB-{uuid.uuid4().hex[:8]}"
     dec = process_ingestion_record(
@@ -157,9 +159,11 @@ async def workspace_ingest_file(
     ingest_mode: Annotated[Literal["raw", "distill", "auto"], Form()] = "raw",
 ) -> dict[str, Any]:
     """支持上传 .md/.txt/.pdf/.docx/.html/.csv 文件解析并走统一授权入库管线。"""
-    visible = await fga.list_visible_containers(user.user_id)
-    if project_id not in visible.project_ids:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to write to this project")
+    can_edit = await fga.check_relation(
+        user_id=user.user_id, relation="editor", object_ref=f"project:{project_id}"
+    )
+    if not can_edit:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only project editor or admin can upload")
 
     filename = Path(file.filename or "untitled.txt").name
     suffix = Path(filename).suffix.lower()
@@ -335,9 +339,11 @@ async def delete_authorized_document(
     fga: WsFgaDep,
 ) -> dict[str, Any]:
     """墓碑删除已授权文档：即时在 PG17 阻断检索并写审计日志。"""
-    allowed = await fga.batch_check_documents(user.user_id, [document_id])
-    if document_id not in allowed:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to delete this document")
+    can_delete = await fga.check_relation(
+        user_id=user.user_id, relation="editor", object_ref=f"document:{document_id}"
+    )
+    if not can_delete:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only editor or admin can delete this document")
 
     async with tenant_transaction(sf, user.tenant_id) as session:
         await session.execute(

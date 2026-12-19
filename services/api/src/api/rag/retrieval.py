@@ -165,9 +165,15 @@ def finalize_authorized_retrieval(
         )
 
     best_score = top_items[0][0]
+    should_refuse = best_score < confidence_threshold
+    # 防止单一高分命中夹带零分无关引用进入最终回答
+    citation_floor = min(confidence_threshold, max(0.05, best_score * 0.2))
+    filtered_chunks = (
+        [item[1] for item in top_items if item[0] >= citation_floor] if not should_refuse else [item[1] for item in top_items]
+    )
     return RetrievalOutcome(
-        chunks=[item[1] for item in top_items],
+        chunks=filtered_chunks,
         top_score=best_score,
-        should_refuse=best_score < confidence_threshold,
-        needs_query_rewrite=best_score < confidence_threshold,
+        should_refuse=should_refuse,
+        needs_query_rewrite=should_refuse,
     )

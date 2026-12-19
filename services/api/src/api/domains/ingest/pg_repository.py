@@ -1,5 +1,6 @@
 """基于 PostgreSQL 17 + PgBouncer (SET LOCAL RLS) + pg_bigm 的真实入库与检索仓储。"""
 
+import hashlib
 import re
 import uuid
 from datetime import datetime
@@ -189,7 +190,13 @@ class PgKnowledgeRepository:
                     model_type="embedding",
                     session_factory=self._session_factory,
                 )
-                for chunk_id, heading_path, piece in prepared_chunks:
+                for chunk_ord, (raw_chunk_id, heading_path, piece) in enumerate(prepared_chunks):
+                    # 按文档 ID + 代次 + 段落序号生成唯一切片 ID，避免局部改稿未改章节或同文重复段撞主键
+                    unique_digest = hashlib.blake2b(
+                        f"{doc_id}:g{next_gen}:{chunk_ord}:{raw_chunk_id}:{heading_path}".encode(),
+                        digest_size=8,
+                    ).hexdigest()
+                    chunk_id = f"chk_{unique_digest}"
                     vec, model_used = await embed_text(piece, config=embed_cfg)
                     session.add(
                         DocumentChunk(
@@ -546,6 +553,10 @@ class PgKnowledgeRepository:
                 WHERE c.status = 'active'
                   AND d.status = 'active'
                   AND d.superseded_by IS NULL
+                  AND NOT EXISTS (
+                        SELECT 1 FROM public.knowledge_reviews kr
+                        WHERE kr.tenant_id = d.tenant_id AND kr.document_id = d.id AND kr.status = 'pending'
+                  )
                   AND (
                         (cardinality(CAST(:project_ids AS text[])) > 0 AND c.project_id = ANY(CAST(:project_ids AS text[])))
                      OR (cardinality(CAST(:folder_ids AS text[])) > 0 AND c.folder_id = ANY(CAST(:folder_ids AS text[])))
@@ -589,6 +600,10 @@ class PgKnowledgeRepository:
                 WHERE c.status = 'active'
                   AND d.status = 'active'
                   AND d.superseded_by IS NULL
+                  AND NOT EXISTS (
+                        SELECT 1 FROM public.knowledge_reviews kr
+                        WHERE kr.tenant_id = d.tenant_id AND kr.document_id = d.id AND kr.status = 'pending'
+                  )
                   AND c.embedding IS NOT NULL
                   AND c.embedding_model = :qmodel
                   AND c.embedding_version = :qver

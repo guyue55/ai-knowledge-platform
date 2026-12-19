@@ -152,29 +152,45 @@ async def list_recent_audit_logs(
     user: GovUserDep,
     sf: GovSfDep,
     limit: int = 25,
+    offset: int = 0,
     action: str = "",
     q: str = "",
 ) -> dict[str, Any]:
-    """查询当前租户近期不可篡改审计日志（支持按动作前缀与关键词过滤，严格在 PG17 RLS 事务内只读返回）。"""
+    """查询当前租户近期不可篡改审计日志（支持按动作前缀、关键词过滤与分页，严格在 PG17 RLS 事务内只读返回）。"""
     capped = max(1, min(limit, 100))
+    safe_offset = max(0, offset)
     act = action.strip()
     kw = q.strip()
+    where_sql = (
+        "WHERE (:act = '' OR action LIKE (:act || '%')) "
+        "  AND (:kw = '' OR actor_id ILIKE ('%' || :kw || '%') "
+        "       OR resource_id ILIKE ('%' || :kw || '%') "
+        "       OR action ILIKE ('%' || :kw || '%')) "
+    )
+    params = {"lim": capped, "off": safe_offset, "act": act, "kw": kw}
     async with tenant_transaction(sf, user.tenant_id) as session:
+        total = int(
+            (
+                await session.execute(
+                    text(f"SELECT COUNT(*) FROM audit.audit_events {where_sql}"),
+                    params,
+                )
+            ).scalar_one()
+        )
         rows = (
             await session.execute(
                 text(
                     "SELECT id, actor_id, action, resource_type, resource_id, detail, created_at "
-                    "FROM audit.audit_events "
-                    "WHERE (:act = '' OR action LIKE (:act || '%')) "
-                    "  AND (:kw = '' OR actor_id ILIKE ('%' || :kw || '%') "
-                    "       OR resource_id ILIKE ('%' || :kw || '%') "
-                    "       OR action ILIKE ('%' || :kw || '%')) "
-                    "ORDER BY created_at DESC LIMIT :lim"
+                    f"FROM audit.audit_events {where_sql}"
+                    "ORDER BY created_at DESC LIMIT :lim OFFSET :off"
                 ),
-                {"lim": capped, "act": act, "kw": kw},
+                params,
             )
         ).mappings().all()
         return {
+            "total": total,
+            "offset": safe_offset,
+            "limit": capped,
             "items": [
                 {
                     "id": str(r["id"]),

@@ -43,6 +43,9 @@ export function KnowledgePage({
   }, [draft]);
 
   const [docs, setDocs] = useState<DocumentItem[]>([]);
+  const [docTotal, setDocTotal] = useState(0);
+  const [docOffset, setDocOffset] = useState(0);
+  const DOC_PAGE_SIZE = 20;
   const [searchQ, setSearchQ] = useState('');
   const [filterProjectId, setFilterProjectId] = useState('');
   const [loadingDocs, setLoadingDocs] = useState(false);
@@ -50,25 +53,65 @@ export function KnowledgePage({
   const [movingDocId, setMovingDocId] = useState<string | null>(null);
   const [moveTargetProjectId, setMoveTargetProjectId] = useState('');
   const [moveBusy, setMoveBusy] = useState(false);
+  const [listMode, setListMode] = useState<'docs' | 'jobs'>('docs');
+  const [jobs, setJobs] = useState<{
+    id: string; source_system: string; external_id: string; generation: number;
+    status: string; error_message: string | null; created_at: string | null;
+  }[]>([]);
+  const [jobsTotal, setJobsTotal] = useState(0);
+  const [jobsOffset, setJobsOffset] = useState(0);
+  const [jobsStatus, setJobsStatus] = useState('');
+  const [loadingJobs, setLoadingJobs] = useState(false);
 
-  const loadData = async (q = searchQ, projFilter = filterProjectId) => {
+  const loadData = async (q = searchQ, projFilter = filterProjectId, off = docOffset) => {
     if (!token) return;
     setLoadingDocs(true);
     setListError(false);
     try {
-      const qs = new URLSearchParams({ q, limit: '30' });
+      const qs = new URLSearchParams({ q, limit: String(DOC_PAGE_SIZE), offset: String(off) });
       if (projFilter) qs.set('project_id', projFilter);
-      const res = await apiJson<{ documents: DocumentItem[] }>(
+      const res = await apiJson<{ documents: DocumentItem[]; total?: number }>(
         `/api/v1/workspace/documents?${qs.toString()}`, token
       );
       setDocs(res.documents);
+      setDocTotal(typeof res.total === 'number' ? res.total : res.documents.length);
+      setDocOffset(off);
     } catch {
       setListError(true);
       setDocs([]);
+      setDocTotal(0);
     } finally {
       setLoadingDocs(false);
     }
   };
+
+  const loadJobs = useCallback(async (st = jobsStatus, off = jobsOffset) => {
+    if (!token || !canManageProjects) return;
+    setLoadingJobs(true);
+    try {
+      const qs = new URLSearchParams({ limit: '20', offset: String(off) });
+      if (st) qs.set('status_filter', st);
+      const res = await apiJson<{
+        total: number;
+        items: {
+          id: string; source_system: string; external_id: string; generation: number;
+          status: string; error_message: string | null; created_at: string | null;
+        }[];
+      }>(`/api/v1/workspace/ingest-jobs?${qs.toString()}`, token);
+      setJobs(res.items);
+      setJobsTotal(res.total);
+      setJobsOffset(off);
+    } catch {
+      setJobs([]);
+      setJobsTotal(0);
+    } finally {
+      setLoadingJobs(false);
+    }
+  }, [token, canManageProjects, jobsStatus, jobsOffset]);
+
+  useEffect(() => {
+    if (listMode === 'jobs') void loadJobs(jobsStatus, jobsOffset);
+  }, [listMode, jobsStatus, jobsOffset, loadJobs]);
 
   const writableRequest = useRef<AbortController | null>(null);
   const loadWritableProjects = useCallback(() => {
@@ -502,7 +545,135 @@ export function KnowledgePage({
             </table>
           </div>
         )}
+        {docTotal > DOC_PAGE_SIZE && (
+          <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+            <span>
+              第 {Math.floor(docOffset / DOC_PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(docTotal / DOC_PAGE_SIZE))} 页 · 共 {docTotal} 篇
+            </span>
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={loadingDocs || docOffset === 0}
+                onClick={() => void loadData(searchQ, filterProjectId, Math.max(0, docOffset - DOC_PAGE_SIZE))}
+                className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40"
+              >
+                上一页
+              </button>
+              <button
+                type="button"
+                disabled={loadingDocs || docOffset + DOC_PAGE_SIZE >= docTotal}
+                onClick={() => void loadData(searchQ, filterProjectId, docOffset + DOC_PAGE_SIZE)}
+                className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40"
+              >
+                下一页
+              </button>
+            </div>
+          </div>
+        )}
       </section>
+
+      {canManageProjects && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-slate-900">入库同步任务</h2>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                {listMode === 'jobs' ? `共 ${jobsTotal} 条` : '管理员可见'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {listMode === 'jobs' && (
+                <select
+                  aria-label="筛选任务状态"
+                  value={jobsStatus}
+                  onChange={(e) => {
+                    setJobsStatus(e.target.value);
+                    setJobsOffset(0);
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs"
+                >
+                  <option value="">全部状态</option>
+                  <option value="queued">排队中</option>
+                  <option value="processing">处理中</option>
+                  <option value="indexed">已完成</option>
+                  <option value="failed">失败</option>
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (listMode === 'jobs') {
+                    setListMode('docs');
+                  } else {
+                    setListMode('jobs');
+                    void loadJobs(jobsStatus, 0);
+                  }
+                }}
+                className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                {listMode === 'jobs' ? '收起记录' : '查看入库记录'}
+              </button>
+            </div>
+          </div>
+          {listMode === 'jobs' && (
+            loadingJobs ? (
+              <div className="py-6 text-center text-xs text-slate-400">正在加载入库记录…</div>
+            ) : jobs.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
+                暂无匹配的入库任务记录
+              </div>
+            ) : (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-slate-500">
+                        <th className="py-2 pr-3 font-medium">任务 ID</th>
+                        <th className="py-2 px-3 font-medium">来源 / 外部 ID</th>
+                        <th className="py-2 px-3 font-medium">状态</th>
+                        <th className="py-2 px-3 font-medium">错误信息</th>
+                        <th className="py-2 pl-3 text-right font-medium">时间</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {jobs.map((j) => (
+                        <tr key={j.id}>
+                          <td className="py-2 pr-3 font-mono text-[11px] text-slate-600">{j.id}</td>
+                          <td className="py-2 px-3 font-mono text-[11px] text-slate-500">{j.source_system}:{j.external_id}</td>
+                          <td className="py-2 px-3">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                              j.status === 'indexed' ? 'bg-emerald-50 text-emerald-700'
+                                : j.status === 'failed' ? 'bg-rose-50 text-rose-700'
+                                  : 'bg-amber-50 text-amber-700'
+                            }`}>{j.status}</span>
+                          </td>
+                          <td className="py-2 px-3 max-w-xs truncate text-rose-600" title={j.error_message ?? ''}>
+                            {j.error_message || '—'}
+                          </td>
+                          <td className="py-2 pl-3 text-right font-mono text-[11px] text-slate-400">
+                            {j.created_at ? j.created_at.replace('T', ' ').slice(0, 19) : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {jobsTotal > 20 && (
+                  <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+                    <span>第 {Math.floor(jobsOffset / 20) + 1} / {Math.max(1, Math.ceil(jobsTotal / 20))} 页 · 共 {jobsTotal} 条</span>
+                    <div className="inline-flex items-center gap-1.5">
+                      <button type="button" disabled={jobsOffset === 0} onClick={() => setJobsOffset(Math.max(0, jobsOffset - 20))}
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40">上一页</button>
+                      <button type="button" disabled={jobsOffset + 20 >= jobsTotal} onClick={() => setJobsOffset(jobsOffset + 20)}
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40">下一页</button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -824,8 +824,9 @@ async def list_authorized_documents(
     q: str = "",
     project_id: str | None = None,
     limit: int = 50,
+    offset: int = 0,
 ) -> dict[str, Any]:
-    """列出当前用户有权访问的知识文档（支持按 project_id 进一步筛选）。"""
+    """列出当前用户有权访问的知识文档（支持按 project_id 筛选与分页）。"""
     visible = await fga.list_visible_containers(user.user_id)
     proj_ids = sorted(visible.project_ids)
     folder_ids = sorted(visible.folder_ids)
@@ -835,14 +836,32 @@ async def list_authorized_documents(
         proj_ids = [project_id]
         folder_ids = []
     if not proj_ids and not folder_ids:
-        return {"documents": []}
+        return {"documents": [], "total": 0}
 
     capped = max(1, min(limit, 100))
+    safe_offset = max(0, offset)
+    params = {"project_ids": proj_ids, "folder_ids": folder_ids, "q": q.strip(), "lim": capped, "off": safe_offset}
+    where_sql = """
+        WHERE d.status = 'active'
+          AND (
+                (cardinality(CAST(:project_ids AS text[])) > 0 AND d.project_id = ANY(CAST(:project_ids AS text[])))
+             OR (cardinality(CAST(:folder_ids AS text[])) > 0 AND d.folder_id = ANY(CAST(:folder_ids AS text[])))
+          )
+          AND (:q = '' OR d.title ILIKE ('%' || :q || '%'))
+    """
     async with tenant_transaction(sf, user.tenant_id) as session:
+        total = int(
+            (
+                await session.execute(
+                    text(f"SELECT COUNT(*) FROM public.documents d {where_sql}"),
+                    params,
+                )
+            ).scalar_one()
+        )
         rows = (
             await session.execute(
                 text(
-                    """
+                    f"""
                     SELECT
                         d.id,
                         d.title,
@@ -859,28 +878,90 @@ async def list_authorized_documents(
                     FROM public.documents d
                     LEFT JOIN public.document_state ds
                       ON ds.tenant_id = d.tenant_id AND ds.document_id = d.id
-                    WHERE d.status = 'active'
-                      AND (
-                            (cardinality(CAST(:project_ids AS text[])) > 0 AND d.project_id = ANY(CAST(:project_ids AS text[])))
-                         OR (cardinality(CAST(:folder_ids AS text[])) > 0 AND d.folder_id = ANY(CAST(:folder_ids AS text[])))
-                      )
-                      AND (:q = '' OR d.title ILIKE ('%' || :q || '%'))
+                    {where_sql}
                     ORDER BY d.updated_at DESC
-                    LIMIT :lim
+                    LIMIT :lim OFFSET :off
                     """
                 ),
-                {"project_ids": proj_ids, "folder_ids": folder_ids, "q": q.strip(), "lim": capped},
+                params,
             )
         ).mappings().all()
         return {
+            "total": total,
+            "offset": safe_offset,
+            "limit": capped,
             "documents": [
                 {
                     **dict(r),
                     "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
                 }
                 for r in rows
-            ]
+            ],
         }
+
+
+@router.get("/ingest-jobs")
+async def list_ingest_jobs(
+    user: WsUserDep,
+    sf: WsSfDep,
+    fga: WsFgaDep,
+    status_filter: str = "",
+    limit: int = 20,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """分页查询当前租户的入库同步任务记录（仅空间管理员可见）。"""
+    await _require_workspace_admin(user, fga)
+    capped = max(1, min(limit, 100))
+    safe_offset = max(0, offset)
+    st = status_filter.strip()
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        counts_rows = (
+            await session.execute(
+                text("SELECT status, COUNT(*) AS cnt FROM public.ingest_jobs GROUP BY status")
+            )
+        ).mappings().all()
+        counts = {str(r["status"]): int(r["cnt"]) for r in counts_rows}
+        total = int(
+            (
+                await session.execute(
+                    text(
+                        "SELECT COUNT(*) FROM public.ingest_jobs "
+                        "WHERE (:st = '' OR status = :st)"
+                    ),
+                    {"st": st},
+                )
+            ).scalar_one()
+        )
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT id, source_system, external_id, generation, status, error_message, created_at, updated_at "
+                    "FROM public.ingest_jobs "
+                    "WHERE (:st = '' OR status = :st) "
+                    "ORDER BY created_at DESC LIMIT :lim OFFSET :off"
+                ),
+                {"st": st, "lim": capped, "off": safe_offset},
+            )
+        ).mappings().all()
+    return {
+        "total": total,
+        "offset": safe_offset,
+        "limit": capped,
+        "counts": counts,
+        "items": [
+            {
+                "id": str(r["id"]),
+                "source_system": str(r["source_system"]),
+                "external_id": str(r["external_id"]),
+                "generation": int(r["generation"]),
+                "status": str(r["status"]),
+                "error_message": str(r["error_message"]) if r["error_message"] else None,
+                "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+                "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
+            }
+            for r in rows
+        ],
+    }
 
 
 @router.get("/documents/{document_id}")

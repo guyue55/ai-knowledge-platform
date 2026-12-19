@@ -18,6 +18,8 @@ export function GovernancePage({ token }: { token: string | undefined }) {
   const [auditAction, setAuditAction] = useState('');
   const [auditQuery, setAuditQuery] = useState('');
   const [auditLimit, setAuditLimit] = useState(20);
+  const [auditOffset, setAuditOffset] = useState(0);
+  const [auditTotal, setAuditTotal] = useState(0);
   const [memberError, setMemberError] = useState('');
   const [projectError, setProjectError] = useState('');
   const [targetUser, setTargetUser] = useState('');
@@ -63,22 +65,27 @@ export function GovernancePage({ token }: { token: string | undefined }) {
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setAuditError('');
-      const params = new URLSearchParams({ limit: String(auditLimit) });
+      const params = new URLSearchParams({ limit: String(auditLimit), offset: String(auditOffset) });
       if (auditAction) params.set('action', auditAction);
       if (auditQuery.trim()) params.set('q', auditQuery.trim());
-      void apiJson<{ items: AuditEventItem[] }>(
+      void apiJson<{ items: AuditEventItem[]; total?: number }>(
         `/api/v1/governance/audit-logs?${params.toString()}`,
         token,
         { signal: controller.signal }
       )
-        .then((res) => { if (!controller.signal.aborted) setAuditLogs(res.items); })
+        .then((res) => {
+          if (!controller.signal.aborted) {
+            setAuditLogs(res.items);
+            setAuditTotal(typeof res.total === 'number' ? res.total : res.items.length);
+          }
+        })
         .catch(() => { if (!controller.signal.aborted) setAuditError('审计记录刷新失败。'); });
     }, 180);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [token, govTab, auditRefresh, auditLimit, auditAction, auditQuery]);
+  }, [token, govTab, auditRefresh, auditLimit, auditOffset, auditAction, auditQuery]);
 
   const changeMember = async (action: 'grant' | 'revoke', uid: string, rel: ProjectMember['relation']) => {
     if (!projectId || !uid || !token || !isAdmin || busy) return;
@@ -250,7 +257,7 @@ export function GovernancePage({ token }: { token: string | undefined }) {
             <select
               aria-label="筛选操作类型"
               value={auditAction}
-              onChange={(e) => setAuditAction(e.target.value)}
+              onChange={(e) => { setAuditAction(e.target.value); setAuditOffset(0); }}
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700"
             >
               <option value="">全部动作</option>
@@ -262,14 +269,14 @@ export function GovernancePage({ token }: { token: string | undefined }) {
             </select>
             <input
               value={auditQuery}
-              onChange={(e) => setAuditQuery(e.target.value)}
+              onChange={(e) => { setAuditQuery(e.target.value); setAuditOffset(0); }}
               placeholder="搜索主体/资源…"
               className="w-36 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-700"
             />
             <select
               aria-label="显示条数"
               value={auditLimit}
-              onChange={(e) => setAuditLimit(Number(e.target.value))}
+              onChange={(e) => { setAuditLimit(Number(e.target.value)); setAuditOffset(0); }}
               className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
             >
               <option value={20}>20 条</option>
@@ -326,6 +333,31 @@ export function GovernancePage({ token }: { token: string | undefined }) {
             </tbody>
           </table>
         </div>
+        {auditTotal > auditLimit && (
+          <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+            <span>
+              第 {Math.floor(auditOffset / auditLimit) + 1} / {Math.max(1, Math.ceil(auditTotal / auditLimit))} 页 · 共 {auditTotal} 条
+            </span>
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={auditOffset === 0}
+                onClick={() => setAuditOffset(Math.max(0, auditOffset - auditLimit))}
+                className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40"
+              >
+                上一页
+              </button>
+              <button
+                type="button"
+                disabled={auditOffset + auditLimit >= auditTotal}
+                onClick={() => setAuditOffset(auditOffset + auditLimit)}
+                className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40"
+              >
+                下一页
+              </button>
+            </div>
+          </div>
+        )}
       </section>
       )}
     </div>

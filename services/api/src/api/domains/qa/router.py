@@ -18,6 +18,7 @@ from api.rag.model_client import (
     stream_grounded_answer,
     synthesize_grounded_answer,
 )
+from api.rag.model_config import load_tenant_model_configs
 from api.rag.retrieval import finalize_authorized_retrieval
 
 router = APIRouter(prefix="/api/v1/qa", tags=["qa"])
@@ -84,6 +85,10 @@ async def _retrieve_authorized(
     fga: OpenFGAAuthzClient,
 ):
     visible = await fga.list_visible_containers(user.user_id)
+    model_cfgs = await load_tenant_model_configs(
+        tenant_id=user.tenant_id,
+        session_factory=getattr(repo, "_session_factory", None),
+    )
 
     async def _run_once(q: str):
         coarse = await repo.search_chunks_pg_bigm(
@@ -98,7 +103,11 @@ async def _retrieve_authorized(
         authorized_chunks = [c for c in coarse if c.document_id in allowed_docs]
         rerank_map: dict[str, float] | None = None
         if authorized_chunks:
-            scores = await rerank_documents(query=q, documents=[c.content for c in authorized_chunks])
+            scores = await rerank_documents(
+                query=q,
+                documents=[c.content for c in authorized_chunks],
+                config=model_cfgs["rerank"],
+            )
             if scores is not None:
                 rerank_map = {c.chunk_id: scores[i] for i, c in enumerate(authorized_chunks)}
         return finalize_authorized_retrieval(
@@ -148,8 +157,15 @@ async def query_knowledge(
         }
         for c in outcome.chunks
     ]
+    model_cfgs = await load_tenant_model_configs(
+        tenant_id=user.tenant_id,
+        session_factory=getattr(repo, "_session_factory", None),
+    )
     answer, model_used = await synthesize_grounded_answer(
-        question=body.question, citations=citations, history=body.history
+        question=body.question,
+        citations=citations,
+        history=body.history,
+        config=model_cfgs["llm"],
     )
     from api.domains.feedback.router import get_feedback_service
 
@@ -219,9 +235,16 @@ async def stream_knowledge(
                 "citations": citations,
             },
         )
+        model_cfgs = await load_tenant_model_configs(
+            tenant_id=user.tenant_id,
+            session_factory=getattr(repo, "_session_factory", None),
+        )
         final_model = "grounded-excerpt-fallback"
         async for delta, model_used in stream_grounded_answer(
-            question=body.question, citations=citations, history=body.history
+            question=body.question,
+            citations=citations,
+            history=body.history,
+            config=model_cfgs["llm"],
         ):
             final_model = model_used
             yield _sse("delta", {"content": delta})

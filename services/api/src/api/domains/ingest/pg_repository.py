@@ -22,6 +22,7 @@ from api.db.models import (
 )
 from api.rag.layer_summary import build_l0_l1_layers
 from api.rag.model_client import embed_text, format_pgvector
+from api.rag.model_config import resolve_model_config
 from api.rag.retrieval import CandidateChunk, rrf_fuse
 
 
@@ -183,8 +184,13 @@ class PgKnowledgeRepository:
                 .values(status="superseded")
             )
             if prepared_status == "indexed":
+                embed_cfg = await resolve_model_config(
+                    tenant_id=tenant_id,
+                    model_type="embedding",
+                    session_factory=self._session_factory,
+                )
                 for chunk_id, heading_path, piece in prepared_chunks:
-                    vec, model_used = await embed_text(piece)
+                    vec, model_used = await embed_text(piece, config=embed_cfg)
                     session.add(
                         DocumentChunk(
                             id=chunk_id,
@@ -480,7 +486,12 @@ class PgKnowledgeRepository:
             return []
 
         q_clean = query.strip()
-        q_vec, q_model = await embed_text(q_clean)
+        embed_cfg = await resolve_model_config(
+            tenant_id=tenant_id,
+            model_type="embedding",
+            session_factory=self._session_factory,
+        )
+        q_vec, q_model = await embed_text(q_clean, config=embed_cfg)
         q_vec_lit = format_pgvector(q_vec)
         q_version = "v1"
         entity_terms = sorted(

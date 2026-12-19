@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   BarChart3,
   BookMarked,
+  Cpu,
   Database,
   FileText,
   LogIn,
@@ -20,10 +21,11 @@ import { AnalyticsPage } from '../features/analytics/AnalyticsPage';
 import { ChatPage } from '../features/chat/ChatPage';
 import { GovernancePage } from '../features/governance/GovernancePage';
 import { KnowledgePage } from '../features/knowledge/KnowledgePage';
+import { ModelsPage } from '../features/models/ModelsPage';
 import { ReviewPage } from '../features/review/ReviewPage';
 import { WikiPage } from '../features/wiki/WikiPage';
 
-type TabKey = 'chat' | 'knowledge' | 'wiki' | 'review' | 'analytics' | 'governance';
+type TabKey = 'chat' | 'knowledge' | 'wiki' | 'review' | 'analytics' | 'governance' | 'models';
 
 const NAV_ITEMS: { key: TabKey; label: string; icon: typeof MessageSquare }[] = [
   { key: 'chat', label: 'AI 问答台', icon: MessageSquare },
@@ -32,6 +34,7 @@ const NAV_ITEMS: { key: TabKey; label: string; icon: typeof MessageSquare }[] = 
   { key: 'review', label: '知识审核台', icon: ShieldCheck },
   { key: 'analytics', label: '确定性统计看板', icon: BarChart3 },
   { key: 'governance', label: '权限与成员治理', icon: Shield },
+  { key: 'models', label: '模型与服务配置', icon: Cpu },
 ];
 
 export function AppShell() {
@@ -245,6 +248,7 @@ export function AppShell() {
             {activeTab === 'review' && <ReviewPage token={token} />}
             {activeTab === 'analytics' && <AnalyticsPage token={token} />}
             {activeTab === 'governance' && <GovernancePage token={token} />}
+            {activeTab === 'models' && <ModelsPage token={token} />}
           </div>
         </main>
       </div>

@@ -23,6 +23,11 @@ from api.domains.ingest.router import (
     get_optional_live_repo,
 )
 from api.domains.ingest.router import router as ingest_router
+from api.domains.models.router import (
+    get_models_session_factory,
+    get_models_user,
+)
+from api.domains.models.router import router as models_router
 from api.domains.qa.router import (
     get_openfga_client,
     get_pg_repo,
@@ -68,6 +73,7 @@ app.include_router(reviews_router)
 app.include_router(analytics_router)
 app.include_router(workspace_router)
 app.include_router(governance_router)
+app.include_router(models_router)
 app.include_router(mcp_router)
 app.include_router(mcp_discovery_router)
 
@@ -88,6 +94,8 @@ if os.environ.get("DATABASE_URL"):
     app.dependency_overrides[get_gov_user] = require_verified_user
     app.dependency_overrides[get_gov_session_factory] = get_live_session_factory
     app.dependency_overrides[get_gov_fga] = get_live_openfga_client
+    app.dependency_overrides[get_models_user] = require_verified_user
+    app.dependency_overrides[get_models_session_factory] = get_live_session_factory
     app.dependency_overrides[get_mcp_user] = require_verified_user
     app.dependency_overrides[get_mcp_repo] = get_live_pg_repo
     app.dependency_overrides[get_mcp_fga] = get_live_openfga_client

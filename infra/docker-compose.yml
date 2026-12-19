@@ -392,6 +392,42 @@ services:
       - "127.0.0.1:5002:3000"
     restart: unless-stopped
 
+  ollama:
+    profiles: ["local-models"]
+    image: ollama/ollama:0.11.4
+    ports:
+      - "127.0.0.1:11434:11434"
+    environment:
+      OLLAMA_KEEP_ALIVE: "30m"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  reranker:
+    profiles: ["local-models"]
+    build:
+      context: ./reranker
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:11435:8080"
+    environment:
+      RERANK_MODEL: ${RERANK_MODEL:-jinaai/jina-reranker-v2-base-multilingual}
+      HF_ENDPOINT: ${HF_ENDPOINT:-https://hf-mirror.com}
+      FASTEMBED_CACHE_PATH: /cache
+    volumes:
+      - reranker_cache:/cache
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
 volumes:
   caddy_data:
   caddy_config:
@@ -399,3 +435,5 @@ volumes:
   valkey_data:
   rustfs_data:
   clickhouse_data:
+  ollama_data:
+  reranker_cache:

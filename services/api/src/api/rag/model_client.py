@@ -1,22 +1,49 @@
-"""可插拔模型接入客户端（支持 OpenAI 兼容 LLM/Embedding API 与零依赖本地确定性降级）。"""
+"""可插拔模型接入客户端（支持界面热配置 + 环境变量回退 + 本地免 Key Ollama/Reranker + 确定性降级）。"""
 
 import hashlib
 import json
 import math
-import os
 import re
+import time
 from collections.abc import AsyncIterator
+from typing import Any
+from urllib.parse import urlparse
 
 import httpx
+
+from api.rag.model_config import ModelType, ResolvedModelConfig, env_model_config
 
 EMBEDDING_DIM = 768
 _TOKEN_RE = re.compile(r"[a-z0-9]+|[\u4e00-\u9fff]")
 
 
-def hash_bigram_embed_768(text: str) -> list[float]:
-    """确定性 768 维中英双语字符/词元哈希向量（无外部 API Key 时的 pgvector HNSW 降级实现）。
+def validate_model_base_url(base_url: str) -> str:
+    """校验模型服务地址仅允许 http/https 协议，防止非法 scheme 注入。"""
+    cleaned = base_url.strip().rstrip("/")
+    if not cleaned:
+        return ""
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("模型服务地址必须以 http:// 或 https:// 开头并包含有效主机名")
+    return cleaned
 
-    shortcut: 无外部 Embedding API Key 时使用字符 2-gram 哈希向量支撑 pgvector 链路实测，配置 EMBEDDING_BASE_URL + EMBEDDING_API_KEY 后自动切换真实语义向量模型。
+
+def normalize_embedding_to_768(vec: list[float]) -> list[float]:
+    """将模型输出向量对齐到 768 维（支持 Matryoshka 前缀截断并重新 L2 归一化）。"""
+    if len(vec) < EMBEDDING_DIM:
+        raise ValueError(f"向量维度 {len(vec)} 小于索引要求 {EMBEDDING_DIM}")
+    sliced = [float(x) for x in vec[:EMBEDDING_DIM]]
+    if len(vec) > EMBEDDING_DIM:
+        norm = math.sqrt(sum(v * v for v in sliced))
+        if norm > 0.0:
+            sliced = [v / norm for v in sliced]
+    return sliced
+
+
+def hash_bigram_embed_768(text: str) -> list[float]:
+    """确定性 768 维中英双语字符/词元哈希向量（无外部 Embedding 服务时的 pgvector HNSW 降级实现）。
+
+    shortcut: 无外部 Embedding 服务时使用字符 2-gram 哈希向量支撑 pgvector 链路实测，配置真实模型后自动切换。
     """
     vec = [0.0] * EMBEDDING_DIM
     lowered = text.lower().strip()
@@ -43,22 +70,33 @@ def format_pgvector(vec: list[float]) -> str:
     return "[" + ",".join(f"{v:.6f}" for v in vec) + "]"
 
 
-async def embed_text(text: str) -> tuple[list[float], str]:
-    """优先调用配置的 OpenAI 兼容 Embedding API；未配置时降级为本地确定性 768 维向量。"""
-    base_url = os.environ.get("EMBEDDING_BASE_URL", "").strip()
-    api_key = os.environ.get("EMBEDDING_API_KEY", "").strip()
-    model = os.environ.get("EMBEDDING_MODEL", "text-embedding-3-small").strip()
-    if base_url and api_key:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(
-                f"{base_url.rstrip('/')}/embeddings",
-                headers={"Authorization": f"Bearer {api_key}"},
-                json={"model": model, "input": text[:4000], "dimensions": EMBEDDING_DIM},
-            )
-            resp.raise_for_status()
-            vec = resp.json()["data"][0]["embedding"]
-            if len(vec) == EMBEDDING_DIM:
-                return [float(x) for x in vec], model
+async def embed_text(
+    text: str,
+    *,
+    config: ResolvedModelConfig | None = None,
+) -> tuple[list[float], str]:
+    """优先调用配置的 OpenAI 兼容 / Ollama Embedding API（支持免 Key 与 MRL 768 维对齐）；异常时降级。"""
+    cfg = config or env_model_config("embedding")
+    if cfg.enabled and cfg.base_url and cfg.model_name:
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if cfg.api_key:
+            headers["Authorization"] = f"Bearer {cfg.api_key}"
+        payload: dict[str, Any] = {"model": cfg.model_name, "input": text[:4000]}
+        if cfg.provider != "ollama":
+            payload["dimensions"] = EMBEDDING_DIM
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await client.post(
+                    f"{cfg.base_url.rstrip('/')}/embeddings",
+                    headers=headers,
+                    json=payload,
+                )
+                resp.raise_for_status()
+                raw_vec = resp.json()["data"][0]["embedding"]
+                aligned = normalize_embedding_to_768(raw_vec)
+                return aligned, cfg.model_name
+        except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
+            pass
     return hash_bigram_embed_768(text), "local-bigram-hash-768"
 
 
@@ -67,12 +105,11 @@ async def synthesize_grounded_answer(
     question: str,
     citations: list[dict[str, str]],
     history: list[dict[str, str]] | None = None,
+    config: ResolvedModelConfig | None = None,
 ) -> tuple[str, str]:
-    """优先调用配置的 OpenAI 兼容 LLM（支持免 Key 本地网关）基于已授权引用生成中文回答；异常时优雅降级。"""
-    base_url = os.environ.get("LLM_BASE_URL", "").strip()
-    api_key = os.environ.get("LLM_API_KEY", "").strip()
-    model = os.environ.get("LLM_MODEL", "dsh-account/deepseek-flash").strip()
-    if base_url and citations:
+    """优先调用配置的 OpenAI 兼容 LLM（支持界面热配置与免 Key 本地网关）基于已授权引用生成中文回答。"""
+    cfg = config or env_model_config("llm")
+    if cfg.enabled and cfg.base_url and citations:
         context_block = "\n\n".join(
             f"[{i + 1}] ({c.get('authority_tier', 'reference')}) {c.get('snippet', '')}"
             for i, c in enumerate(citations[:5])
@@ -99,19 +136,19 @@ async def synthesize_grounded_answer(
             }
         )
         headers: dict[str, str] = {"Content-Type": "application/json"}
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
+        if cfg.api_key:
+            headers["Authorization"] = f"Bearer {cfg.api_key}"
         try:
             async with httpx.AsyncClient(timeout=25.0) as client:
                 resp = await client.post(
-                    f"{base_url.rstrip('/')}/chat/completions",
+                    f"{cfg.base_url.rstrip('/')}/chat/completions",
                     headers=headers,
-                    json={"model": model, "temperature": 0.1, "max_tokens": 800, "messages": messages},
+                    json={"model": cfg.model_name, "temperature": 0.1, "max_tokens": 800, "messages": messages},
                 )
                 resp.raise_for_status()
                 content = resp.json()["choices"][0]["message"]["content"]
                 if content and content.strip():
-                    return content.strip(), model
+                    return content.strip(), cfg.model_name
         except (httpx.HTTPError, KeyError, IndexError, ValueError):
             pass
 
@@ -127,12 +164,11 @@ async def stream_grounded_answer(
     question: str,
     citations: list[dict[str, str]],
     history: list[dict[str, str]] | None = None,
+    config: ResolvedModelConfig | None = None,
 ) -> AsyncIterator[tuple[str, str]]:
     """逐分片流式生成中文回答，yield (delta_text, model_used)；无网关或异常时自动降级。"""
-    base_url = os.environ.get("LLM_BASE_URL", "").strip()
-    api_key = os.environ.get("LLM_API_KEY", "").strip()
-    model = os.environ.get("LLM_MODEL", "dsh-account/deepseek-flash").strip()
-    if base_url and citations:
+    cfg = config or env_model_config("llm")
+    if cfg.enabled and cfg.base_url and citations:
         context_block = "\n\n".join(
             f"[{i + 1}] ({c.get('authority_tier', 'reference')}) {c.get('snippet', '')}"
             for i, c in enumerate(citations[:5])
@@ -159,18 +195,18 @@ async def stream_grounded_answer(
             }
         )
         headers: dict[str, str] = {"Content-Type": "application/json"}
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
+        if cfg.api_key:
+            headers["Authorization"] = f"Bearer {cfg.api_key}"
         emitted = False
         try:
             async with (
                 httpx.AsyncClient(timeout=40.0) as client,
                 client.stream(
                     "POST",
-                    f"{base_url.rstrip('/')}/chat/completions",
+                    f"{cfg.base_url.rstrip('/')}/chat/completions",
                     headers=headers,
                     json={
-                        "model": model,
+                        "model": cfg.model_name,
                         "temperature": 0.1,
                         "max_tokens": 800,
                         "stream": True,
@@ -192,7 +228,7 @@ async def stream_grounded_answer(
                         continue
                     if delta:
                         emitted = True
-                        yield delta, model
+                        yield delta, cfg.model_name
             if emitted:
                 return
         except httpx.HTTPError:
@@ -207,22 +243,21 @@ async def rerank_documents(
     *,
     query: str,
     documents: list[str],
+    config: ResolvedModelConfig | None = None,
 ) -> list[float] | None:
-    """可选外部 Rerank 重排接口（兼容 TEI / Cohere / BGE / Qwen3-Reranker）；未配置或异常时返回 None 优雅降级。"""
-    base_url = os.environ.get("RERANK_BASE_URL", "").strip()
-    if not base_url or not documents:
+    """可选外部 Rerank 重排接口（兼容 TEI / Cohere / 本地 ONNX Reranker）；未配置或异常时返回 None 优雅降级。"""
+    cfg = config or env_model_config("rerank")
+    if not cfg.enabled or not cfg.base_url or not documents:
         return None
-    api_key = os.environ.get("RERANK_API_KEY", "").strip()
-    model = os.environ.get("RERANK_MODEL", "Qwen3-Reranker-0.6B").strip()
     headers: dict[str, str] = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
+    if cfg.api_key:
+        headers["Authorization"] = f"Bearer {cfg.api_key}"
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(
-                f"{base_url.rstrip('/')}/rerank",
+                f"{cfg.base_url.rstrip('/')}/rerank",
                 headers=headers,
-                json={"model": model, "query": query[:1000], "documents": [d[:2000] for d in documents]},
+                json={"model": cfg.model_name, "query": query[:1000], "documents": [d[:2000] for d in documents]},
             )
             resp.raise_for_status()
             payload = resp.json()
@@ -236,3 +271,85 @@ async def rerank_documents(
             return scores
     except (httpx.HTTPError, KeyError, ValueError, TypeError):
         return None
+
+
+async def test_model_connection(
+    *,
+    model_type: ModelType,
+    provider: str,
+    base_url: str,
+    model_name: str,
+    api_key: str,
+) -> dict[str, Any]:
+    """实时探测模型服务连通性（不降级，直接返回真实延迟、维度与错误信息）。"""
+    cleaned_url = validate_model_base_url(base_url)
+    if not cleaned_url:
+        return {"ok": False, "latency_ms": 0, "detail": "请先填写模型服务 Base URL"}
+    if not model_name.strip():
+        return {"ok": False, "latency_ms": 0, "detail": "请先填写模型名称"}
+
+    headers: dict[str, str] = {"Content-Type": "application/json"}
+    if api_key.strip():
+        headers["Authorization"] = f"Bearer {api_key.strip()}"
+
+    started = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            if model_type == "llm":
+                resp = await client.post(
+                    f"{cleaned_url}/chat/completions",
+                    headers=headers,
+                    json={
+                        "model": model_name.strip(),
+                        "messages": [{"role": "user", "content": "请回复OK"}],
+                        "max_tokens": 16,
+                        "temperature": 0,
+                    },
+                )
+                resp.raise_for_status()
+                reply = resp.json()["choices"][0]["message"]["content"]
+                latency_ms = round((time.perf_counter() - started) * 1000, 1)
+                return {
+                    "ok": True,
+                    "latency_ms": latency_ms,
+                    "detail": f"连接成功，模型回复：{str(reply).strip()[:40]}",
+                }
+            if model_type == "embedding":
+                body: dict[str, Any] = {"model": model_name.strip(), "input": "知识库向量连通性测试"}
+                if provider != "ollama":
+                    body["dimensions"] = EMBEDDING_DIM
+                resp = await client.post(f"{cleaned_url}/embeddings", headers=headers, json=body)
+                resp.raise_for_status()
+                raw_vec = resp.json()["data"][0]["embedding"]
+                aligned = normalize_embedding_to_768(raw_vec)
+                latency_ms = round((time.perf_counter() - started) * 1000, 1)
+                return {
+                    "ok": True,
+                    "latency_ms": latency_ms,
+                    "raw_dimension": len(raw_vec),
+                    "indexed_dimension": len(aligned),
+                    "detail": f"连接成功，原始维度 {len(raw_vec)} → 索引对齐 {len(aligned)} 维",
+                }
+            resp = await client.post(
+                f"{cleaned_url}/rerank",
+                headers=headers,
+                json={
+                    "model": model_name.strip(),
+                    "query": "数据库连接超时如何排查",
+                    "documents": ["PgBouncer 连接池耗尽排查指南", "公司食堂午餐菜单"],
+                },
+            )
+            resp.raise_for_status()
+            results = resp.json().get("results") or resp.json().get("data") or []
+            if not results:
+                raise ValueError("上游未返回 results 列表")
+            latency_ms = round((time.perf_counter() - started) * 1000, 1)
+            top_score = results[0].get("relevance_score", results[0].get("score"))
+            return {
+                "ok": True,
+                "latency_ms": latency_ms,
+                "detail": f"连接成功，返回 {len(results)} 条重排打分（最高分 {top_score}）",
+            }
+    except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError) as exc:
+        latency_ms = round((time.perf_counter() - started) * 1000, 1)
+        return {"ok": False, "latency_ms": latency_ms, "detail": f"连接失败：{exc}"}

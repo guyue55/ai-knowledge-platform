@@ -1,0 +1,553 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cpu,
+  DatabaseZap,
+  Loader2,
+  PlugZap,
+  RefreshCw,
+  Save,
+  Sparkles,
+  XCircle,
+} from 'lucide-react';
+import { apiJson } from '../../api/client';
+
+type ModelType = 'llm' | 'embedding' | 'rerank';
+type ProviderType = 'openai_compatible' | 'ollama' | 'rerank_http';
+
+interface ModelConfigItem {
+  model_type: ModelType;
+  provider: ProviderType;
+  base_url: string;
+  model_name: string;
+  has_api_key: boolean;
+  api_key_masked: string;
+  dimensions: number;
+  enabled: boolean;
+  source: 'tenant_db' | 'env' | 'fallback';
+}
+
+interface IndexStat {
+  embedding_model: string;
+  embedding_version: string;
+  chunk_count: number;
+  matches_active: boolean;
+}
+
+interface ModelConfigResponse {
+  tenant_id: string;
+  models: Record<ModelType, ModelConfigItem>;
+  index_stats: IndexStat[];
+  stale_chunks: number;
+}
+
+interface ModelTestResult {
+  ok: boolean;
+  latency_ms: number;
+  detail: string;
+  raw_dimension?: number;
+  indexed_dimension?: number;
+}
+
+interface FormState {
+  provider: ProviderType;
+  base_url: string;
+  model_name: string;
+  api_key: string;
+  clear_api_key: boolean;
+  enabled: boolean;
+}
+
+const MODEL_META: Record<
+  ModelType,
+  {
+    title: string;
+    subtitle: string;
+    presets: { label: string; provider: ProviderType; base_url: string; model_name: string }[];
+  }
+> = {
+  llm: {
+    title: '对话生成模型（LLM）',
+    subtitle: '用于知识问答、流式回答与总结，兼容所有 OpenAI Chat Completions 接口。',
+    presets: [
+      {
+        label: '本地免 Key 网关 (DeepSeek)',
+        provider: 'openai_compatible',
+        base_url: 'http://127.0.0.1:10100/v1',
+        model_name: 'dsh-account/deepseek-flash',
+      },
+      {
+        label: '本地 Docker Ollama',
+        provider: 'openai_compatible',
+        base_url: 'http://127.0.0.1:11434/v1',
+        model_name: 'qwen3:4b',
+      },
+    ],
+  },
+  embedding: {
+    title: '向量检索模型（Embedding）',
+    subtitle: '用于语义召回，支持 Ollama / OpenAI 协议，自动按 MRL 对齐到 768 维 HNSW 索引。',
+    presets: [
+      {
+        label: 'Docker 本地 ONNX · 多语言 768 维',
+        provider: 'openai_compatible',
+        base_url: 'http://127.0.0.1:11435/v1',
+        model_name: 'sentence-transformers/paraphrase-multilingual-mpnet-base-v2',
+      },
+      {
+        label: 'Docker Ollama · Qwen3-Embedding-0.6B',
+        provider: 'ollama',
+        base_url: 'http://127.0.0.1:11434/v1',
+        model_name: 'qwen3-embedding:0.6b',
+      },
+    ],
+  },
+  rerank: {
+    title: '结果重排模型（Rerank）',
+    subtitle: '仅在 OpenFGA 权限校验通过后对授权候选精排；兼容本地 ONNX Reranker、TEI、Cohere、硅基流动。',
+    presets: [
+      {
+        label: 'Docker 本地 Reranker · Jina 多语言 v2',
+        provider: 'rerank_http',
+        base_url: 'http://127.0.0.1:11435',
+        model_name: 'jinaai/jina-reranker-v2-base-multilingual',
+      },
+      {
+        label: 'Docker 本地 Reranker · BGE-Reranker-Base',
+        provider: 'rerank_http',
+        base_url: 'http://127.0.0.1:11435',
+        model_name: 'BAAI/bge-reranker-base',
+      },
+    ],
+  },
+};
+
+const SOURCE_BADGE: Record<ModelConfigItem['source'], { label: string; cls: string }> = {
+  tenant_db: { label: '界面配置已生效', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+  env: { label: '环境变量默认', cls: 'bg-indigo-50 text-indigo-700 ring-indigo-200' },
+  fallback: { label: '内置确定性降级', cls: 'bg-slate-100 text-slate-600 ring-slate-200' },
+};
+
+export function ModelsPage({ token }: { token?: string }) {
+  const [data, setData] = useState<ModelConfigResponse | null>(null);
+  const [forms, setForms] = useState<Record<ModelType, FormState>>({
+    llm: { provider: 'openai_compatible', base_url: '', model_name: '', api_key: '', clear_api_key: false, enabled: true },
+    embedding: { provider: 'ollama', base_url: '', model_name: '', api_key: '', clear_api_key: false, enabled: true },
+    rerank: { provider: 'rerank_http', base_url: '', model_name: '', api_key: '', clear_api_key: false, enabled: true },
+  });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState<ModelType | null>(null);
+  const [testing, setTesting] = useState<ModelType | null>(null);
+  const [testResults, setTestResults] = useState<Partial<Record<ModelType, ModelTestResult>>>({});
+  const [saveNotice, setSaveNotice] = useState<Partial<Record<ModelType, string>>>({});
+  const [reindexing, setReindexing] = useState(false);
+  const [reindexMsg, setReindexMsg] = useState<string | null>(null);
+
+  const loadConfigs = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiJson<ModelConfigResponse>('/api/v1/models/config', token);
+      setData(res);
+      setForms({
+        llm: {
+          provider: res.models.llm.provider,
+          base_url: res.models.llm.base_url,
+          model_name: res.models.llm.model_name,
+          api_key: '',
+          clear_api_key: false,
+          enabled: res.models.llm.enabled,
+        },
+        embedding: {
+          provider: res.models.embedding.provider,
+          base_url: res.models.embedding.base_url,
+          model_name: res.models.embedding.model_name,
+          api_key: '',
+          clear_api_key: false,
+          enabled: res.models.embedding.enabled,
+        },
+        rerank: {
+          provider: res.models.rerank.provider,
+          base_url: res.models.rerank.base_url,
+          model_name: res.models.rerank.model_name,
+          api_key: '',
+          clear_api_key: false,
+          enabled: res.models.rerank.enabled,
+        },
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadConfigs();
+  }, [loadConfigs]);
+
+  const updateField = <K extends keyof FormState>(mt: ModelType, key: K, value: FormState[K]) => {
+    setForms((prev) => ({
+      ...prev,
+      [mt]: { ...prev[mt], [key]: value },
+    }));
+    setSaveNotice((prev) => ({ ...prev, [mt]: undefined }));
+  };
+
+  const handleTest = async (mt: ModelType) => {
+    if (!token) return;
+    const f = forms[mt];
+    setTesting(mt);
+    setTestResults((prev) => ({ ...prev, [mt]: undefined }));
+    try {
+      const res = await apiJson<ModelTestResult>('/api/v1/models/test', token, {
+        method: 'POST',
+        body: JSON.stringify({
+          model_type: mt,
+          provider: f.provider,
+          base_url: f.base_url,
+          model_name: f.model_name,
+          api_key: f.api_key || null,
+        }),
+      });
+      setTestResults((prev) => ({ ...prev, [mt]: res }));
+    } catch (e) {
+      setTestResults((prev) => ({
+        ...prev,
+        [mt]: { ok: false, latency_ms: 0, detail: e instanceof Error ? e.message : String(e) },
+      }));
+    } finally {
+      setTesting(null);
+    }
+  };
+
+  const handleSave = async (mt: ModelType) => {
+    if (!token) return;
+    const f = forms[mt];
+    setSaving(mt);
+    setError(null);
+    try {
+      await apiJson(`/api/v1/models/config/${mt}`, token, {
+        method: 'PUT',
+        body: JSON.stringify({
+          provider: f.provider,
+          base_url: f.base_url,
+          model_name: f.model_name,
+          api_key: f.api_key || null,
+          clear_api_key: f.clear_api_key,
+          dimensions: 768,
+          enabled: f.enabled,
+        }),
+      });
+      setSaveNotice((prev) => ({ ...prev, [mt]: '已保存并热生效（无需重启服务）' }));
+      await loadConfigs();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const handleReindex = async () => {
+    if (!token) return;
+    setReindexing(true);
+    setReindexMsg(null);
+    setError(null);
+    try {
+      const res = await apiJson<{
+        embedding_model: string;
+        total_chunks: number;
+        updated_chunks: number;
+        latency_ms: number;
+      }>('/api/v1/models/reindex', token, { method: 'POST' });
+      setReindexMsg(
+        `重建完成：使用 ${res.embedding_model}，扫描 ${res.total_chunks} 条切片，更新 ${res.updated_chunks} 条（耗时 ${res.latency_ms} ms）。`
+      );
+      await loadConfigs();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setReindexing(false);
+    }
+  };
+
+  if (!token) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+        请先登录账号，以管理当前租户的模型与服务配置。
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div>
+          <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
+            <Cpu className="h-5 w-5 text-indigo-600" />
+            模型与服务热配置
+          </h1>
+          <p className="mt-1 text-xs text-slate-500">
+            无需修改代码或重启服务：随时切换对话（LLM）、向量（Embedding）和重排（Rerank）服务地址与模型，按租户安全隔离并写入审计日志。
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void loadConfigs()}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          刷新状态
+        </button>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
+          操作异常：{error}
+        </div>
+      )}
+
+      {/* 向量索引状态与一键重建面板 */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <DatabaseZap className="h-4 w-4 text-indigo-600" />
+              当前租户向量索引分布
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              更换 Embedding 模型后，新旧向量按模型名严格隔离不会混算；点击右侧按钮可将全部活跃知识切片重建为当前模型向量。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleReindex()}
+            disabled={reindexing}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-xs hover:bg-indigo-700 disabled:opacity-60"
+          >
+            {reindexing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+            {reindexing ? '正在重建索引…' : '一键重建向量索引'}
+          </button>
+        </div>
+
+        {data && data.stale_chunks > 0 && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>
+              检测到 <strong>{data.stale_chunks}</strong> 条活跃切片仍使用旧向量模型，建议点击上方「一键重建向量索引」以启用新模型语义召回。
+            </span>
+          </div>
+        )}
+
+        {reindexMsg && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>{reindexMsg}</span>
+          </div>
+        )}
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          {data?.index_stats.length ? (
+            data.index_stats.map((st) => (
+              <div
+                key={`${st.embedding_model}-${st.embedding_version}`}
+                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs ${
+                  st.matches_active
+                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800'
+                    : 'border-slate-200 bg-slate-50 text-slate-600'
+                }`}
+              >
+                <span className="font-mono font-medium">{st.embedding_model}</span>
+                <span className="text-[10px] opacity-70">{st.embedding_version}</span>
+                <span className="rounded-md bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold">
+                  {st.chunk_count} 条
+                </span>
+              </div>
+            ))
+          ) : (
+            <span className="text-xs text-slate-400">暂无活跃向量切片</span>
+          )}
+        </div>
+      </div>
+
+      {/* 三类模型配置卡片 */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        {(['llm', 'embedding', 'rerank'] as ModelType[]).map((mt) => {
+          const meta = MODEL_META[mt];
+          const form = forms[mt];
+          const serverCfg = data?.models[mt];
+          const badge = serverCfg ? SOURCE_BADGE[serverCfg.source] : SOURCE_BADGE.fallback;
+          const tRes = testResults[mt];
+          const notice = saveNotice[mt];
+
+          return (
+            <div key={mt} className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">{meta.title}</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-500">{meta.subtitle}</p>
+                  </div>
+                  <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-medium ring-1 ${badge.cls}`}>
+                    {badge.label}
+                  </span>
+                </div>
+
+                {/* 快捷预设 */}
+                <div className="flex flex-wrap gap-1.5">
+                  {meta.presets.map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => {
+                        setForms((prev) => ({
+                          ...prev,
+                          [mt]: {
+                            ...prev[mt],
+                            provider: p.provider,
+                            base_url: p.base_url,
+                            model_name: p.model_name,
+                            enabled: true,
+                          },
+                        }));
+                      }}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] text-slate-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                    >
+                      填入：{p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <label className="font-medium text-slate-700">启用状态</label>
+                    <label className="inline-flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={form.enabled}
+                        onChange={(e) => updateField(mt, 'enabled', e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                      />
+                      <span className="text-slate-600">{form.enabled ? '已启用' : '已禁用（走降级）'}</span>
+                    </label>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block font-medium text-slate-700">协议类型</label>
+                    <select
+                      value={form.provider}
+                      onChange={(e) => updateField(mt, 'provider', e.target.value as ProviderType)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-indigo-400"
+                    >
+                      <option value="openai_compatible">OpenAI 兼容接口</option>
+                      <option value="ollama">Ollama（本地免 Key）</option>
+                      <option value="rerank_http">标准 HTTP Rerank (TEI / Cohere / 本地)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block font-medium text-slate-700">服务地址（Base URL）</label>
+                    <input
+                      value={form.base_url}
+                      onChange={(e) => updateField(mt, 'base_url', e.target.value)}
+                      placeholder="例如 http://127.0.0.1:11434/v1"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-400"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block font-medium text-slate-700">模型名称（Model ID）</label>
+                    <input
+                      value={form.model_name}
+                      onChange={(e) => updateField(mt, 'model_name', e.target.value)}
+                      placeholder="例如 qwen3-embedding:0.6b"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-400"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="mb-1 flex items-center justify-between">
+                      <label className="font-medium text-slate-700">API Key（本地服务可留空）</label>
+                      {serverCfg?.has_api_key && (
+                        <span className="font-mono text-[10px] text-slate-400">已存：{serverCfg.api_key_masked}</span>
+                      )}
+                    </div>
+                    <input
+                      type="password"
+                      value={form.api_key}
+                      onChange={(e) => updateField(mt, 'api_key', e.target.value)}
+                      placeholder={serverCfg?.has_api_key ? '留空保持当前已保存 Key 不变' : '可选，免 Key 服务留空即可'}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-400"
+                    />
+                    {serverCfg?.has_api_key && (
+                      <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                        <input
+                          type="checkbox"
+                          checked={form.clear_api_key}
+                          onChange={(e) => updateField(mt, 'clear_api_key', e.target.checked)}
+                          className="rounded border-slate-300"
+                        />
+                        保存时清空已存 API Key
+                      </label>
+                    )}
+                  </div>
+                </div>
+
+                {tRes && (
+                  <div
+                    className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
+                      tRes.ok
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : 'border-rose-200 bg-rose-50 text-rose-800'
+                    }`}
+                  >
+                    {tRes.ok ? (
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    ) : (
+                      <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                    )}
+                    <div className="min-w-0 break-all">
+                      <div>{tRes.detail}</div>
+                      {tRes.latency_ms > 0 && <div className="mt-0.5 text-[10px] opacity-75">耗时 {tRes.latency_ms} ms</div>}
+                    </div>
+                  </div>
+                )}
+
+                {notice && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                    {notice}
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => void handleTest(mt)}
+                  disabled={testing === mt}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {testing === mt ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />}
+                  测试连接
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSave(mt)}
+                  disabled={saving === mt}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {saving === mt ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                  保存热生效
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

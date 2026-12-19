@@ -400,32 +400,52 @@ async def update_tenant_member(
                 {"u": target_user_id},
             )
         ).mappings().first()
-        if not existing:
-            raise HTTPException(status_code=404, detail="成员不存在")
-        new_dn = existing["display_name"] if body.display_name is None else body.display_name.strip()
-        new_em = existing["email"] if body.email is None else body.email.strip()
-        new_role = str(existing["role"]) if body.role is None else body.role
-        new_status = str(existing["status"]) if body.status is None else body.status
-        tenant_obj = f"tenant:{user.tenant_id}"
-        if new_status == "disabled":
-            for rel in ("admin", "member"):
-                try:
-                    await fga.revoke_relation(user_id=target_user_id, relation=rel, object_ref=tenant_obj)
-                except httpx.HTTPStatusError as exc:
-                    if not _is_idempotent_fga_write_error(exc, is_grant=False):
-                        raise HTTPException(status_code=502, detail="OpenFGA revoke failed") from exc
-        elif new_role != str(existing["role"]) or str(existing["status"]) == "disabled":
-            old_rel = "admin" if new_role == "member" else "member"
+    if not existing:
+        raise HTTPException(status_code=404, detail="成员不存在")
+    new_dn = existing["display_name"] if body.display_name is None else body.display_name.strip()
+    new_em = existing["email"] if body.email is None else body.email.strip()
+    new_role = str(existing["role"]) if body.role is None else body.role
+    new_status = str(existing["status"]) if body.status is None else body.status
+    tenant_obj = f"tenant:{user.tenant_id}"
+
+    # 先同步 Keycloak（并校验 tenant_id 归属），避免持有 DB 事务做外部 HTTP 或造成跨系统状态撕裂
+    kc_synced: bool | None = None
+    if body.status is not None and body.status != str(existing["status"]):
+        kc = KeycloakAdminClient()
+        if kc.is_configured:
             try:
-                await fga.grant_relation(user_id=target_user_id, relation=new_role, object_ref=tenant_obj)
-            except httpx.HTTPStatusError as exc:
-                if not _is_idempotent_fga_write_error(exc, is_grant=True):
-                    raise HTTPException(status_code=502, detail="OpenFGA grant failed") from exc
+                await kc.set_user_enabled(
+                    username=target_user_id,
+                    tenant_id=user.tenant_id,
+                    enabled=(new_status == "active"),
+                )
+                kc_synced = True
+            except KeycloakTenantMismatch as exc:
+                raise HTTPException(status_code=403, detail=str(exc)) from exc
+            except KeycloakAdminError:
+                kc_synced = False
+
+    if new_status == "disabled":
+        for rel in ("admin", "member"):
             try:
-                await fga.revoke_relation(user_id=target_user_id, relation=old_rel, object_ref=tenant_obj)
+                await fga.revoke_relation(user_id=target_user_id, relation=rel, object_ref=tenant_obj)
             except httpx.HTTPStatusError as exc:
                 if not _is_idempotent_fga_write_error(exc, is_grant=False):
                     raise HTTPException(status_code=502, detail="OpenFGA revoke failed") from exc
+    elif new_role != str(existing["role"]) or str(existing["status"]) == "disabled":
+        old_rel = "admin" if new_role == "member" else "member"
+        try:
+            await fga.grant_relation(user_id=target_user_id, relation=new_role, object_ref=tenant_obj)
+        except httpx.HTTPStatusError as exc:
+            if not _is_idempotent_fga_write_error(exc, is_grant=True):
+                raise HTTPException(status_code=502, detail="OpenFGA grant failed") from exc
+        try:
+            await fga.revoke_relation(user_id=target_user_id, relation=old_rel, object_ref=tenant_obj)
+        except httpx.HTTPStatusError as exc:
+            if not _is_idempotent_fga_write_error(exc, is_grant=False):
+                raise HTTPException(status_code=502, detail="OpenFGA revoke failed") from exc
+
+    async with tenant_transaction(sf, user.tenant_id) as session:
         await session.execute(
             text(
                 "UPDATE public.tenant_members SET display_name=:dn, email=:em, role=:r, status=:st, updated_at=NOW() "
@@ -433,21 +453,6 @@ async def update_tenant_member(
             ),
             {"dn": new_dn, "em": new_em, "r": new_role, "st": new_status, "u": target_user_id},
         )
-        kc_synced: bool | None = None
-        if body.status is not None and body.status != str(existing["status"]):
-            kc = KeycloakAdminClient()
-            if kc.is_configured:
-                try:
-                    await kc.set_user_enabled(
-                        username=target_user_id,
-                        tenant_id=user.tenant_id,
-                        enabled=(new_status == "active"),
-                    )
-                    kc_synced = True
-                except KeycloakTenantMismatch as exc:
-                    raise HTTPException(status_code=403, detail=str(exc)) from exc
-                except KeycloakAdminError:
-                    kc_synced = False
         await session.execute(
             text(
                 "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "

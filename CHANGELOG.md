@@ -1,0 +1,20 @@
+# 更新日志（Changelog）
+
+本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本（SemVer）](https://semver.org/lang/zh-CN/)。
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-20
+
+首个公开基准版本，完整跑通企业级 AI-Native 多租户知识库、确定性分析、权限治理与开源工程化闭环。
+
+### 新增
+- **基础设施与多租户隔离底座**：Docker Compose v2 同构底座（默认 9 个核心服务，共 20 个服务定义按 Profile 启停），PostgreSQL 17 + `pgvector/pg_bigm` + Alembic `0001`–`0012` 共 16 处 `FORCE ROW LEVEL SECURITY`，OpenFGA 两段式权限过滤与 Keycloak OIDC 认证。
+- **分栏式知识库工作台**：`文档与空间` Master–Detail 左右分栏、知识库文档计数角标（`doc_count`）、纵向目录树、移动文档弹窗（支持目标目录）、统一知识导入弹窗（草稿自动保存、拖拽上传、自动识别模式、选填标题自动提炼）。
+- **轻量统一文档解析与 OCR 热配置**：复用 `markitdown[docx]`、`pdfplumber`、`beautifulsoup4`、`markdownify` 与编码识别，异步线程池隔离解析并检测扫描页；支持在 Web 模型配置页热配置可选的外部 MinerU OCR 服务（重型本地 Docling / MinerU 镜像已按需暂缓，见 `docs/plans/deferred-heavy-items.md`）。
+- **平台成员与治理能力**：Keycloak Admin API 集成（Web 建号、重置密码、启停同步）、运行时拦截已禁用成员（`403`）、移出空间级联撤销项目权限、M2M 哈希接入凭据管理、操作审计日志中文化、管理员全空间反馈汇总与需改进筛选、Wiki 权威层级修改 / 历史版本恢复 / Markdown 导出。
+- **开源与工程化配置**：`MIT` 许可证、`SECURITY.md`、`CONTRIBUTING.md`、`.github/dependabot.yml`、Issue/PR 模板、GitHub Actions `CI`（后端 Ruff / pytest / Alembic 16 处 RLS / Cube Fail-Closed + 前端 Typecheck / Build）与 `Release` 发布工作流。
+
+### 已知限制
+- `services/ingestion/Dockerfile` 依赖重型 `docling`，当前自动发布流水线仅构建并推送轻量的 `api` 与 `web` 容器镜像至 GHCR。
+- 本地开发示例配置（`infra/.env.example` 与 `scripts/init-keycloak-realm.py`）中的密码仅用于本地联调，生产部署前必须全部替换。

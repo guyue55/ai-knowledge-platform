@@ -21,6 +21,7 @@ jobs:
           test "$RLS_CNT" -eq 16
       - name: Scripts, Cube Fail-Closed & Eval Dataset Integrity
         run: |
+          python3 scripts/check-version-sync.py
           bash -n infra/postgres/01-init.sh
           bash -n infra/postgres/02-harden-grants.sh
           bash -n scripts/backup-and-restore-drill.sh

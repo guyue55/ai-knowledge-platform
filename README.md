@@ -20,6 +20,7 @@
 - **完整目录与模块边界**：[docs/architecture/项目目录结构与模块边界规范.md](./docs/architecture/项目目录结构与模块边界规范.md)
 - **架构全套文档索引**：[docs/architecture/README.md](./docs/architecture/README.md)
 - **贡献与安全**：[CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [LICENSE](./LICENSE)
+- **版本与发布**：[CHANGELOG.md](./CHANGELOG.md) · [发布指南](./docs/releasing.md)
 
 ---
 

@@ -21,7 +21,7 @@ interface FileTask {
   message?: string;
 }
 
-const SUPPORTED_EXTS = ['.md', '.markdown', '.txt', '.csv', '.json', '.html'];
+const SUPPORTED_EXTS = ['.md', '.markdown', '.txt', '.csv', '.json', '.html', '.htm', '.pdf', '.docx'];
 
 function formatReason(reason?: unknown): string {
   const raw = String(reason ?? '');
@@ -206,6 +206,7 @@ export function KnowledgeImportModal({
     let okCount = 0;
     let skipCount = 0;
     let errCount = 0;
+    let warnCount = 0;
     for (const task of queue) {
       setFiles((prev) =>
         prev.map((item) => (item.id === task.id ? { ...item, status: 'uploading', message: undefined } : item)),
@@ -222,9 +223,17 @@ export function KnowledgeImportModal({
         });
         if (!res.ok) {
           const text = await res.text();
-          throw new Error(`HTTP ${res.status}: ${text}`);
+          let detail = text;
+          try {
+            const parsed = JSON.parse(text) as { detail?: unknown };
+            if (typeof parsed.detail === 'string') detail = parsed.detail;
+          } catch {
+            // 保留原始文本
+          }
+          throw new Error(detail || `HTTP ${res.status}`);
         }
         const data = (await res.json()) as Record<string, unknown>;
+        const warnings = Array.isArray(data.warnings) ? data.warnings.map(String).filter(Boolean) : [];
         if (data.status === 'discarded') {
           skipCount += 1;
           setFiles((prev) =>
@@ -236,13 +245,15 @@ export function KnowledgeImportModal({
           );
         } else {
           okCount += 1;
+          if (warnings.length) warnCount += 1;
+          const baseMsg = `已入库（${formatIngestMode(String(data.resolved_mode ?? mode))}）`;
           setFiles((prev) =>
             prev.map((item) =>
               item.id === task.id
                 ? {
                     ...item,
                     status: 'done',
-                    message: `已入库（${formatIngestMode(String(data.resolved_mode ?? mode))}）`,
+                    message: warnings.length ? `${baseMsg} · ${warnings.join('；')}` : baseMsg,
                   }
                 : item,
             ),
@@ -263,7 +274,7 @@ export function KnowledgeImportModal({
     if (okCount > 0) {
       const summary = `已成功导入 ${okCount} 个文件${skipCount ? `，跳过 ${skipCount} 个` : ''}${errCount ? `，失败 ${errCount} 个` : ''}。`;
       await onImported(summary);
-      if (errCount === 0 && skipCount === 0) {
+      if (errCount === 0 && skipCount === 0 && warnCount === 0) {
         setFiles([]);
         onClose();
       } else {
@@ -451,10 +462,10 @@ export function KnowledgeImportModal({
                   拖拽文件到这里，或点击选择文件
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  当前支持 Markdown、TXT、CSV、JSON、HTML（单文件 ≤ 10 MB，可多选）
+                  支持 Markdown、TXT、CSV、JSON、HTML、PDF（文字层）、DOCX（单文件 ≤ 10 MB，可多选）
                 </p>
-                <p className="mt-1 text-[11px] text-amber-600">
-                  注：PDF / DOCX / 图片 OCR 解析组件尚未启用，请暂先转换或粘贴正文。
+                <p className="mt-1 text-[11px] text-slate-400">
+                  扫描件 PDF 与图片暂未启用 OCR 解析组件，上传疑似扫描 PDF 时会自动检测并提示。
                 </p>
                 <input
                   ref={fileInputRef}

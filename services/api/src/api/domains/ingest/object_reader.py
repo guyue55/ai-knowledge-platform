@@ -4,13 +4,11 @@ import datetime
 import hashlib
 import hmac
 import os
-import tempfile
-from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
 
-_TEXT_EXTS = {".md", ".markdown", ".txt", ".csv", ".json", ".html", ".htm"}
+from api.domains.ingest.parser import parse_document_bytes
 
 
 def validate_tenant_storage_uri(tenant_id: str, storage_uri: str) -> tuple[str, str]:
@@ -82,14 +80,4 @@ async def fetch_and_extract_storage_uri(
         resp.raise_for_status()
         raw_bytes = resp.content
 
-    suffix = Path(key).suffix.lower()
-    if suffix in _TEXT_EXTS or not suffix:
-        return raw_bytes.decode("utf-8", errors="ignore").strip()
-
-    from markitdown import MarkItDown
-
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as tmp:
-        tmp.write(raw_bytes)
-        tmp.flush()
-        converted = MarkItDown().convert(tmp.name)
-        return (converted.text_content or "").strip()
+    return parse_document_bytes(key, raw_bytes).text

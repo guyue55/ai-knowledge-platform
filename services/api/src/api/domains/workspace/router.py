@@ -1,7 +1,6 @@
 """已登录用户交互式入库与可见项目查询接口（复用同一套脱敏/门禁/PG17/OpenFGA 管线）。"""
 
 import re
-import tempfile
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from api.auth.jwt import VerifiedUser
 from api.authz.openfga_client import OpenFGAAuthzClient
 from api.db.models import AuditEvent
+from api.domains.ingest.parser import (
+    SUPPORTED_EXTS,
+    ScannedDocumentError,
+    UnsupportedFileError,
+    parse_document_bytes,
+)
 from api.domains.ingest.pg_repository import PgKnowledgeRepository
 
 router = APIRouter(prefix="/api/v1/workspace", tags=["workspace"])
@@ -756,26 +761,7 @@ async def workspace_ingest(
     }
 
 
-_ALLOWED_EXTS = {".md", ".markdown", ".txt", ".csv", ".json", ".html", ".pdf", ".docx"}
 _MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-
-
-def _extract_uploaded_text(filename: str, raw_bytes: bytes) -> str:
-    suffix = Path(filename).suffix.lower()
-    if suffix in {".md", ".markdown", ".txt", ".csv", ".json", ".html"}:
-        return raw_bytes.decode("utf-8", errors="ignore").strip()
-    try:
-        from markitdown import MarkItDown
-    except ImportError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="PDF/DOCX 解析组件未安装，请上传 Markdown/TXT 或在 Worker 环境启用 markitdown",
-        ) from exc
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as tmp:
-        tmp.write(raw_bytes)
-        tmp.flush()
-        converted = MarkItDown().convert(tmp.name)
-        return (converted.text_content or "").strip()
 
 
 @router.post("/ingest-file", status_code=status.HTTP_201_CREATED)
@@ -787,7 +773,7 @@ async def workspace_ingest_file(
     file: Annotated[UploadFile, File()],
     ingest_mode: Annotated[Literal["raw", "distill", "auto"], Form()] = "auto",
 ) -> dict[str, Any]:
-    """支持上传 .md/.txt/.pdf/.docx/.html/.csv 文件解析并走统一授权入库管线。"""
+    """支持上传 .md/.txt/.pdf/.docx/.html/.csv/.json 文件解析并走统一授权入库管线。"""
     can_edit = await fga.check_relation(
         user_id=user.user_id, relation="editor", object_ref=f"project:{project_id}"
     )
@@ -796,25 +782,49 @@ async def workspace_ingest_file(
 
     filename = Path(file.filename or "untitled.txt").name
     suffix = Path(filename).suffix.lower()
-    if suffix not in _ALLOWED_EXTS:
+    if suffix not in SUPPORTED_EXTS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported file type: {suffix or 'unknown'}",
+            detail=f"不支持的文件类型：{suffix or 'unknown'}",
         )
 
     raw_bytes = await file.read(_MAX_UPLOAD_BYTES + 1)
     if not raw_bytes or len(raw_bytes) > _MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="File must be non-empty and <= 10MB",
+            detail="文件不能为空且大小不能超过 10 MB",
         )
 
-    extracted = _extract_uploaded_text(filename, raw_bytes)
+    try:
+        parsed = parse_document_bytes(filename, raw_bytes)
+    except ScannedDocumentError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    except UnsupportedFileError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    extracted = parsed.text
     if not extracted:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Extracted text is empty")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="未从文件中提取到可用正文")
 
     title = Path(filename).stem[:200] or filename
     ext_id = f"FILE-{uuid.uuid4().hex[:8]}"
+    metadata: dict[str, Any] = {
+        "status": "done",
+        "product": "文件上传解析",
+        "filename": filename,
+        "parser": parsed.parser_name,
+    }
+    if parsed.page_count is not None:
+        metadata["page_count"] = parsed.page_count
+    if parsed.scanned_pages:
+        metadata["scanned_pages"] = parsed.scanned_pages
+
     dec = process_ingestion_record(
         tenant_id=user.tenant_id,
         document_id=f"tmp_{ext_id}",
@@ -823,7 +833,7 @@ async def workspace_ingest_file(
         content=extracted,
         ingest_mode=ingest_mode,
         provenance={"source_url": f"https://kb.local/files/{ext_id}/{filename}", "author": user.user_id},
-        metadata={"status": "done", "product": "文件上传解析", "filename": filename},
+        metadata=metadata,
     )
     res = await repo.upsert_and_index(
         tenant_id=user.tenant_id,
@@ -850,6 +860,9 @@ async def workspace_ingest_file(
         "filename": filename,
         "resolved_mode": dec.resolved_mode,
         "reason": dec.reason,
+        "parser": parsed.parser_name,
+        "page_count": parsed.page_count,
+        "warnings": parsed.warnings,
     }
 
 

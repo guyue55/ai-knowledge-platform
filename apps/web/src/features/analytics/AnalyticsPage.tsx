@@ -16,7 +16,28 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
       ? result.response
       : null;
   const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    up_count: number;
+    down_count: number;
+    items: { id: string; trace_id: string; vote: 'up' | 'down'; comment: string; created_at: string | null }[];
+  } | null>(null);
   const chartRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!token) {
+      setFeedback(null);
+      return;
+    }
+    const controller = new AbortController();
+    void apiJson<{
+      up_count: number;
+      down_count: number;
+      items: { id: string; trace_id: string; vote: 'up' | 'down'; comment: string; created_at: string | null }[];
+    }>('/api/v1/feedback/summary?limit=15', token, { signal: controller.signal })
+      .then((res) => { if (!controller.signal.aborted) setFeedback(res); })
+      .catch(() => { if (!controller.signal.aborted) setFeedback(null); });
+    return () => controller.abort();
+  }, [token]);
 
   useEffect(() => {
     if (!token) {
@@ -211,6 +232,59 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
                     <td className="py-1.5 px-3 text-right font-mono font-medium text-slate-900">{s.count}</td>
                     <td className="py-1.5 pl-3 text-right font-mono text-slate-500">
                       {data.total_records ? `${((s.count / data.total_records) * 100).toFixed(1)}%` : '0%'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">我的问答反馈记录</h2>
+            <p className="text-xs text-slate-500">展示当前登录用户在当前空间提交的点赞/点踩记录</p>
+          </div>
+          {feedback && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-700">
+                有帮助 {feedback.up_count}
+              </span>
+              <span className="rounded-full bg-rose-50 px-2.5 py-0.5 font-medium text-rose-700">
+                需改进 {feedback.down_count}
+              </span>
+            </div>
+          )}
+        </div>
+        {!feedback || feedback.items.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-xs text-slate-400">
+            暂无问答反馈记录，在 AI 问答台点击点赞/点踩后会在此展示
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 text-slate-500">
+                  <th className="py-1.5 pr-3 font-medium">结果</th>
+                  <th className="py-1.5 px-3 font-medium">追踪 ID</th>
+                  <th className="py-1.5 px-3 font-medium">备注</th>
+                  <th className="py-1.5 pl-3 text-right font-medium">时间</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {feedback.items.map((item) => (
+                  <tr key={item.id}>
+                    <td className="py-2 pr-3">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                        item.vote === 'up' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                      }`}>{item.vote === 'up' ? '有帮助' : '需改进'}</span>
+                    </td>
+                    <td className="py-2 px-3 font-mono text-[11px] text-slate-500">{item.trace_id}</td>
+                    <td className="py-2 px-3 text-slate-700">{item.comment || '—'}</td>
+                    <td className="py-2 pl-3 text-right font-mono text-[11px] text-slate-400">
+                      {item.created_at ? item.created_at.replace('T', ' ').slice(0, 19) : '—'}
                     </td>
                   </tr>
                 ))}

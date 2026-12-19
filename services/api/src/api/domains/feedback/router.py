@@ -149,3 +149,51 @@ async def submit_feedback(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.get("/summary")
+async def get_feedback_summary(
+    user: UserDep,
+    sf: FeedbackSfDep,
+    limit: int = 20,
+) -> dict[str, Any]:
+    """查询当前登录用户在当前租户下的问答反馈汇总与近期记录。"""
+    if sf is None:
+        return {"up_count": 0, "down_count": 0, "items": []}
+    capped = max(1, min(limit, 100))
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        agg = (
+            await session.execute(
+                text(
+                    "SELECT "
+                    "  COUNT(*) FILTER (WHERE score >= 0.5) AS up_cnt, "
+                    "  COUNT(*) FILTER (WHERE score < 0.5) AS down_cnt "
+                    "FROM public.qa_feedback WHERE user_id = :u"
+                ),
+                {"u": user.user_id},
+            )
+        ).mappings().one()
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT id, trace_id, score, comment, created_at "
+                    "FROM public.qa_feedback WHERE user_id = :u "
+                    "ORDER BY created_at DESC LIMIT :lim"
+                ),
+                {"u": user.user_id, "lim": capped},
+            )
+        ).mappings().all()
+    return {
+        "up_count": int(agg["up_cnt"] or 0),
+        "down_count": int(agg["down_cnt"] or 0),
+        "items": [
+            {
+                "id": str(r["id"]),
+                "trace_id": str(r["trace_id"]),
+                "vote": "up" if float(r["score"]) >= 0.5 else "down",
+                "comment": str(r["comment"] or ""),
+                "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+            }
+            for r in rows
+        ],
+    }

@@ -436,7 +436,7 @@ export function ChatPage({
           {loading && (
             <div className="flex items-center gap-2 text-xs text-slate-500 px-2">
               <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-indigo-500" />
-              正在执行权限过滤、混合检索与模型生成…
+              正在检索授权知识并生成回答…
             </div>
           )}
 

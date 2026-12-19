@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, Search, Trash2, Upload } from 'lucide-react';
+import { FileText, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { WorkspaceProjectManager } from './WorkspaceProjectManager';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
 import { apiJson, type DocumentItem, type ProjectItem } from '../../api/client';
@@ -26,6 +26,7 @@ export function KnowledgePage({
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [mode, setMode] = useState<'distill' | 'raw' | 'auto'>('distill');
+  const [showIngest, setShowIngest] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [ingestBanner, setIngestBanner] = useState<string | null>(null);
 
@@ -34,6 +35,7 @@ export function KnowledgePage({
       setTitle(draft.title);
       setContent(draft.content);
       setMode('raw');
+      setShowIngest(true);
       setIngestBanner('已从 AI 问答台带入草稿，确认后点击「提交沉淀入库」即可入库');
       onClearDraft?.();
     }
@@ -174,11 +176,32 @@ export function KnowledgePage({
             ? current.map((project) => project.id === updated.id ? updated : project)
             : [updated, ...current]);
         }} />}
-      {/* 1. 通用知识入库表单 */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-        <div className="flex items-center justify-between">
+      {/* 1. 可折叠知识导入面板（默认收起，释放首屏给空间卡片与文档表） */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-base font-semibold text-slate-900">文档与资料</h1>
+          <p className="mt-0.5 text-xs text-slate-500">
+            按知识库浏览、筛选、导入或整理文档，上传后自动脱敏并建立语义索引。
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowIngest((prev) => !prev)}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium shadow-xs transition ${
+            showIngest
+              ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              : 'bg-indigo-600 text-white hover:bg-indigo-700'
+          }`}
+        >
+          {showIngest ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+          {showIngest ? '收起导入表单' : '导入知识'}
+        </button>
+      </div>
+      {showIngest && (
+      <section className="rounded-2xl border border-indigo-100 bg-white p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="text-base font-semibold text-slate-900">通用知识沉淀与文档管理</h1>
+            <h2 className="text-sm font-semibold text-slate-900">导入文档或提炼工单</h2>
             <p className="text-xs text-slate-500">
               支持上传 Markdown、纯文本、PDF 或 Word 文件，自动脱敏并整理入库
             </p>
@@ -256,6 +279,7 @@ export function KnowledgePage({
           )}
         </div>
       </section>
+      )}
 
       {listError && <p role="alert" className="text-sm text-rose-700">文档加载失败，请重新筛选。</p>}
       {/* 2. 已授权文档管理表 */}

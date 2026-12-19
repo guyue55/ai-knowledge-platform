@@ -143,6 +143,7 @@ export function ModelsPage({ token }: { token?: string }) {
   const [testResults, setTestResults] = useState<Partial<Record<ModelType, ModelTestResult>>>({});
   const [saveNotice, setSaveNotice] = useState<Partial<Record<ModelType, string>>>({});
   const [reindexing, setReindexing] = useState(false);
+  const [selectedType, setSelectedType] = useState<ModelType>('llm');
   const [reindexMsg, setReindexMsg] = useState<string | null>(null);
 
   const operationBusy = loading || saving !== null || testing !== null || reindexing;
@@ -392,9 +393,33 @@ export function ModelsPage({ token }: { token?: string }) {
         </div>
       </div>
 
-      {/* 三类模型配置卡片 */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        {(['llm', 'embedding', 'rerank'] as ModelType[]).map((mt) => {
+      {/* 左侧模型类型切页 + 右侧清爽单列宽表单（参考 WeKnora SettingsModalShell 布局） */}
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-[220px_1fr]">
+        <nav className="flex flex-row md:flex-col gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-xs h-fit">
+          {(['llm', 'embedding', 'rerank'] as ModelType[]).map((mt) => {
+            const meta = MODEL_META[mt];
+            const serverCfg = data?.models[mt];
+            const active = selectedType === mt;
+            const badge = serverCfg ? SOURCE_BADGE[serverCfg.source] : SOURCE_BADGE.fallback;
+            return (
+              <button
+                key={mt}
+                type="button"
+                onClick={() => setSelectedType(mt)}
+                className={`flex flex-1 md:flex-none flex-col items-start gap-1 rounded-xl px-3 py-2.5 text-left transition ${
+                  active ? 'bg-indigo-50 text-indigo-900 ring-1 ring-indigo-200/70' : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <span className="text-xs font-semibold truncate w-full">{meta.title}</span>
+                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ring-1 ${badge.cls}`}>
+                  {badge.label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {([selectedType] as ModelType[]).map((mt) => {
           const meta = MODEL_META[mt];
           const form = forms[mt];
           const serverCfg = data?.models[mt];
@@ -403,7 +428,7 @@ export function ModelsPage({ token }: { token?: string }) {
           const notice = saveNotice[mt];
 
           return (
-            <fieldset key={mt} disabled={operationBusy || !data} className="min-w-0 flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <fieldset key={mt} disabled={operationBusy || !data} className="min-w-0 flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>

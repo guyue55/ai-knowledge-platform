@@ -1,5 +1,6 @@
 """项目成员与细粒度权限治理 API（基于 OpenFGA 实时授/撤权 + PG17 审计日志）。"""
 
+import json
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -79,15 +80,16 @@ async def grant_project_member(
         await session.execute(
             text(
                 "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
-                "VALUES (:t, :a, 'governance:grant', 'project', :pid, "
-                "jsonb_build_object('target_user_id', :tu, 'relation', :rel))"
+                "VALUES (:t, :a, 'governance:grant', 'project', :pid, CAST(:detail AS jsonb))"
             ),
             {
                 "t": user.tenant_id,
                 "a": f"user:{user.user_id}",
                 "pid": project_id,
-                "tu": body.target_user_id.strip(),
-                "rel": body.relation,
+                "detail": json.dumps(
+                    {"target_user_id": body.target_user_id.strip(), "relation": body.relation},
+                    ensure_ascii=False,
+                ),
             },
         )
     return {"status": "granted", "project_id": project_id, "target_user_id": body.target_user_id.strip(), "relation": body.relation}
@@ -120,15 +122,16 @@ async def revoke_project_member(
         await session.execute(
             text(
                 "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
-                "VALUES (:t, :a, 'governance:revoke', 'project', :pid, "
-                "jsonb_build_object('target_user_id', :tu, 'relation', :rel))"
+                "VALUES (:t, :a, 'governance:revoke', 'project', :pid, CAST(:detail AS jsonb))"
             ),
             {
                 "t": user.tenant_id,
                 "a": f"user:{user.user_id}",
                 "pid": project_id,
-                "tu": target_user_id,
-                "rel": relation,
+                "detail": json.dumps(
+                    {"target_user_id": target_user_id, "relation": relation},
+                    ensure_ascii=False,
+                ),
             },
         )
     return {"status": "revoked", "project_id": project_id, "target_user_id": target_user_id, "relation": relation}

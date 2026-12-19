@@ -76,10 +76,15 @@ async def test_create_private_project_recovers_retry_without_duplicate_audit(mon
         key = params["id"]
         assert params["t"] == ACTOR.tenant_id
         if str(statement).startswith("INSERT"):
-            assert "false" in str(statement)
+            assert params["pub"] is False
             row = None
             if key not in projects:
-                row = {"id": key, "name": params["name"], "is_public": False}
+                row = {
+                    "id": key,
+                    "name": params["name"],
+                    "description": params["desc"],
+                    "is_public": params["pub"],
+                }
                 projects[key] = row
         else:
             assert "a.detail->>'name' = :name" in str(statement)

@@ -261,3 +261,27 @@ class OpenFGAAuthzClient:
                 },
             },
         )
+
+    async def set_project_public_viewer(
+        self, *, project_id: str, tenant_id: str, is_public: bool
+    ) -> None:
+        """安全切换知识库空间内可见（幂等写入/撤销 tenant#member -> viewer 元组）。"""
+        tuple_key = {
+            "user": f"tenant:{tenant_id}#member",
+            "relation": "viewer",
+            "object": f"project:{project_id}",
+        }
+        payload: dict[str, object] = {"authorization_model_id": self._model_id}
+        if is_public:
+            payload["writes"] = {"tuple_keys": [tuple_key]}
+        else:
+            payload["deletes"] = {"tuple_keys": [tuple_key]}
+        try:
+            await self._post(f"/stores/{self._store_id}/write", payload)
+        except httpx.HTTPStatusError as exc:
+            body_text = exc.response.text.lower()
+            if exc.response.status_code == 400 and (
+                "already exists" in body_text or "does not exist" in body_text
+            ):
+                return
+            raise

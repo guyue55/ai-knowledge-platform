@@ -109,26 +109,38 @@ async def ingest_single(
                     source_system=body.source_system,
                     external_id=body.external_id,
                 )
-                if not getattr(broker, "_started", False):
-                    await broker.startup()
-                    broker._started = True  # type: ignore[attr-defined]
-                await execute_async_ingest.kiq(
-                    job_id=job_id,
-                    tenant_id=credential.tenant_id,
-                    credential_id=credential.credential_id,
-                    project_id=body.project_id,
-                    folder_id=body.folder_id,
-                    source_system=body.source_system,
-                    external_id=body.external_id,
-                    source_updated_at_iso=body.source_updated_at.isoformat(),
-                    title=body.title,
-                    content=body.content or "",
-                    storage_uri=body.storage_uri,
-                    ingest_mode=body.ingest_mode,
-                    authority_tier=body.authority_tier,
-                    provenance=body.provenance,
-                    metadata=body.metadata,
-                )
+                try:
+                    if not getattr(broker, "_started", False):
+                        await broker.startup()
+                        broker._started = True  # type: ignore[attr-defined]
+                    await execute_async_ingest.kiq(
+                        job_id=job_id,
+                        tenant_id=credential.tenant_id,
+                        credential_id=credential.credential_id,
+                        project_id=body.project_id,
+                        folder_id=body.folder_id,
+                        source_system=body.source_system,
+                        external_id=body.external_id,
+                        source_updated_at_iso=body.source_updated_at.isoformat(),
+                        title=body.title,
+                        content=body.content or "",
+                        storage_uri=body.storage_uri,
+                        ingest_mode=body.ingest_mode,
+                        authority_tier=body.authority_tier,
+                        provenance=body.provenance,
+                        metadata=body.metadata,
+                    )
+                except Exception as exc:
+                    await live_repo.mark_job_failed(
+                        tenant_id=credential.tenant_id,
+                        credential_id=credential.credential_id,
+                        job_id=job_id,
+                        error_message=f"queue_dispatch_error: {exc}",
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail=f"Queue dispatch failed for job {job_id}",
+                    ) from exc
                 return {
                     "status": "queued",
                     "job_id": job_id,

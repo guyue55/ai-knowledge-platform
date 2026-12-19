@@ -20,6 +20,7 @@ export interface QAResponse {
 export interface ProjectItem {
   id: string;
   name: string;
+  description?: string;
   is_public: boolean;
 }
 

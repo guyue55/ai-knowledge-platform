@@ -46,6 +46,7 @@ class Project(Base):
         String(64), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
     )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     # 项目默认私密：仅显式公开项目挂 tenant#member
     is_public: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(

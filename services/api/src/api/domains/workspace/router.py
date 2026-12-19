@@ -38,6 +38,8 @@ class ProjectNameRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    description: str | None = Field(default=None, max_length=500)
+    is_public: bool | None = None
 
 
 class CreateProjectRequest(ProjectNameRequest):
@@ -108,7 +110,7 @@ async def _list_workspace_projects(
         rows = (
             await session.execute(
                 text(
-                    "SELECT id, name, is_public FROM public.projects "
+                    "SELECT id, name, description, is_public FROM public.projects "
                     "WHERE tenant_id = :tenant_id AND id = ANY(CAST(:ids AS text[])) "
                     "ORDER BY created_at DESC, id ASC"
                 ),
@@ -149,13 +151,16 @@ async def create_private_project(
 ) -> dict[str, Any]:
     await _require_workspace_admin(user, fga)
     project_id = f"proj_{uuid.uuid5(uuid.NAMESPACE_URL, f'ai-kb:project:{user.tenant_id}:{body.request_id}').hex}"
-    params = {"id": project_id, "t": user.tenant_id, "name": body.name}
+    desc_val = (body.description or "").strip()
+    is_pub = bool(body.is_public)
+    params = {"id": project_id, "t": user.tenant_id, "name": body.name, "desc": desc_val, "pub": is_pub}
     async with tenant_transaction(sf, user.tenant_id) as session:
         inserted = (
             await session.execute(
                 text(
-                    "INSERT INTO public.projects (id, tenant_id, name, is_public) VALUES (:id, :t, :name, false) "
-                    "ON CONFLICT (id) DO NOTHING RETURNING id, name, is_public"
+                    "INSERT INTO public.projects (id, tenant_id, name, description, is_public) "
+                    "VALUES (:id, :t, :name, :desc, :pub) "
+                    "ON CONFLICT (id) DO NOTHING RETURNING id, name, description, is_public"
                 ),
                 params,
             )
@@ -174,7 +179,7 @@ async def create_private_project(
             project = (
                 await session.execute(
                     text(
-                        "SELECT p.id, p.name, p.is_public "
+                        "SELECT p.id, p.name, p.description, p.is_public "
                         "FROM public.projects p WHERE p.id = :id AND p.tenant_id = :t "
                         "AND EXISTS (SELECT 1 FROM audit.audit_events a "
                         "WHERE a.tenant_id = p.tenant_id AND a.resource_id = p.id "
@@ -199,6 +204,10 @@ async def create_private_project(
                 pass
             if not await fga.project_has_tenant(project_id, user.tenant_id):
                 raise HTTPException(status_code=503, detail="知识库已登记，权限尚未确认，请重试本次创建")
+        if is_pub:
+            await fga.set_project_public_viewer(
+                project_id=project_id, tenant_id=user.tenant_id, is_public=True
+            )
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail="知识库已登记，权限尚未确认，请重试本次创建") from exc
     return result
@@ -213,7 +222,7 @@ async def rename_project(
         project = (
             await session.execute(
                 text(
-                    "SELECT id, name, is_public FROM public.projects "
+                    "SELECT id, name, description, is_public FROM public.projects "
                     "WHERE id = :id AND tenant_id = :t FOR UPDATE"
                 ),
                 {"id": project_id, "t": user.tenant_id},
@@ -221,11 +230,24 @@ async def rename_project(
         ).mappings().first()
         if not project:
             raise HTTPException(status_code=404, detail="知识库不存在")
-        result = dict(project)
-        if project["name"] != body.name:
+        new_desc = project["description"] if body.description is None else body.description.strip()
+        old_pub = bool(project["is_public"])
+        new_pub = old_pub if body.is_public is None else bool(body.is_public)
+        result = {"id": project["id"], "name": body.name, "description": new_desc, "is_public": new_pub}
+        if new_pub != old_pub:
+            try:
+                await fga.set_project_public_viewer(
+                    project_id=project_id, tenant_id=user.tenant_id, is_public=new_pub
+                )
+            except httpx.HTTPError as exc:
+                raise HTTPException(status_code=503, detail="暂时无法同步知识库可见范围权限，请稍后重试") from exc
+        if project["name"] != body.name or project["description"] != new_desc or old_pub != new_pub:
             await session.execute(
-                text("UPDATE public.projects SET name = :name WHERE id = :id AND tenant_id = :t"),
-                {"id": project_id, "t": user.tenant_id, "name": body.name},
+                text(
+                    "UPDATE public.projects SET name = :name, description = :desc, is_public = :pub "
+                    "WHERE id = :id AND tenant_id = :t"
+                ),
+                {"id": project_id, "t": user.tenant_id, "name": body.name, "desc": new_desc, "pub": new_pub},
             )
             session.add(AuditEvent(
                 tenant_id=user.tenant_id,
@@ -233,9 +255,8 @@ async def rename_project(
                 action="project:rename",
                 resource_type="project",
                 resource_id=project_id,
-                detail={"from": project["name"], "to": body.name},
+                detail={"from": project["name"], "to": body.name, "description": new_desc, "is_public": new_pub},
             ))
-            result["name"] = body.name
         return result
 
 

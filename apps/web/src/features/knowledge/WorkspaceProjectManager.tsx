@@ -29,8 +29,12 @@ export function WorkspaceProjectManager({
   const [pending, setPending] = useState(() => readProjectCreation(window.sessionStorage, scope));
   const [showCreate, setShowCreate] = useState(Boolean(pending));
   const [createName, setCreateName] = useState(pending?.name ?? '');
+  const [createDesc, setCreateDesc] = useState('');
+  const [createPublic, setCreatePublic] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
+  const [editingDesc, setEditingDesc] = useState('');
+  const [editingPublic, setEditingPublic] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
 
@@ -62,13 +66,22 @@ export function WorkspaceProjectManager({
     try {
       const project = await apiJson<ProjectItem>('/api/v1/workspace/projects', token, {
         method: 'POST',
-        body: JSON.stringify({ name: draft.name, request_id: retryId }),
+        body: JSON.stringify({
+          name: draft.name,
+          description: createDesc.trim(),
+          is_public: createPublic,
+          request_id: retryId,
+        }),
       });
       onChanged(project);
       clearPending();
       setCreateName('');
+      setCreateDesc('');
+      setCreatePublic(false);
       setShowCreate(false);
-      setNotice({ text: `已创建私密知识库「${project.name}」。` });
+      setNotice({
+        text: `已创建${project.is_public ? '空间可见' : '私密'}知识库「${project.name}」。`,
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       // 权限拒绝也可能发生在重试阶段，保留先前已提交的申请。
@@ -79,7 +92,7 @@ export function WorkspaceProjectManager({
     }
   }
 
-  async function handleRename(id: string) {
+  async function handleSaveEdit(id: string) {
     if (busy || !editingName.trim()) return;
     setNotice(undefined);
     setBusy(true);
@@ -87,21 +100,29 @@ export function WorkspaceProjectManager({
       const project = await apiJson<ProjectItem>(
         `/api/v1/workspace/projects/${encodeURIComponent(id)}`,
         token,
-        { method: 'PATCH', body: JSON.stringify({ name: editingName.trim() }) }
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            name: editingName.trim(),
+            description: editingDesc.trim(),
+            is_public: editingPublic,
+          }),
+        }
       );
       onChanged(project);
       setEditingId(null);
       setEditingName('');
-      setNotice({ text: `已将知识库重命名为「${project.name}」。` });
+      setEditingDesc('');
+      setNotice({ text: `已保存知识库「${project.name}」设置。` });
     } catch {
-      setNotice({ text: '未能确认改名，请核对当前名称后重试。', error: true });
+      setNotice({ text: '未能确认保存，请核对后重试。', error: true });
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+    <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
@@ -111,7 +132,7 @@ export function WorkspaceProjectManager({
             </span>
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            新建的知识库默认仅自己与被授权成员可见，改名不影响已有文档与权限设置。
+            默认私密（仅被授权成员可见），也可由管理员切换为空间内全部成员可见。
           </p>
         </div>
         <button
@@ -147,42 +168,71 @@ export function WorkspaceProjectManager({
             event.preventDefault();
             void handleCreate();
           }}
-          className="flex flex-wrap items-end gap-2.5 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3.5"
+          className="space-y-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-4"
         >
-          <label className="grid flex-1 min-w-[220px] gap-1 text-xs font-medium text-slate-700">
-            {pending ? '待确认的知识库申请（可原样重试）' : '新知识库名称'}
-            <input
-              value={createName}
-              readOnly={busy || Boolean(pending)}
-              required
-              maxLength={200}
-              placeholder="例如：产品方案库、售后排障库"
-              onChange={(event) => setCreateName(event.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-400"
-            />
-          </label>
-          <button
-            type="submit"
-            disabled={busy || !createName.trim()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {pending ? <RotateCcw className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
-            {busy ? '处理中…' : pending ? '重试创建' : '确认创建'}
-          </button>
-          {!pending && (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <label className="grid gap-1 text-xs font-medium text-slate-700">
+              {pending ? '待确认的知识库名称（可原样重试）' : '知识库名称'}
+              <input
+                value={createName}
+                readOnly={busy || Boolean(pending)}
+                required
+                maxLength={200}
+                placeholder="例如：产品方案库、售后排障库"
+                onChange={(event) => setCreateName(event.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-400"
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-medium text-slate-700">
+              知识库描述（选填）
+              <input
+                value={createDesc}
+                disabled={busy}
+                maxLength={500}
+                placeholder="一句话说明存放哪类资料"
+                onChange={(event) => setCreateDesc(event.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-400"
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-medium text-slate-700">
+              可见范围
+              <select
+                value={createPublic ? 'public' : 'private'}
+                disabled={busy}
+                onChange={(event) => setCreatePublic(event.target.value === 'public')}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+              >
+                <option value="private">私密（仅被授权成员可见）</option>
+                <option value="public">空间内可见（全部成员可读）</option>
+              </select>
+            </label>
+          </div>
+          <div className="flex items-center gap-2">
             <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setShowCreate(false);
-                setCreateName('');
-              }}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 hover:bg-slate-50"
+              type="submit"
+              disabled={busy || !createName.trim()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
             >
-              <X className="h-3.5 w-3.5" />
-              取消
+              {pending ? <RotateCcw className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
+              {busy ? '处理中…' : pending ? '重试创建' : '确认创建'}
             </button>
-          )}
+            {!pending && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setShowCreate(false);
+                  setCreateName('');
+                  setCreateDesc('');
+                  setCreatePublic(false);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 hover:bg-slate-50"
+              >
+                <X className="h-3.5 w-3.5" />
+                取消
+              </button>
+            )}
+          </div>
         </form>
       )}
 
@@ -197,13 +247,13 @@ export function WorkspaceProjectManager({
             return (
               <div
                 key={project.id}
-                className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/40 p-3.5 transition hover:border-slate-300 hover:bg-white"
+                className="flex flex-col justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50/40 p-3.5 transition hover:border-slate-300 hover:bg-white"
               >
                 {isEditing ? (
                   <form
                     onSubmit={(event) => {
                       event.preventDefault();
-                      void handleRename(project.id);
+                      void handleSaveEdit(project.id);
                     }}
                     className="space-y-2"
                   >
@@ -211,10 +261,26 @@ export function WorkspaceProjectManager({
                       autoFocus
                       value={editingName}
                       maxLength={200}
+                      placeholder="知识库名称"
                       onChange={(event) => setEditingName(event.target.value)}
                       className="w-full rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:ring-2 focus:ring-indigo-100"
                     />
-                    <div className="flex items-center gap-1.5">
+                    <input
+                      value={editingDesc}
+                      maxLength={500}
+                      placeholder="知识库描述（选填）"
+                      onChange={(event) => setEditingDesc(event.target.value)}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-indigo-300"
+                    />
+                    <select
+                      value={editingPublic ? 'public' : 'private'}
+                      onChange={(event) => setEditingPublic(event.target.value === 'public')}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                    >
+                      <option value="private">私密（仅被授权成员可见）</option>
+                      <option value="public">空间内可见（全部成员可读）</option>
+                    </select>
+                    <div className="flex items-center gap-1.5 pt-1">
                       <button
                         type="submit"
                         disabled={busy || !editingName.trim()}
@@ -255,16 +321,18 @@ export function WorkspaceProjectManager({
                                 : 'bg-slate-200/70 text-slate-600'
                             }`}
                           >
-                            {project.is_public ? '空间可见' : '私密'}
+                            {project.is_public ? '空间内可见' : '私密'}
                           </span>
                         </div>
                       </div>
                       <button
                         type="button"
-                        title="重命名知识库"
+                        title="编辑知识库"
                         onClick={() => {
                           setEditingId(project.id);
                           setEditingName(project.name);
+                          setEditingDesc(project.description ?? '');
+                          setEditingPublic(project.is_public);
                           setNotice(undefined);
                         }}
                         className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
@@ -272,6 +340,11 @@ export function WorkspaceProjectManager({
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
                     </div>
+                    {project.description && (
+                      <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-500">
+                        {project.description}
+                      </p>
+                    )}
                   </>
                 )}
               </div>

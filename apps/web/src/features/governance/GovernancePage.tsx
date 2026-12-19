@@ -6,6 +6,7 @@ import {
   type ProjectItem,
   type ProjectMember,
 } from '../../api/client';
+import { PageHeader, PanelCard } from '../../components/ui/Primitives';
 
 export function GovernancePage({ token }: { token: string | undefined }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
@@ -95,37 +96,33 @@ export function GovernancePage({ token }: { token: string | undefined }) {
 
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-              <Shield className="h-4 w-4 text-indigo-600" />
-              知识库与成员权限管理
-            </h1>
-            <p className="text-xs text-slate-500">
-              新建知识库默认私密；所有成员授/撤权即时生效并记录操作审计日志
-            </p>
-          </div>
-          <select
-            value={projectId}
-            aria-label="选择要管理成员的知识库"
-            disabled={busy}
-            onChange={(e) => {
-              setProjectId(e.target.value);
-              setBanner(null);
-              setMemberError('');
-              setTargetUser('');
-            }}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
-          >
+      <PanelCard className="p-5 space-y-4">
+        <PageHeader
+          title="知识库与成员权限管理"
+          subtitle="新建知识库默认私密；所有成员授/撤权即时生效并记录操作审计日志"
+          icon={<Shield className="h-4 w-4 text-indigo-600" />}
+          actions={
+            <select
+              value={projectId}
+              aria-label="选择要管理成员的知识库"
+              disabled={busy}
+              onChange={(e) => {
+                setProjectId(e.target.value);
+                setBanner(null);
+                setMemberError('');
+                setTargetUser('');
+              }}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
+            >
             <option value="">请选择知识库</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
             ))}
-          </select>
-        </div>
+            </select>
+          }
+        />
 
         {isAdmin && (
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
@@ -193,9 +190,9 @@ export function GovernancePage({ token }: { token: string | undefined }) {
             ))
           )}
         </div>
-      </section>
+      </PanelCard>
 
-      {/* PG17 不可篡改审计流水 */}
+      {/* 操作审计日志 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
         <div className="flex items-center justify-between">
           <div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, ShieldAlert, XCircle } from 'lucide-react';
 import { apiJson, type ReviewItem } from '../../api/client';
+import { InlineNotice, StatusBadge } from '../../components/ui/Primitives';
 
 export function ReviewPage({ token }: { token: string | undefined }) {
   const [items, setItems] = useState<ReviewItem[]>([]);
@@ -82,13 +83,9 @@ export function ReviewPage({ token }: { token: string | undefined }) {
         </div>
       </div>
 
-      {notice && (
-        <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-800">
-          {notice}
-        </div>
-      )}
+      {notice && <InlineNotice tone="success">{notice}</InlineNotice>}
 
-      {actionError && <p role="alert" className="text-sm text-rose-700">{actionError}</p>}
+      {actionError && <InlineNotice tone="error">{actionError}</InlineNotice>}
       {loadStatus === 'loading' ? (
         <p role="status" className="text-sm text-slate-500">正在加载审核记录…</p>
       ) : loadStatus === 'error' ? (
@@ -111,17 +108,13 @@ export function ReviewPage({ token }: { token: string | undefined }) {
                 <div className="flex items-center gap-2 text-sm font-medium text-slate-900">
                   <ShieldAlert className="h-4 w-4 text-amber-500" />
                   <span>{r.reason}</span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                      r.status === 'approved'
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : r.status === 'rejected'
-                          ? 'bg-rose-50 text-rose-700'
-                          : 'bg-amber-50 text-amber-700'
-                    }`}
+                  <StatusBadge
+                    tone={
+                      r.status === 'approved' ? 'emerald' : r.status === 'rejected' ? 'rose' : 'amber'
+                    }
                   >
-                    {r.status}
-                  </span>
+                    {r.status === 'approved' ? '已批准' : r.status === 'rejected' ? '已驳回' : '待审核'}
+                  </StatusBadge>
                 </div>
                 <div className="font-mono text-xs text-slate-500">
                   审核单 {r.id} · 文档 {r.document_id} · 版本 v{r.candidate_generation}

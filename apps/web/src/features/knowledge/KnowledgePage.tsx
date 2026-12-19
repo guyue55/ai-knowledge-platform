@@ -20,6 +20,7 @@ export function KnowledgePage({
   onOpenDocument: (id: string) => void;
 }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [visibleProjects, setVisibleProjects] = useState<ProjectItem[]>([]);
   const [projectId, setProjectId] = useState('');
   const [projectError, setProjectError] = useState(false);
   const [listError, setListError] = useState(false);
@@ -87,10 +88,25 @@ export function KnowledgePage({
   useEffect(() => {
     if (!token) return;
     setProjects([]);
+    setVisibleProjects([]);
     setProjectId('');
+    setFilterProjectId('');
     loadWritableProjects();
+    const controller = new AbortController();
+    void apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/projects', token, {
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted) setVisibleProjects(res.projects);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setVisibleProjects([]);
+      });
     void loadData('');
-    return () => writableRequest.current?.abort();
+    return () => {
+      writableRequest.current?.abort();
+      controller.abort();
+    };
   }, [token, loadWritableProjects]);
 
   const handleFileLoad = async (file: File | undefined) => {
@@ -307,7 +323,7 @@ export function KnowledgePage({
               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
             >
               <option value="">全部知识库</option>
-              {projects.map((p) => (
+              {visibleProjects.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>

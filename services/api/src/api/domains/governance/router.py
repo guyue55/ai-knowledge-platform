@@ -56,6 +56,16 @@ async def list_project_members(
     return {"project_id": project_id, "is_admin": is_admin, "members": members}
 
 
+def _is_idempotent_fga_write_error(exc: httpx.HTTPStatusError, *, is_grant: bool) -> bool:
+    """仅将 OpenFGA 明确的幂等错误（元组已存在/不存在）视作无副作用成功，其余 400 一律报错。"""
+    if exc.response.status_code != 400:
+        return False
+    body_text = exc.response.text.lower()
+    if is_grant:
+        return "already exists" in body_text or "cannot write a tuple which already exists" in body_text
+    return "does not exist" in body_text or "cannot delete a tuple which does not exist" in body_text
+
+
 @router.post("/projects/{project_id}/members", status_code=status.HTTP_201_CREATED)
 async def grant_project_member(
     project_id: str,
@@ -73,7 +83,7 @@ async def grant_project_member(
     try:
         await fga.grant_relation(user_id=body.target_user_id.strip(), relation=body.relation, object_ref=obj)
     except httpx.HTTPStatusError as exc:
-        if exc.response.status_code != 400:
+        if not _is_idempotent_fga_write_error(exc, is_grant=True):
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="OpenFGA grant failed") from exc
 
     async with tenant_transaction(sf, user.tenant_id) as session:
@@ -115,7 +125,7 @@ async def revoke_project_member(
     try:
         await fga.revoke_relation(user_id=target_user_id, relation=relation, object_ref=obj)
     except httpx.HTTPStatusError as exc:
-        if exc.response.status_code != 400:
+        if not _is_idempotent_fga_write_error(exc, is_grant=False):
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="OpenFGA revoke failed") from exc
 
     async with tenant_transaction(sf, user.tenant_id) as session:

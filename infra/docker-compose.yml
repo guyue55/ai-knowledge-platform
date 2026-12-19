@@ -86,6 +86,7 @@ services:
   valkey:
     # 标准 Valkey 用于 Taskiq 队列与常规缓存；Phase 3+ 启用语义向量缓存时需切换为 valkey/valkey-bundle
     image: valkey/valkey:8.0
+    command: ["valkey-server", "--appendonly", "yes"]
     ports:
       - "127.0.0.1:${VALKEY_HOST_PORT:-6379}:6379"
     volumes:

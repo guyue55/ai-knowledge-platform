@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Annotated, Any
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -240,14 +241,18 @@ async def stream_knowledge(
             session_factory=getattr(repo, "_session_factory", None),
         )
         final_model = "grounded-excerpt-fallback"
-        async for delta, model_used in stream_grounded_answer(
-            question=body.question,
-            citations=citations,
-            history=body.history,
-            config=model_cfgs["llm"],
-        ):
-            final_model = model_used
-            yield _sse("delta", {"content": delta})
+        try:
+            async for delta, model_used in stream_grounded_answer(
+                question=body.question,
+                citations=citations,
+                history=body.history,
+                config=model_cfgs["llm"],
+            ):
+                final_model = model_used
+                yield _sse("delta", {"content": delta})
+        except httpx.HTTPError:
+            yield _sse("error", {"trace_id": trace_id, "message": "模型流式输出中断，请重试"})
+            return
         yield _sse("done", {"trace_id": trace_id, "refused": False, "model_used": final_model})
 
     return StreamingResponse(

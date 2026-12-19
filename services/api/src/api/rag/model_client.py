@@ -232,7 +232,8 @@ async def stream_grounded_answer(
             if emitted:
                 return
         except httpx.HTTPError:
-            pass
+            if emitted:
+                raise
 
     top = citations[0]
     fallback = f"依据您有权访问的知识库记录（{top.get('authority_tier', 'reference')}）：\n{top.get('snippet', '')}"
@@ -262,13 +263,18 @@ async def rerank_documents(
             resp.raise_for_status()
             payload = resp.json()
             results = payload.get("results") or payload.get("data") or []
-            scores = [0.0] * len(documents)
+            if not results:
+                return None
+            scores: list[float | None] = [None] * len(documents)
             for item in results:
                 idx = item.get("index")
                 score = item.get("relevance_score", item.get("score"))
                 if isinstance(idx, int) and 0 <= idx < len(documents) and isinstance(score, int | float):
                     scores[idx] = max(0.0, min(1.0, float(score)))
-            return scores
+            # 空结果或部分缺失打分一律视作未完成重排，回退原始召回分而非填零误拒答
+            if any(s is None for s in scores):
+                return None
+            return [float(s) for s in scores if s is not None]
     except (httpx.HTTPError, KeyError, ValueError, TypeError):
         return None
 

@@ -37,20 +37,24 @@ const CHAT_STORAGE_KEY = 'ai_kb_chat_turns_v1';
 
 export function ChatPage({
   token,
+  userScope,
   onLogin,
   initialPrompt,
   onClearInitialPrompt,
   onSaveAsKnowledge,
 }: {
   token: string | undefined;
+  userScope?: string;
   onLogin?: () => void;
   initialPrompt?: string | null;
   onClearInitialPrompt?: () => void;
   onSaveAsKnowledge?: (title: string, content: string) => void;
 }) {
+  const storageKey = userScope ? `${CHAT_STORAGE_KEY}:${userScope}` : CHAT_STORAGE_KEY;
   const [turns, setTurns] = useState<ChatTurn[]>(() => {
+    if (!userScope) return [];
     try {
-      const saved = sessionStorage.getItem(CHAT_STORAGE_KEY);
+      const saved = sessionStorage.getItem(storageKey);
       return saved ? (JSON.parse(saved) as ChatTurn[]) : [];
     } catch {
       return [];
@@ -65,12 +69,29 @@ export function ChatPage({
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (!userScope) {
+      setTurns([]);
+      setActiveCitation(null);
+      return;
+    }
     try {
-      sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(turns.slice(-20)));
+      const saved = sessionStorage.getItem(storageKey);
+      setTurns(saved ? (JSON.parse(saved) as ChatTurn[]) : []);
+    } catch {
+      setTurns([]);
+    }
+    setActiveCitation(null);
+    setError(null);
+  }, [storageKey, userScope]);
+
+  useEffect(() => {
+    if (!userScope) return;
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(turns.slice(-20)));
     } catch {
       // ignore quota errors
     }
-  }, [turns]);
+  }, [turns, storageKey, userScope]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -190,7 +211,7 @@ export function ChatPage({
                 setActiveCitation(null);
                 setError(null);
                 try {
-                  sessionStorage.removeItem(CHAT_STORAGE_KEY);
+                  sessionStorage.removeItem(storageKey);
                 } catch {
                   // ignore
                 }

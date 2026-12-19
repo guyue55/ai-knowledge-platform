@@ -73,7 +73,13 @@ def ensure_spa_client(client: httpx.Client, headers: dict[str, str]) -> str:
         ],
     }
     if items:
-        cid = items[0]["id"]
+        existing = items[0]
+        cid = existing["id"]
+        # 保留既有生产 HTTPS 回调地址与 Web Origin，仅做幂等合并，防止重复初始化覆盖线上配置
+        merged_redirects = list(dict.fromkeys([*(existing.get("redirectUris") or []), *payload["redirectUris"]]))
+        merged_origins = list(dict.fromkeys([*(existing.get("webOrigins") or []), *payload["webOrigins"]]))
+        payload["redirectUris"] = merged_redirects
+        payload["webOrigins"] = merged_origins
         client.put(f"/admin/realms/{REALM}/clients/{cid}", headers=headers, json=payload).raise_for_status()
         return cid
     resp = client.post(f"/admin/realms/{REALM}/clients", headers=headers, json=payload)

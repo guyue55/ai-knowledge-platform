@@ -23,6 +23,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://app_runtime:${APP_RUNTIME_PASSWORD}@pgbouncer:5432/app_db
       OPENFGA_API_URL: http://openfga:8080
       OPENFGA_PRESHARED_KEYS: ${OPENFGA_PRESHARED_KEYS}
+      OPENFGA_STORE_ID: ${OPENFGA_STORE_ID}
+      OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID}
+      INGEST_M2M_KEYS: ${INGEST_M2M_KEYS}
       OIDC_JWKS_URL: http://keycloak:8080/auth/realms/ai-kb/protocol/openid-connect/certs
       OIDC_ISSUER: https://${PUBLIC_DOMAIN}/auth/realms/ai-kb
       OIDC_CLIENT_ID: ai-kb-web
@@ -45,6 +48,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://app_runtime:${APP_RUNTIME_PASSWORD}@pgbouncer:5432/app_db
       OPENFGA_API_URL: http://openfga:8080
       OPENFGA_PRESHARED_KEYS: ${OPENFGA_PRESHARED_KEYS}
+      OPENFGA_STORE_ID: ${OPENFGA_STORE_ID}
+      OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID}
       VALKEY_URL: redis://valkey:6379/0
     depends_on:
       pgbouncer:

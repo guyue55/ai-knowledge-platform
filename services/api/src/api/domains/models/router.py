@@ -215,7 +215,12 @@ async def test_model_endpoint(
     user: ModelsUserDep,
     sf: ModelsSfDep,
 ) -> dict[str, Any]:
-    """实时探测表单中填写的模型服务连通性（未传 api_key 时自动复用已保存的 Key）。"""
+    """实时探测表单中填写的模型服务连通性（仅当目标地址与原配置完全一致时才复用已存 Key）。"""
+    try:
+        target_url = validate_model_base_url(body.base_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
     effective_key = (body.api_key or "").strip()
     if not effective_key:
         configs = await load_tenant_model_configs(
@@ -223,13 +228,16 @@ async def test_model_endpoint(
             session_factory=sf,
             bypass_cache=True,
         )
-        effective_key = configs[body.model_type].api_key
+        stored = configs[body.model_type]
+        stored_url = validate_model_base_url(stored.base_url) if stored.base_url else ""
+        if stored_url and stored_url == target_url:
+            effective_key = stored.api_key
 
     try:
         return await test_model_connection(
             model_type=body.model_type,
             provider=body.provider,
-            base_url=body.base_url,
+            base_url=target_url,
             model_name=body.model_name,
             api_key=effective_key,
         )
@@ -265,10 +273,16 @@ async def reindex_tenant_embeddings(
         ).mappings().all()
 
     updated = 0
-    actual_model = "local-bigram-hash-768"
+    expect_real_model = bool(embed_cfg.enabled and embed_cfg.base_url and embed_cfg.model_name)
+    actual_model = embed_cfg.model_name if expect_real_model else "local-bigram-hash-768"
     computed: list[tuple[str, str, str]] = []
     for row in rows:
         vec, model_used = await embed_text(str(row["content"]), config=embed_cfg)
+        if expect_real_model and model_used == "local-bigram-hash-768":
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Embedding 服务异常发生降级，已中止向量重建以避免写入混合索引",
+            )
         actual_model = model_used
         if str(row["embedding_model"]) == model_used and str(row["embedding_version"]) == "v1":
             continue

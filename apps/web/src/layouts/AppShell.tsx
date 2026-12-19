@@ -128,7 +128,9 @@ export function AppShell() {
                 type="button"
                 onClick={() => {
                   try {
-                    sessionStorage.removeItem('ai_kb_chat_turns_v1');
+                    Object.keys(sessionStorage)
+                      .filter((k) => k.startsWith('ai_kb_chat_turns_v1'))
+                      .forEach((k) => sessionStorage.removeItem(k));
                   } catch {
                     // ignore
                   }
@@ -223,6 +225,11 @@ export function AppShell() {
             {activeTab === 'chat' && (
               <ChatPage
                 token={token}
+                userScope={
+                  auth.user?.profile?.sub
+                    ? `${typeof tenantId === 'string' && tenantId ? tenantId : 'default'}:${auth.user.profile.sub}`
+                    : undefined
+                }
                 onLogin={() => void auth.signinRedirect()}
                 initialPrompt={pendingPrompt}
                 onClearInitialPrompt={() => setPendingPrompt(null)}

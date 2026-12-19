@@ -22,6 +22,7 @@ export interface ProjectItem {
   name: string;
   description?: string;
   is_public: boolean;
+  doc_count?: number;
 }
 
 export interface FolderItem {

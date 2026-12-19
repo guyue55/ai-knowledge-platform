@@ -818,6 +818,7 @@ async def list_authorized_documents(
                         d.id,
                         d.title,
                         d.project_id,
+                        d.folder_id,
                         d.status,
                         d.authority_tier,
                         d.current_version,

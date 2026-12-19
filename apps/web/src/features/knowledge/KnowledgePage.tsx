@@ -47,6 +47,9 @@ export function KnowledgePage({
   const [filterProjectId, setFilterProjectId] = useState('');
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [movingDocId, setMovingDocId] = useState<string | null>(null);
+  const [moveTargetProjectId, setMoveTargetProjectId] = useState('');
+  const [moveBusy, setMoveBusy] = useState(false);
 
   const loadData = async (q = searchQ, projFilter = filterProjectId) => {
     if (!token) return;
@@ -180,6 +183,25 @@ export function KnowledgePage({
     await apiJson(`/api/v1/workspace/documents/${docId}`, token, { method: 'DELETE' });
     setConfirmDeleteId(null);
     await loadData(searchQ);
+  };
+
+  const handleMove = async (docId: string) => {
+    if (!token || !moveTargetProjectId) return;
+    setMoveBusy(true);
+    try {
+      await apiJson(`/api/v1/workspace/documents/${encodeURIComponent(docId)}/move`, token, {
+        method: 'PUT',
+        body: JSON.stringify({ target_project_id: moveTargetProjectId }),
+      });
+      setMovingDocId(null);
+      setMoveTargetProjectId('');
+      setIngestBanner('已移动文档并同步更新访问权限。');
+      await loadData(searchQ);
+    } catch (err) {
+      setIngestBanner(err instanceof Error ? err.message : '移动失败，请稍后重试。');
+    } finally {
+      setMoveBusy(false);
+    }
   };
 
   return (
@@ -394,7 +416,45 @@ export function KnowledgePage({
                       {d.source_system} · {d.ingest_mode}
                     </td>
                     <td className="py-2.5 pl-3 text-right">
-                      {confirmDeleteId === d.id ? (
+                      {movingDocId === d.id ? (
+                        <div className="inline-flex items-center gap-1">
+                          <select
+                            aria-label="选择目标知识库"
+                            value={moveTargetProjectId}
+                            disabled={moveBusy}
+                            onChange={(e) => setMoveTargetProjectId(e.target.value)}
+                            className="max-w-[140px] rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px]"
+                          >
+                            <option value="">选择知识库</option>
+                            {projects
+                              .filter((p) => p.id !== d.project_id)
+                              .map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                </option>
+                              ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={moveBusy || !moveTargetProjectId}
+                            onClick={() => void handleMove(d.id)}
+                            className="rounded-md bg-indigo-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                          >
+                            确定
+                          </button>
+                          <button
+                            type="button"
+                            disabled={moveBusy}
+                            onClick={() => {
+                              setMovingDocId(null);
+                              setMoveTargetProjectId('');
+                            }}
+                            className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+                          >
+                            取消
+                          </button>
+                        </div>
+                      ) : confirmDeleteId === d.id ? (
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
@@ -412,14 +472,28 @@ export function KnowledgePage({
                           </button>
                         </div>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(d.id)}
-                          className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                          删除
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          {projects.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMovingDocId(d.id);
+                                setMoveTargetProjectId('');
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+                            >
+                              移动
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(d.id)}
+                            className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            删除
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>

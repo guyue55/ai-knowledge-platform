@@ -186,6 +186,7 @@ async def mcp_jsonrpc_endpoint(
                         "error": {"code": -32602, "message": "Invalid tool arguments", "data": exc.errors()},
                     },
                     ensure_ascii=False,
+                    default=str,
                 ),
                 media_type="application/json",
             )

@@ -417,7 +417,7 @@ services:
       - "127.0.0.1:11435:8080"
     environment:
       RERANK_MODEL: ${RERANK_MODEL:-jinaai/jina-reranker-v2-base-multilingual}
-      HF_ENDPOINT: ${HF_ENDPOINT:-https://hf-mirror.com}
+      HF_ENDPOINT: ${HF_ENDPOINT:-https://huggingface.co}
       FASTEMBED_CACHE_PATH: /cache
     volumes:
       - reranker_cache:/cache

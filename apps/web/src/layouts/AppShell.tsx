@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { formatAuthorityTier } from '../api/documentLabels';
 import {
   BarChart3,
   BookMarked,
@@ -634,7 +635,7 @@ export function AppShell() {
                           <span className="truncate">{d.title}</span>
                         </span>
                         <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
-                          {d.authority_tier}
+                          {formatAuthorityTier(d.authority_tier)}
                         </span>
                       </WorkspaceDocumentLink>
                     ))}

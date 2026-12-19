@@ -3,6 +3,12 @@ import { FileText, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { WorkspaceProjectManager } from './WorkspaceProjectManager';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
 import { apiJson, type DocumentItem, type ProjectItem } from '../../api/client';
+import {
+  formatAuthorityTier,
+  formatIngestMode,
+  formatJobStatus,
+  formatSourceSystem,
+} from '../../api/documentLabels';
 
 export function KnowledgePage({
   token,
@@ -398,7 +404,7 @@ export function KnowledgePage({
                 setFilterProjectId(next);
                 void loadData(searchQ, next, 0);
               }}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
             >
               <option value="">全部知识库</option>
               {visibleProjects.map((p) => (
@@ -406,17 +412,17 @@ export function KnowledgePage({
               ))}
             </select>
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
               <input
                 value={searchQ}
                 onChange={(e) => setSearchQ(e.target.value)}
                 placeholder="按标题过滤…"
-                className="rounded-lg border border-slate-300 pl-8 pr-3 py-1.5 text-xs"
+                className="h-8 rounded-lg border border-slate-300 pl-8 pr-3 text-xs"
               />
             </div>
             <button
               type="submit"
-              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-50"
+              className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-medium hover:bg-slate-50"
             >
               筛选
             </button>
@@ -431,7 +437,13 @@ export function KnowledgePage({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full table-fixed text-left text-xs">
+              <colgroup>
+                <col />
+                <col className="w-28" />
+                <col className="w-48" />
+                <col className="w-[152px]" />
+              </colgroup>
               <thead>
                 <tr className="border-b border-slate-100 text-slate-500">
                   <th className="py-2 pr-3 font-medium">标题</th>
@@ -445,10 +457,10 @@ export function KnowledgePage({
                   <tr key={d.id} className="hover:bg-slate-50/70">
                     <td className="py-2.5 pr-3">
                       <WorkspaceDocumentLink documentId={d.id} onOpen={onOpenDocument}
-                        className="block max-w-md truncate font-medium text-slate-800 hover:underline">{d.title}</WorkspaceDocumentLink>
-                      <div className="font-mono text-[11px] text-slate-400">{d.id}</div>
+                        className="block truncate font-medium text-slate-800 hover:underline">{d.title}</WorkspaceDocumentLink>
+                      <div className="truncate font-mono text-[11px] text-slate-400">{d.id}</div>
                     </td>
-                    <td className="py-2.5 px-3">
+                    <td className="py-2.5 px-3 whitespace-nowrap">
                       <span
                         className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                           d.authority_tier === 'official'
@@ -458,52 +470,14 @@ export function KnowledgePage({
                               : 'bg-slate-100 text-slate-600'
                         }`}
                       >
-                        {d.authority_tier}
+                        {formatAuthorityTier(d.authority_tier)}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 text-slate-500">
-                      {d.source_system} · {d.ingest_mode}
+                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-500 truncate" title={`${d.source_system} · ${d.ingest_mode}`}>
+                      {formatSourceSystem(d.source_system)} · {formatIngestMode(d.ingest_mode)}
                     </td>
-                    <td className="py-2.5 pl-3 text-right">
-                      {movingDocId === d.id ? (
-                        <div className="inline-flex items-center gap-1">
-                          <select
-                            aria-label="选择目标知识库"
-                            value={moveTargetProjectId}
-                            disabled={moveBusy}
-                            onChange={(e) => setMoveTargetProjectId(e.target.value)}
-                            className="max-w-[140px] rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px]"
-                          >
-                            <option value="">选择知识库</option>
-                            {projects
-                              .filter((p) => p.id !== d.project_id)
-                              .map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.name}
-                                </option>
-                              ))}
-                          </select>
-                          <button
-                            type="button"
-                            disabled={moveBusy || !moveTargetProjectId}
-                            onClick={() => void handleMove(d.id)}
-                            className="rounded-md bg-indigo-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-                          >
-                            确定
-                          </button>
-                          <button
-                            type="button"
-                            disabled={moveBusy}
-                            onClick={() => {
-                              setMovingDocId(null);
-                              setMoveTargetProjectId('');
-                            }}
-                            className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
-                          >
-                            取消
-                          </button>
-                        </div>
-                      ) : confirmDeleteId === d.id ? (
+                    <td className="py-2.5 pl-3 text-right whitespace-nowrap">
+                      {confirmDeleteId === d.id ? (
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
@@ -596,7 +570,7 @@ export function KnowledgePage({
                     setJobsStatus(e.target.value);
                     setJobsOffset(0);
                   }}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs"
+                  className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                 >
                   <option value="">全部状态</option>
                   <option value="queued">排队中</option>
@@ -615,7 +589,7 @@ export function KnowledgePage({
                     void loadJobs(jobsStatus, 0);
                   }
                 }}
-                className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 {listMode === 'jobs' ? '收起记录' : '查看入库记录'}
               </button>
@@ -651,7 +625,7 @@ export function KnowledgePage({
                               j.status === 'indexed' ? 'bg-emerald-50 text-emerald-700'
                                 : j.status === 'failed' ? 'bg-rose-50 text-rose-700'
                                   : 'bg-amber-50 text-amber-700'
-                            }`}>{j.status}</span>
+                            }`}>{formatJobStatus(j.status)}</span>
                           </td>
                           <td className="py-2 px-3 max-w-xs truncate text-rose-600" title={j.error_message ?? ''}>
                             {j.error_message || '—'}
@@ -680,6 +654,93 @@ export function KnowledgePage({
           )}
         </section>
       )}
+
+      {movingDocId && (() => {
+        const doc = docs.find((item) => item.id === movingDocId);
+        if (!doc) return null;
+        const currentProj = projects.find((p) => p.id === doc.project_id) ?? visibleProjects.find((p) => p.id === doc.project_id);
+        const closeMove = () => {
+          if (moveBusy) return;
+          setMovingDocId(null);
+          setMoveTargetProjectId('');
+        };
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+            onClick={closeMove}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="move-doc-title"
+              className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 id="move-doc-title" className="text-sm font-semibold text-slate-900">
+                    移动文档到其他知识库
+                  </h3>
+                  <p className="mt-1 truncate text-xs text-slate-500" title={doc.title}>
+                    {doc.title}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="关闭移动弹窗"
+                  disabled={moveBusy}
+                  onClick={closeMove}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-3">
+                <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  当前所属知识库：<span className="font-medium text-slate-900">{currentProj?.name ?? doc.project_id}</span>
+                </div>
+                <label className="grid gap-1.5 text-xs font-medium text-slate-700">
+                  目标知识库
+                  <select
+                    aria-label="选择目标知识库"
+                    value={moveTargetProjectId}
+                    disabled={moveBusy}
+                    onChange={(e) => setMoveTargetProjectId(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-normal text-slate-900"
+                  >
+                    <option value="">请选择目标知识库</option>
+                    {projects
+                      .filter((p) => p.id !== doc.project_id)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={moveBusy}
+                  onClick={closeMove}
+                  className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={moveBusy || !moveTargetProjectId}
+                  onClick={() => void handleMove(doc.id)}
+                  className="h-8 rounded-lg bg-indigo-600 px-3.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {moveBusy ? '移动中…' : '确认移动'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -20,7 +20,7 @@
     padding-top: 0;
     padding-bottom: 0;
     padding-left: 0.75rem;
-    line-height: 2rem;
+    line-height: normal;
     vertical-align: middle;
     cursor: pointer;
     appearance: none;
@@ -34,6 +34,10 @@
   }
 
   select::-ms-expand {
+    display: none;
+  }
+
+  select::picker-icon {
     display: none;
   }
 

@@ -236,7 +236,7 @@ export function WikiPage({
                   <h2 className="text-lg font-semibold">{currentDocument.title}</h2>
                   <p className="mt-1 text-xs text-slate-500">当前版本 v{currentDocument.current_version} · {formatAuthorityTier(currentDocument.authority_tier)}</p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     disabled={saving}
@@ -251,12 +251,12 @@ export function WikiPage({
                             : 'reference',
                       })
                     }
-                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm text-white hover:bg-slate-800 disabled:opacity-50"
+                    className="inline-flex h-8 items-center rounded-lg bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
                   >
                     编辑
                   </button>
                   <button type="button" disabled={saving || !projects.length} onClick={() => startDraft(currentDocument)}
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm disabled:opacity-50">
+                    className="inline-flex h-8 items-center rounded-lg border border-slate-200 px-3 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50">
                     另存为文档
                   </button>
                   <button
@@ -271,7 +271,7 @@ export function WikiPage({
                       a.click();
                       URL.revokeObjectURL(url);
                     }}
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
+                    className="inline-flex h-8 items-center rounded-lg border border-slate-200 px-3 text-xs text-slate-600 hover:bg-slate-50"
                   >
                     导出 .md
                   </button>
@@ -289,7 +289,7 @@ export function WikiPage({
                           .catch(() => setVersions([]));
                       }
                     }}
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
+                    className="inline-flex h-8 items-center rounded-lg border border-slate-200 px-3 text-xs text-slate-600 hover:bg-slate-50"
                   >
                     版本历史
                   </button>

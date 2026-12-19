@@ -5,7 +5,7 @@
 ## 开发环境要求
 
 - **Python**：`uv` 管理依赖（`services/api`、`packages/shared-py`、`services/ingestion`）
-- **Node.js / Frontend**：Node 22 + `pnpm` 9（`apps/web`）
+- **Node.js / Frontend**：Node 22 + `pnpm` 11（`apps/web`）
 - **基础设施**：Docker Compose v2（参考 [infra/.env.example](./infra/.env.example) 与 [README.md](./README.md)）
 
 ## 提交规范

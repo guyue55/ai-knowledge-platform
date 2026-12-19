@@ -20,3 +20,9 @@ test('认证回跳只保留工作台参数', () => {
   assert.equal(workspaceSigninTarget('https://example.invalid/'), '/');
   assert.equal(workspaceSigninTarget(undefined), '/');
 });
+
+test('引用定位随文档链接和登录回跳保留', () => {
+  const href = '/?view=wiki&doc=doc_1&chunk=chunk_1';
+  assert.equal(workspaceSigninTarget(href.slice(1)), href);
+  assert.deepEqual(readWorkspaceLocation('?view=wiki&chunk=chunk_1'), { view: 'wiki' });
+});

@@ -49,8 +49,8 @@ export function AppShell() {
     return () => window.removeEventListener('popstate', syncLocation);
   }, []);
 
-  function navigate(view: WorkspaceView, documentId?: string) {
-    const target = { view, documentId };
+  function navigate(view: WorkspaceView, documentId?: string, chunkId?: string) {
+    const target = { view, documentId, chunkId };
     const href = workspaceHref(target);
     if (href !== window.location.pathname + window.location.search) {
       window.history.pushState(null, '', href);
@@ -264,7 +264,7 @@ export function AppShell() {
                 onLogin={signIn}
                 initialPrompt={pendingPrompt}
                 onClearInitialPrompt={() => setPendingPrompt(null)}
-                onOpenDocument={(id) => navigate('wiki', id)}
+                onOpenDocument={(id, chunkId) => navigate('wiki', id, chunkId)}
                 onSaveAsKnowledge={(title, content) => {
                   setPendingDraft({ title, content });
                   navigate('knowledge');
@@ -297,6 +297,7 @@ export function AppShell() {
                 key={userScope ?? 'guest'}
                 token={token}
                 documentId={location.documentId}
+                chunkId={location.chunkId}
                 onOpenDocument={(id) => navigate('wiki', id)}
               />
             )}

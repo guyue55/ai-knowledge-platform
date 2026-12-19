@@ -46,6 +46,7 @@ export interface DocumentDetail {
   external_id: string;
   ingest_mode: string;
   overview_l1?: string;
+  focused_chunk?: { id: string; heading_path: string; content: string } | null;
   content: string;
 }
 

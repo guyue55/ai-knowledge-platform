@@ -51,7 +51,7 @@ export function ChatPage({
   initialPrompt?: string | null;
   onClearInitialPrompt?: () => void;
   onSaveAsKnowledge?: (title: string, content: string) => void;
-  onOpenDocument: (id: string) => void;
+  onOpenDocument: (id: string, chunkId?: string) => void;
 }) {
   const storageKey = userScope ? `${CHAT_STORAGE_KEY}:${userScope}` : CHAT_STORAGE_KEY;
   const [turns, setTurns] = useState<ChatTurn[]>(() => {
@@ -470,7 +470,7 @@ export function ChatPage({
               </span>
               <span className="font-mono text-slate-400 truncate">{activeCitation.document_id}</span>
             </div>
-            <WorkspaceDocumentLink documentId={activeCitation.document_id} onOpen={onOpenDocument}
+            <WorkspaceDocumentLink documentId={activeCitation.document_id} chunkId={activeCitation.chunk_id} onOpen={onOpenDocument}
               className="block font-medium text-indigo-700 underline">
               查看知识库文档
             </WorkspaceDocumentLink>

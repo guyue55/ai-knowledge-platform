@@ -14,10 +14,12 @@ interface Draft {
 export function WikiPage({
   token,
   documentId,
+  chunkId,
   onOpenDocument,
 }: {
   token: string | undefined;
   documentId?: string;
+  chunkId?: string;
   onOpenDocument: (id?: string) => void;
 }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
@@ -59,7 +61,8 @@ export function WikiPage({
     setDetailError('');
     if (!documentId || !token) return;
     const controller = new AbortController();
-    void apiJson<DocumentDetail>(`/api/v1/workspace/documents/${encodeURIComponent(documentId)}`, token, {
+    const query = chunkId ? `?chunk_id=${encodeURIComponent(chunkId)}` : '';
+    void apiJson<DocumentDetail>(`/api/v1/workspace/documents/${encodeURIComponent(documentId)}${query}`, token, {
       signal: controller.signal,
     }).then((result) => {
       if (!controller.signal.aborted) setDetail(result);
@@ -67,7 +70,7 @@ export function WikiPage({
       if (!controller.signal.aborted) setDetailError('无法查看此文档。请确认链接和访问权限后重试。');
     });
     return () => controller.abort();
-  }, [documentId, token]);
+  }, [documentId, chunkId, token]);
 
   function startDraft(source?: DocumentDetail) {
     // 另存使用新的外部编号，同一草稿重试沿用该编号，避免覆盖来源记录。
@@ -159,6 +162,15 @@ export function WikiPage({
                   另存为文档
                 </button>
               </header>
+              {chunkId && (
+                currentDocument.focused_chunk?.id === chunkId ? (
+                  <section aria-label="引用片段" className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4">
+                    <h3 className="mb-2 text-sm font-semibold">当前版本引用片段</h3>
+                    <p className="mb-3 text-xs text-slate-600">{currentDocument.focused_chunk.heading_path}</p>
+                    <SimpleMarkdown content={currentDocument.focused_chunk.content} />
+                  </section>
+                ) : <p role="status" className="mb-4 text-sm text-slate-600">当前版本找不到原引用片段，已显示可访问正文。</p>
+              )}
               {currentDocument.overview_l1 && (
                 <details className="mb-4 rounded-lg border border-slate-200 p-3">
                   <summary className="cursor-pointer text-sm font-medium">章节概览</summary>

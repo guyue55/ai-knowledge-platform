@@ -290,8 +290,9 @@ async def get_authorized_document(
     user: WsUserDep,
     sf: WsSfDep,
     fga: WsFgaDep,
+    chunk_id: str | None = None,
 ) -> dict[str, Any]:
-    """读取单篇已授权文档的合并正文（供在线 Wiki 编辑与增量保存）。"""
+    """读取已授权文档当前正文，可附带当前版本的引用片段。"""
     allowed = await fga.batch_check_documents(user.user_id, [document_id])
     if document_id not in allowed:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to view this document")
@@ -319,16 +320,19 @@ async def get_authorized_document(
         chunks = (
             await session.execute(
                 text(
-                    "SELECT content FROM public.document_chunks "
-                    "WHERE document_id = :id AND status = 'active' ORDER BY ordinal ASC, created_at ASC, id ASC"
+                    "SELECT id, heading_path, content FROM public.document_chunks "
+                    "WHERE document_id = :id AND document_version = :version AND status = 'active' "
+                    "ORDER BY ordinal ASC, created_at ASC, id ASC"
                 ),
-                {"id": document_id},
+                {"id": document_id, "version": doc["current_version"]},
             )
-        ).scalars().all()
-        return {
-            **dict(doc),
-            "content": "\n\n".join(chunks),
-        }
+        ).mappings().all()
+        result = {**dict(doc), "content": "\n\n".join(chunk["content"] for chunk in chunks)}
+        if chunk_id:
+            # 只在已授权文档的当前版本中定位，旧版或外部切片不会被单独读取。
+            match = next((chunk for chunk in chunks if chunk["id"] == chunk_id), None)
+            result["focused_chunk"] = dict(match) if match else None
+        return result
 
 
 @router.delete("/documents/{document_id}")

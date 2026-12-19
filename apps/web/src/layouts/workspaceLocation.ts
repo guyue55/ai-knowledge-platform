@@ -4,6 +4,7 @@ export type WorkspaceView = (typeof workspaceViews)[number];
 export interface WorkspaceLocation {
   view: WorkspaceView;
   documentId?: string;
+  chunkId?: string;
 }
 
 function isWorkspaceView(value: unknown): value is WorkspaceView {
@@ -15,13 +16,18 @@ export function readWorkspaceLocation(search: string): WorkspaceLocation {
   const view = params.get('view');
   if (!isWorkspaceView(view)) return { view: 'chat' };
   const documentId = view === 'wiki' ? params.get('doc')?.trim() : undefined;
-  return documentId ? { view, documentId } : { view };
+  if (!documentId) return { view };
+  const chunkId = params.get('chunk')?.trim();
+  return chunkId ? { view, documentId, chunkId } : { view, documentId };
 }
 
-export function workspaceHref({ view, documentId }: WorkspaceLocation): string {
+export function workspaceHref({ view, documentId, chunkId }: WorkspaceLocation): string {
   const params = new URLSearchParams();
   if (view !== 'chat') params.set('view', view);
-  if (view === 'wiki' && documentId) params.set('doc', documentId);
+  if (view === 'wiki' && documentId) {
+    params.set('doc', documentId);
+    if (chunkId) params.set('chunk', chunkId);
+  }
   const search = params.toString();
   return search ? `/?${search}` : '/';
 }

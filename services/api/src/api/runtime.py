@@ -1,11 +1,15 @@
 """FastAPI 生产运行时依赖装配（连接真实 PG17/PgBouncer、OpenFGA 与 Keycloak JWKS）。"""
 
+import hashlib
 import json
 import os
 from functools import lru_cache
 
 import jwt
 from fastapi import Header, HTTPException, status
+from shared_py.db.rls import tenant_transaction
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from api.auth.credentials import AuthorityTier, IngestCredential
@@ -100,27 +104,64 @@ def get_live_feedback_user(authorization: str | None = Header(default=None)) -> 
     return FeedbackUser(user_id=user.user_id, tenant_id=user.tenant_id)
 
 
-def get_live_m2m_credential(x_ingest_key: str | None = Header(default=None)) -> IngestCredential:
-    """从 INGEST_M2M_KEYS JSON 环境变量校验 M2M 凭据，严格绑定单一租户、来源与权威上限。"""
+async def get_live_m2m_credential(
+    x_ingest_key: str | None = Header(default=None),
+    x_ingest_tenant: str | None = Header(default=None),
+) -> IngestCredential:
+    """校验 M2M 凭据：优先匹配 INGEST_M2M_KEYS 环境变量，其次按 X-Ingest-Tenant + SHA-256 哈希查 PG17 RLS 表。"""
+    if not x_ingest_key:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing X-Ingest-Key M2M credential",
+        )
     raw = os.environ.get("INGEST_M2M_KEYS", "").strip()
-    if not raw or not x_ingest_key:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing or unconfigured X-Ingest-Key M2M credential",
-        )
-    registry = json.loads(raw)
-    spec = registry.get(x_ingest_key)
-    if not spec:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid X-Ingest-Key",
-        )
-    return IngestCredential(
-        credential_id=spec["credential_id"],
-        tenant_id=spec["tenant_id"],
-        allowed_source_systems=frozenset(spec["allowed_source_systems"]),
-        allowed_project_ids=frozenset(spec["allowed_project_ids"]),
-        allowed_actions=frozenset(spec.get("allowed_actions", ["upsert", "delete", "acl"])),
-        max_authority_tier=AuthorityTier.from_str(spec.get("max_authority_tier", "reference")),
-        allowed_storage_prefixes=tuple(spec.get("allowed_storage_prefixes", ())),
+    if raw:
+        registry = json.loads(raw)
+        spec = registry.get(x_ingest_key)
+        if spec:
+            return IngestCredential(
+                credential_id=spec["credential_id"],
+                tenant_id=spec["tenant_id"],
+                allowed_source_systems=frozenset(spec["allowed_source_systems"]),
+                allowed_project_ids=frozenset(spec["allowed_project_ids"]),
+                allowed_actions=frozenset(spec.get("allowed_actions", ["upsert", "delete", "acl"])),
+                max_authority_tier=AuthorityTier.from_str(spec.get("max_authority_tier", "reference")),
+                allowed_storage_prefixes=tuple(spec.get("allowed_storage_prefixes", ())),
+            )
+
+    tenant_id = (x_ingest_tenant or "").strip()
+    if tenant_id and os.environ.get("DATABASE_URL"):
+        key_hash = hashlib.sha256(x_ingest_key.encode("utf-8")).hexdigest()
+        sf = get_live_session_factory()
+        try:
+            async with tenant_transaction(sf, tenant_id) as session:
+                row = (
+                    await session.execute(
+                        text(
+                            "SELECT id, tenant_id, allowed_source_systems, allowed_project_ids, max_authority_tier "
+                            "FROM public.ingest_credentials "
+                            "WHERE key_hash = :h AND status = 'active'"
+                        ),
+                        {"h": key_hash},
+                    )
+                ).mappings().first()
+            if row:
+                return IngestCredential(
+                    credential_id=str(row["id"]),
+                    tenant_id=str(row["tenant_id"]),
+                    allowed_source_systems=frozenset(row["allowed_source_systems"] or []),
+                    allowed_project_ids=frozenset(row["allowed_project_ids"] or []),
+                    allowed_actions=frozenset(["upsert", "delete", "acl"]),
+                    max_authority_tier=AuthorityTier.from_str(str(row["max_authority_tier"] or "reference")),
+                    allowed_storage_prefixes=(),
+                )
+        except SQLAlchemyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Credential store temporarily unavailable",
+            ) from exc
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid X-Ingest-Key",
     )

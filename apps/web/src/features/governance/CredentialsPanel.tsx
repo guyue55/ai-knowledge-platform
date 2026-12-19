@@ -98,7 +98,7 @@ export function CredentialsPanel({ token }: { token: string | undefined }) {
             外部推送接入凭据（M2M API Key）
           </h2>
           <p className="text-xs text-slate-500">
-            数据库仅保存 SHA-256 哈希，明文 Key 仅在创建当次展示一次，请妥善保存
+            数据库仅保存 SHA-256 哈希；调用推送接口时需同时携带 <code className="rounded bg-slate-100 px-1">X-Ingest-Tenant</code> 与 <code className="rounded bg-slate-100 px-1">X-Ingest-Key</code> 请求头
           </p>
         </div>
         <button

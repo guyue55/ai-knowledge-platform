@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, Plus, Search, Trash2, X } from 'lucide-react';
+import {
+  FileText,
+  FolderLock,
+  FolderOpen,
+  Layers,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { KnowledgeImportModal } from '../../components/knowledge/KnowledgeImportModal';
-import { WorkspaceProjectManager } from './WorkspaceProjectManager';
-import { WorkspaceFolderBar } from './WorkspaceFolderBar';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
 import { apiJson, type DocumentItem, type FolderItem, type ProjectItem } from '../../api/client';
 import {
@@ -11,6 +19,30 @@ import {
   formatJobStatus,
   formatSourceSystem,
 } from '../../api/documentLabels';
+import { ProjectEditorModal } from './ProjectEditorModal';
+import { WorkspaceFolderTree } from './WorkspaceFolderTree';
+import { readProjectCreation } from './projectCreationState';
+
+function readInitialParam(key: string): string {
+  try {
+    return new URLSearchParams(window.location.search).get(key) || '';
+  } catch {
+    return '';
+  }
+}
+
+function syncKnowledgeUrl(projectId: string, folderId: string) {
+  try {
+    const url = new URL(window.location.href);
+    if (projectId) url.searchParams.set('project', projectId);
+    else url.searchParams.delete('project');
+    if (projectId && folderId) url.searchParams.set('folder', folderId);
+    else url.searchParams.delete('folder');
+    window.history.replaceState({}, '', url.toString());
+  } catch {
+    // 忽略异常环境
+  }
+}
 
 export function KnowledgePage({
   token,
@@ -34,6 +66,20 @@ export function KnowledgePage({
   const [listError, setListError] = useState(false);
   const [showIngest, setShowIngest] = useState(false);
 
+  const [projectModal, setProjectModal] = useState<{
+    open: boolean;
+    mode: 'create' | 'edit';
+    project?: ProjectItem | null;
+  }>({ open: false, mode: 'create', project: null });
+  const [hasPendingCreate, setHasPendingCreate] = useState(false);
+  const [projectBusy, setProjectBusy] = useState(false);
+
+  useEffect(() => {
+    if (userScope) {
+      setHasPendingCreate(Boolean(readProjectCreation(window.sessionStorage, userScope)));
+    }
+  }, [userScope, projectModal.open]);
+
   useEffect(() => {
     if (draft) setShowIngest(true);
   }, [draft]);
@@ -43,8 +89,8 @@ export function KnowledgePage({
   const [docOffset, setDocOffset] = useState(0);
   const DOC_PAGE_SIZE = 20;
   const [searchQ, setSearchQ] = useState('');
-  const [filterProjectId, setFilterProjectId] = useState('');
-  const [filterFolderId, setFilterFolderId] = useState('');
+  const [filterProjectId, setFilterProjectId] = useState(() => readInitialParam('project'));
+  const [filterFolderId, setFilterFolderId] = useState(() => readInitialParam('folder'));
   const [folders, setFolders] = useState<FolderItem[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -54,7 +100,7 @@ export function KnowledgePage({
   const [moveFolders, setMoveFolders] = useState<FolderItem[]>([]);
   const [moveBusy, setMoveBusy] = useState(false);
   const [moveError, setMoveError] = useState('');
-  const [moveBanner, setMoveBanner] = useState('');
+  const [noticeBanner, setNoticeBanner] = useState<{ text: string; error?: boolean } | null>(null);
 
   useEffect(() => {
     if (!movingDocId) return;
@@ -62,12 +108,14 @@ export function KnowledgePage({
       if (e.key === 'Escape' && !moveBusy) {
         setMovingDocId(null);
         setMoveTargetProjectId('');
+        setMoveTargetFolderId('');
         setMoveError('');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [movingDocId, moveBusy]);
+
   const [listMode, setListMode] = useState<'docs' | 'jobs'>('docs');
   const [jobs, setJobs] = useState<{
     id: string; source_system: string; external_id: string; generation: number;
@@ -114,11 +162,11 @@ export function KnowledgePage({
     return () => controller.abort();
   }, [token, movingDocId, moveTargetProjectId]);
 
-  const loadData = async (
-    q = searchQ,
-    projFilter = filterProjectId,
-    off = docOffset,
-    fldFilter = filterFolderId,
+  const loadData = useCallback(async (
+    q: string,
+    projFilter: string,
+    off: number,
+    fldFilter: string,
   ) => {
     if (!token) return;
     setLoadingDocs(true);
@@ -128,7 +176,7 @@ export function KnowledgePage({
       if (projFilter) qs.set('project_id', projFilter);
       if (projFilter && fldFilter) qs.set('folder_id', fldFilter);
       const res = await apiJson<{ documents: DocumentItem[]; total?: number }>(
-        `/api/v1/workspace/documents?${qs.toString()}`, token
+        `/api/v1/workspace/documents?${qs.toString()}`, token,
       );
       const totalCount = typeof res.total === 'number' ? res.total : res.documents.length;
       if (off > 0 && res.documents.length === 0 && totalCount > 0) {
@@ -146,7 +194,7 @@ export function KnowledgePage({
     } finally {
       setLoadingDocs(false);
     }
-  };
+  }, [token]);
 
   const loadJobs = useCallback(async (st = jobsStatus, off = jobsOffset) => {
     if (!token || !canManageProjects) return;
@@ -194,13 +242,8 @@ export function KnowledgePage({
     });
   }, [token]);
 
-  useEffect(() => {
+  const loadVisibleProjects = useCallback(() => {
     if (!token) return;
-    setProjects([]);
-    setVisibleProjects([]);
-    setProjectId('');
-    setFilterProjectId('');
-    loadWritableProjects();
     const controller = new AbortController();
     void apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/projects', token, {
       signal: controller.signal,
@@ -211,17 +254,69 @@ export function KnowledgePage({
       .catch(() => {
         if (!controller.signal.aborted) setVisibleProjects([]);
       });
-    void loadData('');
+    return controller;
+  }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    setProjects([]);
+    setVisibleProjects([]);
+    loadWritableProjects();
+    const controller = loadVisibleProjects();
+    const initProj = readInitialParam('project');
+    const initFld = readInitialParam('folder');
+    if (initProj) void loadFolders(initProj);
+    void loadData('', initProj, 0, initFld);
     return () => {
       writableRequest.current?.abort();
-      controller.abort();
+      controller?.abort();
     };
-  }, [token, loadWritableProjects]);
+  }, [token, loadWritableProjects, loadVisibleProjects, loadFolders, loadData]);
 
-  const handleDelete = async (docId: string) => {
+  const selectScope = (nextProjectId: string, nextFolderId = '') => {
+    setFilterProjectId(nextProjectId);
+    setFilterFolderId(nextFolderId);
+    syncKnowledgeUrl(nextProjectId, nextFolderId);
+    if (nextProjectId !== filterProjectId) {
+      void loadFolders(nextProjectId);
+    }
+    if (nextProjectId && projects.some((p) => p.id === nextProjectId)) {
+      setProjectId(nextProjectId);
+    }
+    void loadData(searchQ, nextProjectId, 0, nextFolderId);
+  };
+
+  const handleDeleteProject = async (project: ProjectItem) => {
+    if (!token || projectBusy) return;
+    if (!window.confirm(`确认删除空知识库「${project.name}」吗？若库内仍有活跃文档，系统将拒绝删除。`)) {
+      return;
+    }
+    setProjectBusy(true);
+    setNoticeBanner(null);
+    try {
+      await apiJson(`/api/v1/workspace/projects/${encodeURIComponent(project.id)}`, token, {
+        method: 'DELETE',
+      });
+      loadWritableProjects();
+      setProjects((cur) => cur.filter((p) => p.id !== project.id));
+      setVisibleProjects((cur) => cur.filter((p) => p.id !== project.id));
+      if (filterProjectId === project.id) selectScope('', '');
+      if (projectId === project.id) setProjectId('');
+      setNoticeBanner({ text: `已删除空知识库「${project.name}」。` });
+    } catch (err) {
+      setNoticeBanner({
+        text: err instanceof Error ? err.message : '删除知识库失败，请稍后重试。',
+        error: true,
+      });
+    } finally {
+      setProjectBusy(false);
+    }
+  };
+
+  const handleDeleteDoc = async (docId: string) => {
     await apiJson(`/api/v1/workspace/documents/${docId}`, token, { method: 'DELETE' });
     setConfirmDeleteId(null);
-    await loadData(searchQ);
+    await loadData(searchQ, filterProjectId, docOffset, filterFolderId);
   };
 
   const handleMove = async (docId: string) => {
@@ -239,7 +334,7 @@ export function KnowledgePage({
       setMovingDocId(null);
       setMoveTargetProjectId('');
       setMoveTargetFolderId('');
-      setMoveBanner('已移动文档并同步更新访问权限。');
+      setNoticeBanner({ text: '已移动文档并同步更新访问权限。' });
       await loadData(searchQ, filterProjectId, 0, filterFolderId);
     } catch (err) {
       setMoveError(err instanceof Error ? err.message : '移动失败，请稍后重试。');
@@ -248,41 +343,527 @@ export function KnowledgePage({
     }
   };
 
+  const activeProject = filterProjectId
+    ? visibleProjects.find((p) => p.id === filterProjectId) ?? projects.find((p) => p.id === filterProjectId) ?? null
+    : null;
+  const activeFolder = filterFolderId && filterFolderId !== '__root__'
+    ? folders.find((f) => f.id === filterFolderId) ?? null
+    : null;
+  const canEditActiveProject = Boolean(filterProjectId && projects.some((p) => p.id === filterProjectId));
+
+  // 合并展示全部可见库（优先使用可写库里的最新元数据，避免新建/改名后显示滞后）
+  const sidebarProjects = visibleProjects.map(
+    (vp) => projects.find((wp) => wp.id === vp.id) ?? vp,
+  );
+  for (const wp of projects) {
+    if (!sidebarProjects.some((p) => p.id === wp.id)) sidebarProjects.unshift(wp);
+  }
+
   return (
-    <div className="space-y-5">
-      {token && userScope && canManageProjects && <WorkspaceProjectManager token={token} scope={userScope} projects={projects}
-        onChanged={(updated) => {
-          // 取消变更前发出的读请求，只允许变更后的列表确认覆盖当前状态。
-          loadWritableProjects();
-          setProjects((current) => current.some((project) => project.id === updated.id)
-            ? current.map((project) => project.id === updated.id ? updated : project)
-            : [updated, ...current]);
-        }}
-        onDeleted={(deletedId) => {
-          loadWritableProjects();
-          setProjects((current) => current.filter((project) => project.id !== deletedId));
-          setVisibleProjects((current) => current.filter((project) => project.id !== deletedId));
-          if (filterProjectId === deletedId) setFilterProjectId('');
-          if (projectId === deletedId) setProjectId('');
-        }} />}
-      {/* 1. 可折叠知识导入面板（默认收起，释放首屏给空间卡片与文档表） */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-base font-semibold text-slate-900">文档与资料</h1>
-          <p className="mt-0.5 text-xs text-slate-500">
-            按知识库浏览、筛选、导入或整理文档，上传后自动脱敏并建立语义索引。
-          </p>
+    <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+      {/* 左侧分栏：知识库空间 + 当前选中库的目录树（桌面端 sticky） */}
+      <aside className="hidden lg:flex lg:w-[272px] shrink-0 flex-col rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs lg:sticky lg:top-20 max-h-[calc(100vh-6rem)] overflow-y-auto space-y-2">
+        <div className="flex items-center justify-between gap-2 px-1 pb-1.5 border-b border-slate-100">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+            <span>知识库空间</span>
+            <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+              {sidebarProjects.length}
+            </span>
+          </div>
+          {canManageProjects && token && userScope && (
+            <button
+              type="button"
+              disabled={projectBusy}
+              onClick={() => setProjectModal({ open: true, mode: 'create', project: null })}
+              className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition ${
+                hasPendingCreate
+                  ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                  : 'bg-slate-900 text-white hover:bg-slate-800'
+              }`}
+            >
+              <Plus className="h-3 w-3" />
+              {hasPendingCreate ? '恢复创建' : '新建'}
+            </button>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={() => setShowIngest(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white shadow-xs transition hover:bg-indigo-700"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          导入知识
-        </button>
+
+        <nav aria-label="知识库导航" className="space-y-0.5">
+          <button
+            type="button"
+            onClick={() => selectScope('', '')}
+            className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition ${
+              !filterProjectId
+                ? 'bg-indigo-50 font-semibold text-indigo-700'
+                : 'text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5 shrink-0 opacity-80" />
+            <span className="truncate">全部知识库</span>
+          </button>
+
+          {sidebarProjects.length === 0 ? (
+            <p className="px-2.5 py-4 text-center text-[11px] text-slate-400">
+              暂无可见知识库
+            </p>
+          ) : (
+            sidebarProjects.map((proj) => {
+              const isSelected = filterProjectId === proj.id;
+              return (
+                <div key={proj.id}>
+                  <div
+                    className={`group flex items-center justify-between gap-1 rounded-xl px-2.5 py-2 text-xs transition ${
+                      isSelected
+                        ? 'bg-indigo-50 font-semibold text-indigo-700'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => selectScope(proj.id, '')}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      title={proj.description || proj.name}
+                    >
+                      {proj.is_public ? (
+                        <FolderOpen className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                      ) : (
+                        <FolderLock className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                      )}
+                      <span className="truncate">{proj.name}</span>
+                    </button>
+                    {canManageProjects && (
+                      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                        <button
+                          type="button"
+                          title="编辑知识库"
+                          aria-label={`编辑 ${proj.name}`}
+                          disabled={projectBusy}
+                          onClick={() => setProjectModal({ open: true, mode: 'edit', project: proj })}
+                          className="rounded-md p-1 text-slate-400 hover:bg-white hover:text-indigo-600"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          title="删除空知识库"
+                          aria-label={`删除 ${proj.name}`}
+                          disabled={projectBusy}
+                          onClick={() => void handleDeleteProject(proj)}
+                          className="rounded-md p-1 text-slate-400 hover:bg-white hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {isSelected && (
+                    <WorkspaceFolderTree
+                      token={token}
+                      projectId={proj.id}
+                      folders={folders}
+                      selectedFolderId={filterFolderId}
+                      canEdit={canEditActiveProject}
+                      onSelectFolder={(fldId) => selectScope(proj.id, fldId)}
+                      onRefreshFolders={() => loadFolders(proj.id)}
+                      onNotice={(text) => setNoticeBanner({ text })}
+                    />
+                  )}
+                </div>
+              );
+            })
+          )}
+        </nav>
+      </aside>
+
+      {/* 右侧主栏：当前范围标题 + 操作 + 文档表格 + 入库同步任务 */}
+      <div className="min-w-0 flex-1 space-y-4">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <FileText className="h-4 w-4 shrink-0 text-indigo-600" />
+                <h1 className="truncate text-base font-semibold text-slate-900">
+                  {activeProject ? activeProject.name : '全部知识库文档'}
+                </h1>
+                {activeProject && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                      activeProject.is_public
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {activeProject.is_public ? '空间内可见' : '私密'}
+                  </span>
+                )}
+                {filterFolderId === '__root__' && (
+                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700">
+                    未归档根目录
+                  </span>
+                )}
+                {activeFolder && (
+                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700">
+                    目录：{activeFolder.name}
+                  </span>
+                )}
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                  共 {docTotal} 篇
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                {activeProject?.description ||
+                  '按知识库与目录浏览、筛选、导入或整理文档，上传后自动脱敏并建立语义索引。'}
+              </p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              {canManageProjects && activeProject && (
+                <button
+                  type="button"
+                  onClick={() => setProjectModal({ open: true, mode: 'edit', project: activeProject })}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs text-slate-600 hover:bg-slate-50"
+                >
+                  <Pencil className="h-3.5 w-3.5" /> 设置
+                </button>
+              )}
+              {canManageProjects && (
+                <button
+                  type="button"
+                  onClick={() => setProjectModal({ open: true, mode: 'create', project: null })}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs text-slate-700 hover:bg-slate-50 lg:hidden"
+                >
+                  <Plus className="h-3.5 w-3.5" /> 新建库
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (filterProjectId && projects.some((p) => p.id === filterProjectId)) {
+                    setProjectId(filterProjectId);
+                  }
+                  setShowIngest(true);
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-xs font-medium text-white shadow-xs transition hover:bg-indigo-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                导入知识
+              </button>
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void loadData(searchQ, filterProjectId, 0, filterFolderId);
+            }}
+            className="flex flex-wrap items-center gap-2"
+          >
+            {/* 窄屏回退下拉（桌面端由左栏统一选库） */}
+            <select
+              aria-label="按知识库筛选文档"
+              value={filterProjectId}
+              onChange={(e) => selectScope(e.target.value, '')}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700 lg:hidden"
+            >
+              <option value="">全部知识库</option>
+              {sidebarProjects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            <div className="relative flex-1 min-w-[200px] max-w-sm">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                value={searchQ}
+                onChange={(e) => setSearchQ(e.target.value)}
+                placeholder="按标题过滤文档…"
+                className="h-8 w-full rounded-lg border border-slate-300 pl-8 pr-3 text-xs text-slate-900 outline-none focus:border-indigo-400"
+              />
+            </div>
+            <button
+              type="submit"
+              className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              筛选
+            </button>
+            {(searchQ || filterFolderId) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQ('');
+                  selectScope(filterProjectId, '');
+                }}
+                className="h-8 rounded-lg px-2 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+              >
+                重置
+              </button>
+            )}
+          </form>
+
+          {noticeBanner && (
+            <div
+              role={noticeBanner.error ? 'alert' : 'status'}
+              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                noticeBanner.error
+                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              }`}
+            >
+              <span>{noticeBanner.text}</span>
+              <button
+                type="button"
+                aria-label="关闭提示"
+                onClick={() => setNoticeBanner(null)}
+                className="rounded p-0.5 hover:bg-black/5"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {listError && <p role="alert" className="text-sm text-rose-700">文档加载失败，请重新筛选。</p>}
+
+          {loadingDocs ? (
+            <div className="py-10 text-center text-xs text-slate-400">正在加载文档…</div>
+          ) : docs.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-400">
+              当前范围内暂无文档，可点击右上角「导入知识」添加内容
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full table-fixed text-left text-xs">
+                <colgroup>
+                  <col />
+                  <col className="w-28" />
+                  <col className="w-44" />
+                  <col className="w-[144px]" />
+                </colgroup>
+                <thead>
+                  <tr className="border-b border-slate-100 text-slate-500">
+                    <th className="py-2 pr-3 font-medium">标题</th>
+                    <th className="py-2 px-3 font-medium">权威层级</th>
+                    <th className="py-2 px-3 font-medium">来源 / 模式</th>
+                    <th className="py-2 pl-3 text-right font-medium">操作</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {docs.map((d) => (
+                    <tr key={d.id} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 pr-3">
+                        <WorkspaceDocumentLink
+                          documentId={d.id}
+                          onOpen={onOpenDocument}
+                          className="block truncate font-medium text-slate-800 hover:underline"
+                        >
+                          {d.title}
+                        </WorkspaceDocumentLink>
+                        <div className="truncate font-mono text-[11px] text-slate-400">{d.id}</div>
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                            d.authority_tier === 'official'
+                              ? 'bg-indigo-50 text-indigo-700'
+                              : d.authority_tier === 'curated'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {formatAuthorityTier(d.authority_tier)}
+                        </span>
+                      </td>
+                      <td
+                        className="py-2.5 px-3 whitespace-nowrap truncate text-slate-500"
+                        title={`${d.source_system} · ${d.ingest_mode}`}
+                      >
+                        {formatSourceSystem(d.source_system)} · {formatIngestMode(d.ingest_mode)}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right whitespace-nowrap">
+                        {confirmDeleteId === d.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteDoc(d.id)}
+                              className="rounded-md bg-rose-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-rose-700"
+                            >
+                              确认删除
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+                            >
+                              取消
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1">
+                            {projects.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMovingDocId(d.id);
+                                  setMoveTargetProjectId(d.project_id);
+                                  setMoveTargetFolderId(d.folder_id || '');
+                                  setMoveError('');
+                                }}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+                              >
+                                移动
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(d.id)}
+                              className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              删除
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {docTotal > DOC_PAGE_SIZE && (
+            <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+              <span>
+                第 {Math.floor(docOffset / DOC_PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(docTotal / DOC_PAGE_SIZE))} 页 · 共 {docTotal} 篇
+              </span>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={loadingDocs || docOffset === 0}
+                  onClick={() => void loadData(searchQ, filterProjectId, Math.max(0, docOffset - DOC_PAGE_SIZE), filterFolderId)}
+                  className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40"
+                >
+                  上一页
+                </button>
+                <button
+                  type="button"
+                  disabled={loadingDocs || docOffset + DOC_PAGE_SIZE >= docTotal}
+                  onClick={() => void loadData(searchQ, filterProjectId, docOffset + DOC_PAGE_SIZE, filterFolderId)}
+                  className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40"
+                >
+                  下一页
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {canManageProjects && (
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-slate-900">入库同步任务</h2>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                  {listMode === 'jobs' ? `共 ${jobsTotal} 条` : '管理员可见'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {listMode === 'jobs' && (
+                  <select
+                    aria-label="筛选任务状态"
+                    value={jobsStatus}
+                    onChange={(e) => {
+                      setJobsStatus(e.target.value);
+                      setJobsOffset(0);
+                    }}
+                    className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                  >
+                    <option value="">全部状态</option>
+                    <option value="queued">排队中</option>
+                    <option value="processing">处理中</option>
+                    <option value="indexed">已完成</option>
+                    <option value="failed">失败</option>
+                  </select>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (listMode === 'jobs') {
+                      setListMode('docs');
+                    } else {
+                      setListMode('jobs');
+                      void loadJobs(jobsStatus, 0);
+                    }
+                  }}
+                  className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  {listMode === 'jobs' ? '收起记录' : '查看入库记录'}
+                </button>
+              </div>
+            </div>
+            {listMode === 'jobs' && (
+              loadingJobs ? (
+                <div className="py-6 text-center text-xs text-slate-400">正在加载入库记录…</div>
+              ) : jobs.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
+                  暂无匹配的入库任务记录
+                </div>
+              ) : (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-100 text-slate-500">
+                          <th className="py-2 pr-3 font-medium">任务 ID</th>
+                          <th className="py-2 px-3 font-medium">来源 / 外部 ID</th>
+                          <th className="py-2 px-3 font-medium">状态</th>
+                          <th className="py-2 px-3 font-medium">错误信息</th>
+                          <th className="py-2 pl-3 text-right font-medium">时间</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {jobs.map((j) => (
+                          <tr key={j.id}>
+                            <td className="py-2 pr-3 font-mono text-[11px] text-slate-600">{j.id}</td>
+                            <td className="py-2 px-3 text-[11px] text-slate-600" title={`${j.source_system}:${j.external_id}`}>
+                              <span>{formatSourceSystem(j.source_system)}</span>
+                              <span className="ml-1.5 font-mono text-slate-400">{j.external_id}</span>
+                            </td>
+                            <td className="py-2 px-3">
+                              <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                j.status === 'indexed' ? 'bg-emerald-50 text-emerald-700'
+                                  : j.status === 'failed' ? 'bg-rose-50 text-rose-700'
+                                    : 'bg-amber-50 text-amber-700'
+                              }`}>{formatJobStatus(j.status)}</span>
+                            </td>
+                            <td className="py-2 px-3 max-w-xs truncate text-rose-600" title={j.error_message ?? ''}>
+                              {j.error_message || '—'}
+                            </td>
+                            <td className="py-2 pl-3 text-right font-mono text-[11px] text-slate-400">
+                              {j.created_at ? j.created_at.replace('T', ' ').slice(0, 19) : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {jobsTotal > 20 && (
+                    <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+                      <span>第 {Math.floor(jobsOffset / 20) + 1} / {Math.max(1, Math.ceil(jobsTotal / 20))} 页 · 共 {jobsTotal} 条</span>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button type="button" disabled={jobsOffset === 0} onClick={() => setJobsOffset(Math.max(0, jobsOffset - 20))}
+                          className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40">上一页</button>
+                        <button type="button" disabled={jobsOffset + 20 >= jobsTotal} onClick={() => setJobsOffset(jobsOffset + 20)}
+                          className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40">下一页</button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )
+            )}
+          </section>
+        )}
       </div>
 
+      {/* 弹窗 1：导入知识 */}
       <KnowledgeImportModal
         open={showIngest}
         onClose={() => setShowIngest(false)}
@@ -294,329 +875,46 @@ export function KnowledgePage({
         draft={draft}
         onClearDraft={onClearDraft}
         onImported={async (message) => {
-          setMoveBanner(message);
-          await loadData(searchQ, filterProjectId, 0);
+          setNoticeBanner({ text: message });
+          await loadData(searchQ, filterProjectId, 0, filterFolderId);
         }}
       />
 
-      {listError && <p role="alert" className="text-sm text-rose-700">文档加载失败，请重新筛选。</p>}
-      {moveBanner && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-          <span>{moveBanner}</span>
-          <button
-            type="button"
-            aria-label="关闭提示"
-            onClick={() => setMoveBanner('')}
-            className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-      {/* 2. 已授权文档管理表 */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <FileText className="h-4 w-4 text-indigo-600" />
-            已授权知识库文档（{docTotal}）
-          </div>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void loadData(searchQ, filterProjectId, 0);
-            }}
-            className="flex flex-wrap gap-2"
-          >
-            <select
-              aria-label="按知识库筛选文档"
-              value={filterProjectId}
-              onChange={(e) => {
-                const next = e.target.value;
-                setFilterProjectId(next);
-                setFilterFolderId('');
-                void loadFolders(next);
-                void loadData(searchQ, next, 0, '');
-              }}
-              className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
-            >
-              <option value="">全部知识库</option>
-              {visibleProjects.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-              <input
-                value={searchQ}
-                onChange={(e) => setSearchQ(e.target.value)}
-                placeholder="按标题过滤…"
-                className="h-8 rounded-lg border border-slate-300 pl-8 pr-3 text-xs"
-              />
-            </div>
-            <button
-              type="submit"
-              className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-medium hover:bg-slate-50"
-            >
-              筛选
-            </button>
-          </form>
-        </div>
-
-        {filterProjectId && (
-          <WorkspaceFolderBar
-            token={token}
-            projectId={filterProjectId}
-            folders={folders}
-            selectedFolderId={filterFolderId}
-            canEdit={projects.some((p) => p.id === filterProjectId)}
-            onSelectFolder={(nextFolderId) => {
-              setFilterFolderId(nextFolderId);
-              void loadData(searchQ, filterProjectId, 0, nextFolderId);
-            }}
-            onRefreshFolders={() => loadFolders(filterProjectId)}
-            onNotice={(msg) => setMoveBanner(msg)}
-          />
-        )}
-
-        {loadingDocs ? (
-          <div className="py-8 text-center text-xs text-slate-400">正在加载文档…</div>
-        ) : docs.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-400">
-            暂无有权查看的文档
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full table-fixed text-left text-xs">
-              <colgroup>
-                <col />
-                <col className="w-28" />
-                <col className="w-48" />
-                <col className="w-[152px]" />
-              </colgroup>
-              <thead>
-                <tr className="border-b border-slate-100 text-slate-500">
-                  <th className="py-2 pr-3 font-medium">标题</th>
-                  <th className="py-2 px-3 font-medium">权威层级</th>
-                  <th className="py-2 px-3 font-medium">来源 / 模式</th>
-                  <th className="py-2 pl-3 text-right font-medium">操作</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {docs.map((d) => (
-                  <tr key={d.id} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 pr-3">
-                      <WorkspaceDocumentLink documentId={d.id} onOpen={onOpenDocument}
-                        className="block truncate font-medium text-slate-800 hover:underline">{d.title}</WorkspaceDocumentLink>
-                      <div className="truncate font-mono text-[11px] text-slate-400">{d.id}</div>
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                          d.authority_tier === 'official'
-                            ? 'bg-indigo-50 text-indigo-700'
-                            : d.authority_tier === 'curated'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {formatAuthorityTier(d.authority_tier)}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-500 truncate" title={`${d.source_system} · ${d.ingest_mode}`}>
-                      {formatSourceSystem(d.source_system)} · {formatIngestMode(d.ingest_mode)}
-                    </td>
-                    <td className="py-2.5 pl-3 text-right whitespace-nowrap">
-                      {confirmDeleteId === d.id ? (
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => void handleDelete(d.id)}
-                            className="rounded-md bg-rose-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-rose-700"
-                          >
-                            确认删除
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
-                          >
-                            取消
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="inline-flex items-center gap-1">
-                          {projects.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMovingDocId(d.id);
-                                setMoveTargetProjectId(d.project_id);
-                                setMoveTargetFolderId(d.folder_id || '');
-                                setMoveError('');
-                              }}
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
-                            >
-                              移动
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(d.id)}
-                            className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                            删除
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {docTotal > DOC_PAGE_SIZE && (
-          <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
-            <span>
-              第 {Math.floor(docOffset / DOC_PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(docTotal / DOC_PAGE_SIZE))} 页 · 共 {docTotal} 篇
-            </span>
-            <div className="inline-flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={loadingDocs || docOffset === 0}
-                onClick={() => void loadData(searchQ, filterProjectId, Math.max(0, docOffset - DOC_PAGE_SIZE))}
-                className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40"
-              >
-                上一页
-              </button>
-              <button
-                type="button"
-                disabled={loadingDocs || docOffset + DOC_PAGE_SIZE >= docTotal}
-                onClick={() => void loadData(searchQ, filterProjectId, docOffset + DOC_PAGE_SIZE)}
-                className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40"
-              >
-                下一页
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {canManageProjects && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-slate-900">入库同步任务</h2>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                {listMode === 'jobs' ? `共 ${jobsTotal} 条` : '管理员可见'}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              {listMode === 'jobs' && (
-                <select
-                  aria-label="筛选任务状态"
-                  value={jobsStatus}
-                  onChange={(e) => {
-                    setJobsStatus(e.target.value);
-                    setJobsOffset(0);
-                  }}
-                  className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
-                >
-                  <option value="">全部状态</option>
-                  <option value="queued">排队中</option>
-                  <option value="processing">处理中</option>
-                  <option value="indexed">已完成</option>
-                  <option value="failed">失败</option>
-                </select>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  if (listMode === 'jobs') {
-                    setListMode('docs');
-                  } else {
-                    setListMode('jobs');
-                    void loadJobs(jobsStatus, 0);
-                  }
-                }}
-                className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                {listMode === 'jobs' ? '收起记录' : '查看入库记录'}
-              </button>
-            </div>
-          </div>
-          {listMode === 'jobs' && (
-            loadingJobs ? (
-              <div className="py-6 text-center text-xs text-slate-400">正在加载入库记录…</div>
-            ) : jobs.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
-                暂无匹配的入库任务记录
-              </div>
-            ) : (
-              <>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-100 text-slate-500">
-                        <th className="py-2 pr-3 font-medium">任务 ID</th>
-                        <th className="py-2 px-3 font-medium">来源 / 外部 ID</th>
-                        <th className="py-2 px-3 font-medium">状态</th>
-                        <th className="py-2 px-3 font-medium">错误信息</th>
-                        <th className="py-2 pl-3 text-right font-medium">时间</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {jobs.map((j) => (
-                        <tr key={j.id}>
-                          <td className="py-2 pr-3 font-mono text-[11px] text-slate-600">{j.id}</td>
-                          <td className="py-2 px-3 text-[11px] text-slate-600" title={`${j.source_system}:${j.external_id}`}>
-                            <span>{formatSourceSystem(j.source_system)}</span>
-                            <span className="ml-1.5 font-mono text-slate-400">{j.external_id}</span>
-                          </td>
-                          <td className="py-2 px-3">
-                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                              j.status === 'indexed' ? 'bg-emerald-50 text-emerald-700'
-                                : j.status === 'failed' ? 'bg-rose-50 text-rose-700'
-                                  : 'bg-amber-50 text-amber-700'
-                            }`}>{formatJobStatus(j.status)}</span>
-                          </td>
-                          <td className="py-2 px-3 max-w-xs truncate text-rose-600" title={j.error_message ?? ''}>
-                            {j.error_message || '—'}
-                          </td>
-                          <td className="py-2 pl-3 text-right font-mono text-[11px] text-slate-400">
-                            {j.created_at ? j.created_at.replace('T', ' ').slice(0, 19) : '—'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {jobsTotal > 20 && (
-                  <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
-                    <span>第 {Math.floor(jobsOffset / 20) + 1} / {Math.max(1, Math.ceil(jobsTotal / 20))} 页 · 共 {jobsTotal} 条</span>
-                    <div className="inline-flex items-center gap-1.5">
-                      <button type="button" disabled={jobsOffset === 0} onClick={() => setJobsOffset(Math.max(0, jobsOffset - 20))}
-                        className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40">上一页</button>
-                      <button type="button" disabled={jobsOffset + 20 >= jobsTotal} onClick={() => setJobsOffset(jobsOffset + 20)}
-                        className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40">下一页</button>
-                    </div>
-                  </div>
-                )}
-              </>
-            )
-          )}
-        </section>
+      {/* 弹窗 2：新建 / 编辑知识库 */}
+      {token && userScope && (
+        <ProjectEditorModal
+          open={projectModal.open}
+          mode={projectModal.mode}
+          project={projectModal.project}
+          token={token}
+          scope={userScope}
+          onClose={() => setProjectModal({ open: false, mode: 'create', project: null })}
+          onSaved={(updated, message) => {
+            loadWritableProjects();
+            loadVisibleProjects();
+            setProjects((cur) => cur.some((p) => p.id === updated.id)
+              ? cur.map((p) => p.id === updated.id ? updated : p)
+              : [updated, ...cur]);
+            setVisibleProjects((cur) => cur.some((p) => p.id === updated.id)
+              ? cur.map((p) => p.id === updated.id ? updated : p)
+              : [updated, ...cur]);
+            setNoticeBanner({ text: message });
+          }}
+        />
       )}
 
+      {/* 弹窗 3：移动文档（支持同库目录或跨库移动） */}
       {movingDocId && (() => {
         const doc = docs.find((item) => item.id === movingDocId);
         if (!doc) return null;
-        const currentProj = projects.find((p) => p.id === doc.project_id) ?? visibleProjects.find((p) => p.id === doc.project_id);
+        const currentProj =
+          projects.find((p) => p.id === doc.project_id) ??
+          visibleProjects.find((p) => p.id === doc.project_id);
         const closeMove = () => {
           if (moveBusy) return;
           setMovingDocId(null);
           setMoveTargetProjectId('');
+          setMoveTargetFolderId('');
           setMoveError('');
         };
         return (
@@ -634,7 +932,7 @@ export function KnowledgePage({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h3 id="move-doc-title" className="text-sm font-semibold text-slate-900">
-                    移动文档到其他知识库
+                    移动文档到其他知识库或目录
                   </h3>
                   <p className="mt-1 truncate text-xs text-slate-500" title={doc.title}>
                     {doc.title}

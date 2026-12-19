@@ -25,6 +25,9 @@ export function WikiPage({
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [projectError, setProjectError] = useState(false);
   const [docs, setDocs] = useState<DocumentItem[]>([]);
+  const [docsTotal, setDocsTotal] = useState(0);
+  const [docsOffset, setDocsOffset] = useState(0);
+  const [searchQ, setSearchQ] = useState('');
   const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [detail, setDetail] = useState<DocumentDetail>();
   const [detailError, setDetailError] = useState('');
@@ -54,16 +57,19 @@ export function WikiPage({
       }).catch(() => {
         if (!controller.signal.aborted) setProjectError(true);
       });
-    void apiJson<{ documents: DocumentItem[] }>('/api/v1/workspace/documents?limit=25', token, options)
-      .then(({ documents }) => {
+    const qs = new URLSearchParams({ limit: '20', offset: String(docsOffset) });
+    if (searchQ.trim()) qs.set('q', searchQ.trim());
+    void apiJson<{ documents: DocumentItem[]; total?: number }>(`/api/v1/workspace/documents?${qs.toString()}`, token, options)
+      .then(({ documents, total }) => {
         if (controller.signal.aborted) return;
         setDocs(documents);
+        setDocsTotal(typeof total === 'number' ? total : documents.length);
         setListStatus('ready');
       }).catch(() => {
         if (!controller.signal.aborted) setListStatus('error');
       });
     return () => controller.abort();
-  }, [token, refresh]);
+  }, [token, refresh, docsOffset, searchQ]);
 
   useEffect(() => {
     setDetail(undefined);
@@ -173,7 +179,16 @@ export function WikiPage({
           </button>
         </div>
         {projectError && <p role="alert" className="mt-2 text-xs text-rose-700">可写知识库加载失败，仍可阅读文档。</p>}
-        <div className="mt-3 max-h-64 space-y-1 overflow-auto lg:max-h-[70vh]">
+        <input
+          value={searchQ}
+          onChange={(e) => {
+            setSearchQ(e.target.value);
+            setDocsOffset(0);
+          }}
+          placeholder="搜索文档标题…"
+          className="mt-2.5 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-indigo-400"
+        />
+        <div className="mt-3 max-h-64 space-y-1 overflow-auto lg:max-h-[62vh]">
           {listStatus === 'loading' && <p role="status" className="text-sm text-slate-500">正在加载目录…</p>}
           {listStatus === 'error' && <p role="alert" className="text-sm text-rose-700">目录加载失败，请刷新重试。</p>}
           {listStatus === 'ready' && !docs.length && <p className="text-sm text-slate-500">暂无可查看的文档。</p>}
@@ -186,6 +201,17 @@ export function WikiPage({
             </WorkspaceDocumentLink>
           ))}
         </div>
+        {docsTotal > 20 && (
+          <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">
+            <span>{Math.floor(docsOffset / 20) + 1}/{Math.max(1, Math.ceil(docsTotal / 20))} · 共{docsTotal}篇</span>
+            <div className="inline-flex gap-1">
+              <button type="button" disabled={docsOffset === 0} onClick={() => setDocsOffset(Math.max(0, docsOffset - 20))}
+                className="rounded border border-slate-200 px-1.5 py-0.5 hover:bg-slate-50 disabled:opacity-40">上页</button>
+              <button type="button" disabled={docsOffset + 20 >= docsTotal} onClick={() => setDocsOffset(docsOffset + 20)}
+                className="rounded border border-slate-200 px-1.5 py-0.5 hover:bg-slate-50 disabled:opacity-40">下页</button>
+            </div>
+          </div>
+        )}
       </aside>
 
       <section aria-label="文档内容" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">

@@ -1,0 +1,26 @@
+# 生产 Compose 内使用的 Agentgateway 配置（后端指向容器服务名 api:8000，非 host.docker.internal）
+config:
+  logging:
+    format: json
+
+binds:
+  - port: 3000
+    listeners:
+      - name: ai-mcp-listener
+        protocol: HTTP
+        routes:
+          - name: mcp-and-discovery-route
+            matches:
+              - path:
+                  pathPrefix: /
+            policies:
+              cors:
+                allowOrigins:
+                  - "${APP_PUBLIC_ORIGIN:-https://localhost}"
+                allowHeaders:
+                  - mcp-protocol-version
+                  - content-type
+                  - cache-control
+                  - authorization
+            backends:
+              - host: api:8000

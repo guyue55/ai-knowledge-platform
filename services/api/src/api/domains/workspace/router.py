@@ -393,12 +393,18 @@ async def list_authorized_documents(
     sf: WsSfDep,
     fga: WsFgaDep,
     q: str = "",
+    project_id: str | None = None,
     limit: int = 50,
 ) -> dict[str, Any]:
-    """列出当前用户有权访问的知识文档（OpenFGA 容器粗筛 + PG17 RLS）。"""
+    """列出当前用户有权访问的知识文档（支持按 project_id 进一步筛选）。"""
     visible = await fga.list_visible_containers(user.user_id)
     proj_ids = sorted(visible.project_ids)
     folder_ids = sorted(visible.folder_ids)
+    if project_id:
+        if project_id not in visible.project_ids:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to view this project")
+        proj_ids = [project_id]
+        folder_ids = []
     if not proj_ids and not folder_ids:
         return {"documents": []}
 

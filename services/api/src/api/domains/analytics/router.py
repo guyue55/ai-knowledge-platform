@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.analytics.sql_guard import SQLSecurityError, validate_readonly_tenant_sql
 from api.auth.jwt import VerifiedUser
+from api.authz.openfga_client import OpenFGAAuthzClient
 
 router = APIRouter(prefix="/api/v1/analytics", tags=["analytics"])
 
@@ -19,6 +20,7 @@ class AnalyticsQueryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     metric: Literal["by_status", "by_product", "by_authority"] = "by_product"
+    project_id: str | None = None
 
 
 def get_analytics_user() -> VerifiedUser:
@@ -29,8 +31,13 @@ def get_analytics_session_factory() -> async_sessionmaker[AsyncSession]:
     raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database not configured")
 
 
+def get_analytics_fga() -> OpenFGAAuthzClient:
+    raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="OpenFGA not configured")
+
+
 AnalyticsUserDep = Annotated[VerifiedUser, Depends(get_analytics_user)]
 SessionFactoryDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_analytics_session_factory)]
+AnalyticsFgaDep = Annotated[OpenFGAAuthzClient, Depends(get_analytics_fga)]
 
 
 @router.post("/query")
@@ -38,8 +45,20 @@ async def run_deterministic_analytics(
     body: AnalyticsQueryRequest,
     user: AnalyticsUserDep,
     sf: SessionFactoryDep,
+    fga: AnalyticsFgaDep,
 ) -> dict[str, Any]:
-    """在 PG RLS 隔离后的租户视图上通过 DuckDB + SQLGlot 执行 100% 确定性聚合，零 LLM 心算。"""
+    """仅统计当前用户有权限访问的知识库（支持按 project_id 进一步收窄），零 LLM 心算。"""
+    visible = await fga.list_visible_containers(user.user_id)
+    proj_ids = sorted(visible.project_ids)
+    folder_ids = sorted(visible.folder_ids)
+    if body.project_id:
+        if body.project_id not in visible.project_ids:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to view this project")
+        proj_ids = [body.project_id]
+        folder_ids = []
+    if not proj_ids and not folder_ids:
+        return {"metric": body.metric, "total_records": 0, "sql_validated": True, "series": []}
+
     async with tenant_transaction(sf, user.tenant_id) as session:
         rows = (
             await session.execute(
@@ -50,11 +69,16 @@ async def run_deterministic_analytics(
                         ds.status,
                         COALESCE(d.authority_tier, ds.authority_tier) AS authority_tier,
                         COALESCE(NULLIF(ds.metadata->>'product', ''), '(未分类)') AS product
-                    FROM public.document_state ds
-                    LEFT JOIN public.documents d
-                      ON d.tenant_id = ds.tenant_id AND d.id = ds.document_id
+                    FROM public.documents d
+                    LEFT JOIN public.document_state ds
+                      ON ds.tenant_id = d.tenant_id AND ds.document_id = d.id
+                    WHERE (
+                        (cardinality(CAST(:project_ids AS text[])) > 0 AND d.project_id = ANY(CAST(:project_ids AS text[])))
+                     OR (cardinality(CAST(:folder_ids AS text[])) > 0 AND d.folder_id = ANY(CAST(:folder_ids AS text[])))
+                    )
                     """
-                )
+                ),
+                {"project_ids": proj_ids, "folder_ids": folder_ids},
             )
         ).mappings().all()
 

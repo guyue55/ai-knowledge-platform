@@ -5,6 +5,7 @@ import os
 from fastapi import FastAPI
 
 from api.domains.analytics.router import (
+    get_analytics_fga,
     get_analytics_session_factory,
     get_analytics_user,
 )
@@ -36,6 +37,7 @@ from api.domains.qa.router import (
 )
 from api.domains.qa.router import router as qa_router
 from api.domains.reviews.router import (
+    get_review_fga,
     get_review_session_factory,
     get_review_user,
 )
@@ -86,8 +88,10 @@ if os.environ.get("DATABASE_URL"):
     app.dependency_overrides[get_openfga_client] = get_live_openfga_client
     app.dependency_overrides[get_review_user] = require_verified_user
     app.dependency_overrides[get_review_session_factory] = get_live_session_factory
+    app.dependency_overrides[get_review_fga] = get_live_openfga_client
     app.dependency_overrides[get_analytics_user] = require_verified_user
     app.dependency_overrides[get_analytics_session_factory] = get_live_session_factory
+    app.dependency_overrides[get_analytics_fga] = get_live_openfga_client
     app.dependency_overrides[get_ws_user] = require_verified_user
     app.dependency_overrides[get_ws_session_factory] = get_live_session_factory
     app.dependency_overrides[get_ws_pg_repo] = get_live_pg_repo

@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from api.authz.openfga_client import OpenFGAAuthzClient
+from api.authz.openfga_client import OpenFGAAuthzClient, VisibleContainers
 from api.domains.ingest.pg_repository import PgKnowledgeRepository
 from api.rag.model_client import (
     rerank_documents,
@@ -37,6 +37,7 @@ class QAQueryRequest(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
     top_k: int = Field(default=5, ge=1, le=20)
     confidence_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
+    project_id: str | None = None
     history: list[dict[str, str]] = Field(default_factory=list, max_length=8)
 
 
@@ -86,6 +87,10 @@ async def _retrieve_authorized(
     fga: OpenFGAAuthzClient,
 ):
     visible = await fga.list_visible_containers(user.user_id)
+    if body.project_id:
+        if body.project_id not in visible.project_ids:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to query this project")
+        visible = VisibleContainers(project_ids=frozenset([body.project_id]), folder_ids=frozenset())
     model_cfgs = await load_tenant_model_configs(
         tenant_id=user.tenant_id,
         session_factory=getattr(repo, "_session_factory", None),

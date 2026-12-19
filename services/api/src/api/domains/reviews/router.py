@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.auth.jwt import VerifiedUser
+from api.authz.openfga_client import OpenFGAAuthzClient
 from api.db.models import AuditEvent, Document, DocumentState, KnowledgeReview
 
 router = APIRouter(prefix="/api/v1/reviews", tags=["reviews"])
@@ -23,15 +24,24 @@ def get_review_session_factory() -> async_sessionmaker[AsyncSession]:
     raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database not configured")
 
 
+def get_review_fga() -> OpenFGAAuthzClient:
+    raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="OpenFGA not configured")
+
+
 ReviewUserDep = Annotated[VerifiedUser, Depends(get_review_user)]
 SessionFactoryDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_review_session_factory)]
+ReviewFgaDep = Annotated[OpenFGAAuthzClient, Depends(get_review_fga)]
 
 
 @router.get("")
 async def list_reviews(
     user: ReviewUserDep,
     sf: SessionFactoryDep,
+    fga: ReviewFgaDep,
 ) -> dict[str, Any]:
+    visible = await fga.list_visible_containers(user.user_id)
+    if not visible.project_ids and not visible.folder_ids:
+        return {"items": []}
     async with tenant_transaction(sf, user.tenant_id) as session:
         rows = (
             await session.execute(
@@ -41,6 +51,8 @@ async def list_reviews(
                 .limit(50)
             )
         ).scalars().all()
+        candidate_doc_ids = list({r.document_id for r in rows})
+        allowed_docs = await fga.batch_check_documents(user.user_id, candidate_doc_ids)
         return {
             "items": [
                 {
@@ -53,6 +65,7 @@ async def list_reviews(
                     "created_at": r.created_at.isoformat() if r.created_at else None,
                 }
                 for r in rows
+                if r.document_id in allowed_docs
             ]
         }
 
@@ -62,21 +75,31 @@ async def approve_review(
     review_id: str,
     user: ReviewUserDep,
     sf: SessionFactoryDep,
+    fga: ReviewFgaDep,
 ) -> dict[str, Any]:
     async with tenant_transaction(sf, user.tenant_id) as session:
         rev = await session.get(KnowledgeReview, review_id)
         if rev is None or rev.tenant_id != user.tenant_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+        can_edit = await fga.check_relation(
+            user_id=user.user_id, relation="editor", object_ref=f"document:{rev.document_id}"
+        )
+        if not can_edit:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only editor or admin can approve review")
         # 幂等保护：已批准条目重复回调不重复发布或重复审计
         if rev.status == "approved":
             return {"status": "approved", "id": rev.id, "idempotent": True}
+        doc = await session.get(Document, rev.document_id)
+        if doc is not None and doc.tenant_id == user.tenant_id:
+            if rev.candidate_generation != doc.current_version:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Candidate version no longer matches current document version",
+                )
+            doc.authority_tier = "curated"
         rev.status = "approved"
         rev.reviewer_id = user.user_id
         rev.reviewed_at = datetime.now(UTC)
-
-        doc = await session.get(Document, rev.document_id)
-        if doc is not None and doc.tenant_id == user.tenant_id:
-            doc.authority_tier = "curated"
         await session.execute(
             update(DocumentState)
             .where(DocumentState.tenant_id == user.tenant_id, DocumentState.document_id == rev.document_id)
@@ -119,11 +142,17 @@ async def reject_review(
     review_id: str,
     user: ReviewUserDep,
     sf: SessionFactoryDep,
+    fga: ReviewFgaDep,
 ) -> dict[str, Any]:
     async with tenant_transaction(sf, user.tenant_id) as session:
         rev = await session.get(KnowledgeReview, review_id)
         if rev is None or rev.tenant_id != user.tenant_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+        can_edit = await fga.check_relation(
+            user_id=user.user_id, relation="editor", object_ref=f"document:{rev.document_id}"
+        )
+        if not can_edit:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only editor or admin can reject review")
         if rev.status == "rejected":
             return {"status": "rejected", "id": rev.id, "idempotent": True}
         rev.status = "rejected"

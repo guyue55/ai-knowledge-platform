@@ -13,7 +13,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from api.authz.openfga_client import OpenFGAAuthzClient
 from api.domains.ingest.pg_repository import PgKnowledgeRepository
-from api.rag.model_client import stream_grounded_answer, synthesize_grounded_answer
+from api.rag.model_client import (
+    rerank_documents,
+    stream_grounded_answer,
+    synthesize_grounded_answer,
+)
 from api.rag.retrieval import finalize_authorized_retrieval
 
 router = APIRouter(prefix="/api/v1/qa", tags=["qa"])
@@ -90,11 +94,19 @@ async def _retrieve_authorized(
         )
         candidate_doc_ids = list({c.document_id for c in coarse})
         allowed_docs = await fga.batch_check_documents(user.user_id, candidate_doc_ids)
+        # 安全红线：仅对通过 OpenFGA BatchCheck 裁决的授权正文执行可选外部 Rerank
+        authorized_chunks = [c for c in coarse if c.document_id in allowed_docs]
+        rerank_map: dict[str, float] | None = None
+        if authorized_chunks:
+            scores = await rerank_documents(query=q, documents=[c.content for c in authorized_chunks])
+            if scores is not None:
+                rerank_map = {c.chunk_id: scores[i] for i, c in enumerate(authorized_chunks)}
         return finalize_authorized_retrieval(
             coarse,
             batch_checked_doc_ids=allowed_docs,
             top_k=body.top_k,
             confidence_threshold=body.confidence_threshold,
+            rerank_scores=rerank_map,
         )
 
     outcome = await _run_once(body.question)

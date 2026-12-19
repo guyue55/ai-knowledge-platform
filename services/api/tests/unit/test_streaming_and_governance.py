@@ -242,3 +242,29 @@ def test_openfga_replace_document_tuples_deletes_old_and_writes_new() -> None:
     assert {"user": "folder:fld_old", "relation": "folder", "object": "document:doc_9"} in body["deletes"]["tuple_keys"]
     assert {"user": "project:proj_new", "relation": "project", "object": "document:doc_9"} in body["writes"]["tuple_keys"]
     assert {"user": "folder:fld_new", "relation": "folder", "object": "document:doc_9"} in body["writes"]["tuple_keys"]
+
+
+def test_rrf_fuse_and_mmr_diversity_and_rerank_fusion() -> None:
+    from api.rag.retrieval import (
+        CandidateChunk,
+        finalize_authorized_retrieval,
+        rrf_fuse,
+    )
+
+    c1 = CandidateChunk("c1", "t1", "d1", "p1", None, "GKE 节点池次要 IP 范围排障步骤", 0.65)
+    c2 = CandidateChunk("c2", "t1", "d2", "p1", None, "GKE 节点池次要 IP 范围排障步骤 重复版本", 0.64)
+    c3 = CandidateChunk("c3", "t1", "d3", "p1", None, "Cloud SQL 导出权限与角色配置手册", 0.62)
+
+    fused = rrf_fuse([c1, c3], [c3, c2], limit=5)
+    assert fused[0].chunk_id == "c3"
+
+    outcome = finalize_authorized_retrieval(
+        [c1, c2, c3],
+        batch_checked_doc_ids={"d1", "d2", "d3"},
+        top_k=2,
+        confidence_threshold=0.5,
+        rerank_scores={"c1": 0.90, "c2": 0.88, "c3": 0.85},
+        enable_mmr=True,
+    )
+    assert not outcome.should_refuse
+    assert [c.chunk_id for c in outcome.chunks] == ["c1", "c3"]

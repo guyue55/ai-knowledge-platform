@@ -21,7 +21,7 @@ from api.db.models import (
     KnowledgeReview,
 )
 from api.rag.model_client import embed_text, format_pgvector
-from api.rag.retrieval import CandidateChunk
+from api.rag.retrieval import CandidateChunk, rrf_fuse
 
 
 class PgKnowledgeRepository:
@@ -472,15 +472,31 @@ class PgKnowledgeRepository:
             return []
 
         q_clean = query.strip()
-        q_vec, _ = await embed_text(q_clean)
+        q_vec, q_model = await embed_text(q_clean)
         q_vec_lit = format_pgvector(q_vec)
-        # 提取高信息密度词元（>=2字符英文/数字实体词，如 GKE、BigQuery、Compute、Engine、VM、SQL）用于精准实体加权
+        q_version = "v1"
         entity_terms = sorted(
             {t.lower() for t in re.findall(r"[A-Za-z][A-Za-z0-9_-]{1,24}", q_clean)}
         )[:8]
 
+        def _row_to_chunk(r: Any) -> CandidateChunk:
+            return CandidateChunk(
+                chunk_id=r["id"],
+                tenant_id=r["tenant_id"],
+                document_id=r["document_id"],
+                project_id=r["project_id"],
+                folder_id=r["folder_id"],
+                content=r["content"],
+                base_score=float(r["score"] or 0.0),
+                authority_tier=r["authority_tier"],
+                status="active",
+                superseded_by=r["superseded_by"],
+                source_url=r["source_url"],
+            )
+
         async with tenant_transaction(self._session_factory, tenant_id) as session:
-            sql = text(
+            # 路 1：词法与实体词元覆盖率召回（pg_bigm + ILIKE + 实体词元）
+            lexical_sql = text(
                 """
                 SELECT
                     c.id,
@@ -501,9 +517,6 @@ class PgKnowledgeRepository:
                                  FROM unnest(CAST(:terms AS text[])) AS kw
                                  WHERE c.content ILIKE ('%' || kw || '%')
                              )
-                             ELSE 0.0 END,
-                        CASE WHEN c.embedding IS NOT NULL
-                             THEN GREATEST(0.0, 1.0 - (c.embedding <=> CAST(:qvec AS vector)))
                              ELSE 0.0 END
                     ) AS score
                 FROM public.document_chunks c
@@ -522,12 +535,11 @@ class PgKnowledgeRepository:
                 LIMIT :lim
                 """
             )
-            rows = (
+            lex_rows = (
                 await session.execute(
-                    sql,
+                    lexical_sql,
                     {
                         "q": q_clean,
-                        "qvec": q_vec_lit,
                         "terms": entity_terms,
                         "project_ids": proj_list,
                         "folder_ids": folder_list,
@@ -536,20 +548,53 @@ class PgKnowledgeRepository:
                 )
             ).mappings().all()
 
-            return [
-                CandidateChunk(
-                    chunk_id=r["id"],
-                    tenant_id=r["tenant_id"],
-                    document_id=r["document_id"],
-                    project_id=r["project_id"],
-                    folder_id=r["folder_id"],
-                    content=r["content"],
-                    base_score=float(r["score"] or 0.0),
-                    authority_tier=r["authority_tier"],
-                    status="active",
-                    superseded_by=r["superseded_by"],
-                    source_url=r["source_url"],
+            # 路 2：纯向量 HNSW 召回（强制按 embedding_model + embedding_version 严格版本隔离，纯 <=> 排序以命中 HNSW）
+            vector_sql = text(
+                """
+                SELECT
+                    c.id,
+                    c.tenant_id,
+                    c.document_id,
+                    c.project_id,
+                    c.folder_id,
+                    c.content,
+                    d.authority_tier,
+                    d.superseded_by,
+                    COALESCE(ds.provenance->>'source_url', '') AS source_url,
+                    GREATEST(0.0, 1.0 - (c.embedding <=> CAST(:qvec AS vector))) AS score
+                FROM public.document_chunks c
+                JOIN public.documents d
+                  ON d.tenant_id = c.tenant_id AND d.id = c.document_id
+                LEFT JOIN public.document_state ds
+                  ON ds.tenant_id = d.tenant_id AND ds.document_id = d.id
+                WHERE c.status = 'active'
+                  AND d.status = 'active'
+                  AND d.superseded_by IS NULL
+                  AND c.embedding IS NOT NULL
+                  AND c.embedding_model = :qmodel
+                  AND c.embedding_version = :qver
+                  AND (
+                        (cardinality(CAST(:project_ids AS text[])) > 0 AND c.project_id = ANY(CAST(:project_ids AS text[])))
+                     OR (cardinality(CAST(:folder_ids AS text[])) > 0 AND c.folder_id = ANY(CAST(:folder_ids AS text[])))
+                  )
+                ORDER BY c.embedding <=> CAST(:qvec AS vector) ASC
+                LIMIT :lim
+                """
+            )
+            vec_rows = (
+                await session.execute(
+                    vector_sql,
+                    {
+                        "qvec": q_vec_lit,
+                        "qmodel": q_model,
+                        "qver": q_version,
+                        "project_ids": proj_list,
+                        "folder_ids": folder_list,
+                        "lim": limit,
+                    },
                 )
-                for r in rows
-                if float(r["score"] or 0.0) > 0.05
-            ]
+            ).mappings().all()
+
+            lexical_chunks = [_row_to_chunk(r) for r in lex_rows if float(r["score"] or 0.0) > 0.05]
+            vector_chunks = [_row_to_chunk(r) for r in vec_rows if float(r["score"] or 0.0) > 0.05]
+            return rrf_fuse(lexical_chunks, vector_chunks, limit=limit)

@@ -201,3 +201,38 @@ async def stream_grounded_answer(
     top = citations[0]
     fallback = f"依据您有权访问的知识库记录（{top.get('authority_tier', 'reference')}）：\n{top.get('snippet', '')}"
     yield fallback, "grounded-excerpt-fallback"
+
+
+async def rerank_documents(
+    *,
+    query: str,
+    documents: list[str],
+) -> list[float] | None:
+    """可选外部 Rerank 重排接口（兼容 TEI / Cohere / BGE / Qwen3-Reranker）；未配置或异常时返回 None 优雅降级。"""
+    base_url = os.environ.get("RERANK_BASE_URL", "").strip()
+    if not base_url or not documents:
+        return None
+    api_key = os.environ.get("RERANK_API_KEY", "").strip()
+    model = os.environ.get("RERANK_MODEL", "Qwen3-Reranker-0.6B").strip()
+    headers: dict[str, str] = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.post(
+                f"{base_url.rstrip('/')}/rerank",
+                headers=headers,
+                json={"model": model, "query": query[:1000], "documents": [d[:2000] for d in documents]},
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+            results = payload.get("results") or payload.get("data") or []
+            scores = [0.0] * len(documents)
+            for item in results:
+                idx = item.get("index")
+                score = item.get("relevance_score", item.get("score"))
+                if isinstance(idx, int) and 0 <= idx < len(documents) and isinstance(score, int | float):
+                    scores[idx] = max(0.0, min(1.0, float(score)))
+            return scores
+    except (httpx.HTTPError, KeyError, ValueError, TypeError):
+        return None

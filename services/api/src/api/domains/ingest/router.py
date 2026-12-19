@@ -1,5 +1,6 @@
 """通用推送入库 FastAPI 路由（统一公开前缀 /api/v1/ingest，匹配 Caddy /api/* 代理规则）。"""
 
+import os
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -97,6 +98,41 @@ async def ingest_single(
                 authority_tier=body.authority_tier,
                 storage_uri=body.storage_uri,
             )
+            # 配置 VALKEY_URL 时走生产级真异步队列（202 落 queued 账本 -> Taskiq Worker 消费）
+            if os.environ.get("VALKEY_URL", "").strip():
+                from api.tasks.ingest_worker import broker, execute_async_ingest
+
+                job_id = await live_repo.enqueue_job(
+                    tenant_id=credential.tenant_id,
+                    credential_id=credential.credential_id,
+                    source_system=body.source_system,
+                    external_id=body.external_id,
+                )
+                if not getattr(broker, "_started", False):
+                    await broker.startup()
+                    broker._started = True  # type: ignore[attr-defined]
+                await execute_async_ingest.kiq(
+                    job_id=job_id,
+                    tenant_id=credential.tenant_id,
+                    credential_id=credential.credential_id,
+                    project_id=body.project_id,
+                    folder_id=body.folder_id,
+                    source_system=body.source_system,
+                    external_id=body.external_id,
+                    source_updated_at_iso=body.source_updated_at.isoformat(),
+                    title=body.title,
+                    content=body.content or body.storage_uri or "",
+                    ingest_mode=body.ingest_mode,
+                    authority_tier=body.authority_tier,
+                    provenance=body.provenance,
+                    metadata=body.metadata,
+                )
+                return {
+                    "status": "queued",
+                    "job_id": job_id,
+                    "dispatch": "taskiq_valkey",
+                }
+
             dec = process_ingestion_record(
                 tenant_id=credential.tenant_id,
                 document_id=f"tmp_{body.external_id}",
@@ -238,12 +274,22 @@ def update_ingested_acl(
 
 
 @router.get("/jobs/{job_id}", status_code=status.HTTP_200_OK)
-def get_ingest_job(
+async def get_ingest_job(
     job_id: str,
     credential: CredentialDep,
     svc: ServiceDep,
+    live_repo: LiveRepoDep,
 ) -> dict[str, Any]:
     try:
+        if live_repo is not None:
+            record = await live_repo.get_job(
+                tenant_id=credential.tenant_id,
+                credential_id=credential.credential_id,
+                job_id=job_id,
+            )
+            if record is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found")
+            return record
         job = svc.get_job(credential, job_id)
         return {
             "job_id": job.job_id,
@@ -252,5 +298,7 @@ def get_ingest_job(
             "generation": job.generation,
             "status": job.status,
         }
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except AuthorizationError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc

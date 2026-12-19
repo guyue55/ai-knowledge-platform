@@ -6,4 +6,4 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export VALKEY_URL="${VALKEY_URL:-redis://127.0.0.1:16379/0}"
 
 cd "$ROOT_DIR/services/api"
-exec PYTHONPATH="$ROOT_DIR/services/ingestion/src" uv run taskiq worker ingestion.worker:broker --workers 2
+exec uv run taskiq worker api.tasks.ingest_worker:broker --workers 1

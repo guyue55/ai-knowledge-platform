@@ -48,6 +48,7 @@ class PgKnowledgeRepository:
         prepared_chunks: list[tuple[str, str, str]],  # (chunk_id, heading_path, content)
         embedding_model: str = "pg_bigm-hybrid-v1",
         embedding_version: str = "v1",
+        existing_job_id: str | None = None,
     ) -> dict[str, Any]:
         """在单个 RLS 事务内完成幂等/乱序检查、账本写入、按版本切片入库、Outbox 与审计记录。"""
         content_hash = sha256_text(
@@ -65,21 +66,30 @@ class PgKnowledgeRepository:
             ).scalar_one_or_none()
 
             if existing is not None:
-                if source_updated_at < existing.source_updated_at:
-                    return {"status": "skipped_stale", "generation": existing.generation}
-                if (
+                is_stale = source_updated_at < existing.source_updated_at or (
                     source_updated_at == existing.source_updated_at
                     and existing.content_hash == content_hash
                     and existing.status != "deleted"
-                ):
-                    return {"status": "skipped_stale", "generation": existing.generation}
+                )
+                if is_stale:
+                    if existing_job_id:
+                        await session.execute(
+                            update(IngestJob)
+                            .where(IngestJob.id == existing_job_id, IngestJob.tenant_id == tenant_id)
+                            .values(status="skipped_stale", generation=existing.generation)
+                        )
+                    return {
+                        "status": "skipped_stale",
+                        "job_id": existing_job_id,
+                        "generation": existing.generation,
+                    }
                 next_gen = existing.generation + 1
                 doc_id = existing.document_id
             else:
                 next_gen = 1
                 doc_id = f"doc_{uuid.uuid4().hex[:12]}"
 
-            job_id = f"job_{uuid.uuid4().hex[:12]}"
+            job_id = existing_job_id or f"job_{uuid.uuid4().hex[:12]}"
             doc_status = "active" if prepared_status == "indexed" else prepared_status
 
             doc = await session.get(Document, doc_id)
@@ -134,17 +144,24 @@ class PgKnowledgeRepository:
                 existing.status = prepared_status
                 existing.last_job_id = job_id
 
-            session.add(
-                IngestJob(
-                    id=job_id,
-                    tenant_id=tenant_id,
-                    source_system=source_system,
-                    external_id=external_id,
-                    generation=next_gen,
-                    status=prepared_status,
-                    created_by_credential=credential_id,
+            if existing_job_id:
+                await session.execute(
+                    update(IngestJob)
+                    .where(IngestJob.id == existing_job_id, IngestJob.tenant_id == tenant_id)
+                    .values(status=prepared_status, generation=next_gen)
                 )
-            )
+            else:
+                session.add(
+                    IngestJob(
+                        id=job_id,
+                        tenant_id=tenant_id,
+                        source_system=source_system,
+                        external_id=external_id,
+                        generation=next_gen,
+                        status=prepared_status,
+                        created_by_credential=credential_id,
+                    )
+                )
 
             # 旧版本切片置为 superseded，按新版本独立写入可授权切片
             await session.execute(
@@ -244,6 +261,62 @@ class PgKnowledgeRepository:
                 "document_id": doc_id,
                 "generation": next_gen,
                 "chunk_count": len(prepared_chunks) if prepared_status == "indexed" else 0,
+            }
+
+    async def enqueue_job(
+        self,
+        *,
+        tenant_id: str,
+        credential_id: str,
+        source_system: str,
+        external_id: str,
+    ) -> str:
+        """受理 202 异步推送时持久化 queued 账本记录，确保 Worker 异常重启可追踪重建。"""
+        job_id = f"job_{uuid.uuid4().hex[:12]}"
+        async with tenant_transaction(self._session_factory, tenant_id) as session:
+            session.add(
+                IngestJob(
+                    id=job_id,
+                    tenant_id=tenant_id,
+                    source_system=source_system,
+                    external_id=external_id,
+                    generation=0,
+                    status="queued",
+                    created_by_credential=credential_id,
+                )
+            )
+        return job_id
+
+    async def get_job(
+        self,
+        *,
+        tenant_id: str,
+        credential_id: str,
+        job_id: str,
+    ) -> dict[str, Any] | None:
+        """查询 PG17 持久化任务状态并严格校验调用凭据归属。"""
+        async with tenant_transaction(self._session_factory, tenant_id) as session:
+            job = await session.get(IngestJob, job_id)
+            if job is None or job.tenant_id != tenant_id:
+                return None
+            if job.created_by_credential != credential_id:
+                raise PermissionError(f"Job {job_id} does not belong to credential {credential_id}")
+            state = (
+                await session.execute(
+                    select(DocumentState).where(
+                        DocumentState.tenant_id == tenant_id,
+                        DocumentState.source_system == job.source_system,
+                        DocumentState.external_id == job.external_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            return {
+                "job_id": job.id,
+                "source_system": job.source_system,
+                "external_id": job.external_id,
+                "generation": job.generation,
+                "status": job.status,
+                "document_id": state.document_id if state else None,
             }
 
     async def delete_document(

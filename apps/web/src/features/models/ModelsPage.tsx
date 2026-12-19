@@ -90,10 +90,10 @@ const MODEL_META: Record<
     subtitle: '用于语义召回，支持 Ollama / OpenAI 协议，自动按 MRL 对齐到 768 维 HNSW 索引。',
     presets: [
       {
-        label: 'Docker 本地 ONNX · 多语言 768 维',
+        label: 'Docker 本地 ONNX · Jina 中英双语 768 维',
         provider: 'openai_compatible',
         base_url: 'http://127.0.0.1:11435/v1',
-        model_name: 'sentence-transformers/paraphrase-multilingual-mpnet-base-v2',
+        model_name: 'jinaai/jina-embeddings-v2-base-zh',
       },
       {
         label: 'Docker Ollama · Qwen3-Embedding-0.6B',
@@ -108,16 +108,16 @@ const MODEL_META: Record<
     subtitle: '仅在 OpenFGA 权限校验通过后对授权候选精排；兼容本地 ONNX Reranker、TEI、Cohere、硅基流动。',
     presets: [
       {
+        label: 'Docker 本地 Reranker · BGE-Reranker-Base (MIT)',
+        provider: 'rerank_http',
+        base_url: 'http://127.0.0.1:11435',
+        model_name: 'BAAI/bge-reranker-base',
+      },
+      {
         label: 'Docker 本地 Reranker · Jina 多语言 v2',
         provider: 'rerank_http',
         base_url: 'http://127.0.0.1:11435',
         model_name: 'jinaai/jina-reranker-v2-base-multilingual',
-      },
-      {
-        label: 'Docker 本地 Reranker · BGE-Reranker-Base',
-        provider: 'rerank_http',
-        base_url: 'http://127.0.0.1:11435',
-        model_name: 'BAAI/bge-reranker-base',
       },
     ],
   },

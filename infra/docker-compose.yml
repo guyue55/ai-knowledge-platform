@@ -416,7 +416,7 @@ services:
     ports:
       - "127.0.0.1:11435:8080"
     environment:
-      RERANK_MODEL: ${RERANK_MODEL:-jinaai/jina-reranker-v2-base-multilingual}
+      RERANK_MODEL: ${RERANK_MODEL:-BAAI/bge-reranker-base}
       HF_ENDPOINT: ${HF_ENDPOINT:-https://huggingface.co}
       FASTEMBED_CACHE_PATH: /cache
     volumes:

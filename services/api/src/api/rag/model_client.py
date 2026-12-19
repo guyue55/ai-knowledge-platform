@@ -363,6 +363,24 @@ async def test_model_connection(
     cleaned_url = validate_model_base_url(base_url)
     if not cleaned_url:
         return {"ok": False, "latency_ms": 0, "detail": "请先填写模型服务 Base URL"}
+    if model_type == "ocr":
+        headers = {"Authorization": f"Bearer {api_key.strip()}"} if api_key.strip() else {}
+        started = time.perf_counter()
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(f"{cleaned_url}/health", headers=headers)
+                if resp.status_code == 404:
+                    resp = await client.get(cleaned_url, headers=headers)
+                resp.raise_for_status()
+            latency_ms = round((time.perf_counter() - started) * 1000, 1)
+            return {
+                "ok": True,
+                "latency_ms": latency_ms,
+                "detail": f"OCR 服务可达（HTTP {resp.status_code}）",
+            }
+        except httpx.HTTPError as exc:
+            return {"ok": False, "latency_ms": round((time.perf_counter() - started) * 1000, 1), "detail": str(exc)}
+
     if not model_name.strip():
         return {"ok": False, "latency_ms": 0, "detail": "请先填写模型名称"}
 

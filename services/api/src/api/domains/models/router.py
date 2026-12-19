@@ -39,6 +39,7 @@ ProviderType = Literal[
     "anthropic",
     "rerank_http",
     "huggingface_tei",
+    "mineru_http",
 ]
 
 

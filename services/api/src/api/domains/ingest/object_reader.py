@@ -20,10 +20,10 @@ def validate_tenant_storage_uri(tenant_id: str, storage_uri: str) -> tuple[str, 
         raise ValueError(f"Invalid storage_uri format: {storage_uri}")
     bucket = parsed.netloc
     key = parsed.path.lstrip("/")
-    expected_prefix = f"tenants/{tenant_id}/"
-    if not key.startswith(expected_prefix):
+    expected_prefix = f"{tenant_id}/"
+    if bucket != "documents" or not key.startswith(expected_prefix):
         raise PermissionError(
-            f"storage_uri key must start with '{expected_prefix}' for tenant isolation"
+            f"storage_uri must start with 's3://documents/{expected_prefix}' for tenant isolation"
         )
     return bucket, key
 

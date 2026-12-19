@@ -282,7 +282,7 @@ def test_storage_uri_enforces_tenant_prefix_and_extracts_object() -> None:
     )
 
     with pytest.raises(PermissionError):
-        validate_tenant_storage_uri("tenant_demo", "s3://documents/tenants/other_tenant/secret.md")
+        validate_tenant_storage_uri("tenant_demo", "s3://documents/other_tenant/secret.md")
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.headers.get("Authorization", "").startswith("AWS4-HMAC-SHA256")
@@ -291,7 +291,7 @@ def test_storage_uri_enforces_tenant_prefix_and_extracts_object() -> None:
     text = asyncio.run(
         fetch_and_extract_storage_uri(
             tenant_id="tenant_demo",
-            storage_uri="s3://documents/tenants/tenant_demo/runbook.md",
+            storage_uri="s3://documents/tenant_demo/runbook.md",
             transport=httpx.MockTransport(handler),
         )
     )

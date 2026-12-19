@@ -205,19 +205,6 @@ export function AppShell() {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <button
-            type="button"
-            aria-label={sidebarCollapsed ? '展开左侧菜单' : '收起左侧菜单'}
-            title={sidebarCollapsed ? '展开侧栏 (⌘B / Ctrl+B)' : '收起侧栏 (⌘B / Ctrl+B)'}
-            onClick={toggleSidebar}
-            className="hidden md:inline-flex rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
-          >
-            {sidebarCollapsed ? (
-              <PanelLeftOpen className="h-4 w-4" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" />
-            )}
-          </button>
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-slate-900 text-xs font-bold text-white shadow-sm">
             KB
           </span>
@@ -335,10 +322,28 @@ export function AppShell() {
 
       <div className="flex flex-1 relative">
         <aside
-          className={`hidden md:flex sticky top-14 h-[calc(100vh-3.5rem)] shrink-0 flex-col justify-between border-r border-slate-200/80 bg-white py-3 transition-all duration-200 ${
+          className={`hidden md:flex sticky top-14 h-[calc(100vh-3.5rem)] shrink-0 flex-col border-r border-slate-200/80 bg-white py-3 transition-all duration-200 ${
             sidebarCollapsed ? 'w-14 px-2' : 'w-56 px-3'
           }`}
         >
+          <div className={`mb-2 flex items-center ${sidebarCollapsed ? 'justify-center' : 'justify-between px-2'}`}>
+            {!sidebarCollapsed && (
+              <span className="text-[11px] font-medium tracking-wide text-slate-400">功能导航</span>
+            )}
+            <button
+              type="button"
+              aria-label={sidebarCollapsed ? '展开左侧菜单' : '收起左侧菜单'}
+              title={sidebarCollapsed ? '展开侧栏 (⌘B / Ctrl+B)' : '收起侧栏 (⌘B / Ctrl+B)'}
+              onClick={toggleSidebar}
+              className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="h-4 w-4" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" />
+              )}
+            </button>
+          </div>
           <nav className="flex-1 overflow-y-auto space-y-4">
             {NAV_GROUPS.map((group) => (
               <div key={group.title} className="space-y-1">
@@ -371,23 +376,6 @@ export function AppShell() {
               </div>
             ))}
           </nav>
-          <button
-            type="button"
-            title={sidebarCollapsed ? '展开侧栏 (⌘B / Ctrl+B)' : '收起侧栏 (⌘B / Ctrl+B)'}
-            onClick={toggleSidebar}
-            className={`mt-3 shrink-0 flex items-center rounded-xl border border-slate-200/80 py-1.5 text-xs text-slate-500 hover:bg-slate-50 hover:text-slate-800 ${
-              sidebarCollapsed ? 'justify-center px-0' : 'gap-2 px-2.5'
-            }`}
-          >
-            {sidebarCollapsed ? (
-              <PanelLeftOpen className="h-3.5 w-3.5" />
-            ) : (
-              <>
-                <PanelLeftClose className="h-3.5 w-3.5" />
-                <span>收起侧栏</span>
-              </>
-            )}
-          </button>
         </aside>
 
         {mobileNavOpen && (

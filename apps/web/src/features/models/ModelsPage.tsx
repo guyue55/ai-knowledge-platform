@@ -242,6 +242,9 @@ export function ModelsPage({ token }: { token?: string }) {
     }));
     setSaveNotice((prev) => ({ ...prev, [mt]: undefined }));
     setTestResults((prev) => ({ ...prev, [mt]: undefined }));
+    if (key === 'provider' || key === 'base_url' || key === 'api_key') {
+      setDiscovered((prev) => ({ ...prev, [mt]: undefined }));
+    }
   };
 
   const handleDiscover = async (mt: ModelType) => {
@@ -507,6 +510,7 @@ export function ModelsPage({ token }: { token?: string }) {
                       onClick={() => {
                         setTestResults((prev) => ({ ...prev, [mt]: undefined }));
                         setSaveNotice((prev) => ({ ...prev, [mt]: undefined }));
+                        setDiscovered((prev) => ({ ...prev, [mt]: undefined }));
                         setForms((prev) => ({
                           ...prev,
                           [mt]: {

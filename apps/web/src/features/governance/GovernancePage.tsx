@@ -59,21 +59,26 @@ export function GovernancePage({ token }: { token: string | undefined }) {
   }, [projectId, token, memberRefresh]);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token || govTab !== 'audit') return;
     const controller = new AbortController();
-    setAuditError('');
-    const params = new URLSearchParams({ limit: String(auditLimit) });
-    if (auditAction) params.set('action', auditAction);
-    if (auditQuery.trim()) params.set('q', auditQuery.trim());
-    void apiJson<{ items: AuditEventItem[] }>(
-      `/api/v1/governance/audit-logs?${params.toString()}`,
-      token,
-      { signal: controller.signal }
-    )
-      .then((res) => { if (!controller.signal.aborted) setAuditLogs(res.items); })
-      .catch(() => { if (!controller.signal.aborted) setAuditError('审计记录刷新失败。'); });
-    return () => controller.abort();
-  }, [token, auditRefresh, auditLimit, auditAction, auditQuery]);
+    const timer = window.setTimeout(() => {
+      setAuditError('');
+      const params = new URLSearchParams({ limit: String(auditLimit) });
+      if (auditAction) params.set('action', auditAction);
+      if (auditQuery.trim()) params.set('q', auditQuery.trim());
+      void apiJson<{ items: AuditEventItem[] }>(
+        `/api/v1/governance/audit-logs?${params.toString()}`,
+        token,
+        { signal: controller.signal }
+      )
+        .then((res) => { if (!controller.signal.aborted) setAuditLogs(res.items); })
+        .catch(() => { if (!controller.signal.aborted) setAuditError('审计记录刷新失败。'); });
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [token, govTab, auditRefresh, auditLimit, auditAction, auditQuery]);
 
   const changeMember = async (action: 'grant' | 'revoke', uid: string, rel: ProjectMember['relation']) => {
     if (!projectId || !uid || !token || !isAdmin || busy) return;

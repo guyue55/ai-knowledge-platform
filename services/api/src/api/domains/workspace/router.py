@@ -298,6 +298,7 @@ async def get_authorized_document(
                 text(
                     """
                     SELECT d.id, d.title, d.project_id, d.authority_tier, d.current_version,
+                           d.abstract_l0, d.overview_l1,
                            COALESCE(ds.external_id, '') AS external_id,
                            COALESCE(ds.ingest_mode, 'raw') AS ingest_mode
                     FROM public.documents d

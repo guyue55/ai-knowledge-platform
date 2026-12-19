@@ -40,8 +40,10 @@ async def execute_async_ingest(
     authority_tier: Literal["official", "curated", "reference"],
     provenance: dict[str, Any],
     metadata: dict[str, Any],
+    storage_uri: str | None = None,
 ) -> dict[str, Any]:
-    """由独立 Taskiq Worker 进程消费：脱敏提炼 → PG17 RLS 索引与更新任务状态 → OpenFGA 写授权元组。"""
+    """由独立 Taskiq Worker 进程消费：按需从 RustFS 拉取 storage_uri → 脱敏提炼 → PG17 索引 → OpenFGA 授权。"""
+    from api.domains.ingest.object_reader import fetch_and_extract_storage_uri
     from api.runtime import get_live_openfga_client, get_live_pg_repo
 
     logger.info(
@@ -56,13 +58,19 @@ async def execute_async_ingest(
     fga = get_live_openfga_client()
     try:
         source_updated_at = datetime.fromisoformat(source_updated_at_iso)
+        resolved_content = (content or "").strip()
+        if not resolved_content and storage_uri:
+            resolved_content = await fetch_and_extract_storage_uri(
+                tenant_id=tenant_id,
+                storage_uri=storage_uri,
+            )
 
         dec = process_ingestion_record(
             tenant_id=tenant_id,
             document_id=f"tmp_{external_id}",
             document_version=1,
             title=title,
-            content=content,
+            content=resolved_content,
             ingest_mode=ingest_mode,
             provenance=provenance,
             metadata=metadata,

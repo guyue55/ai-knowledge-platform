@@ -111,6 +111,8 @@ class Document(Base):
     status: Mapped[str] = mapped_column(String(32), default="active", nullable=False)
     authority_tier: Mapped[str] = mapped_column(String(32), default="reference", nullable=False)
     current_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    abstract_l0: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    overview_l1: Mapped[str] = mapped_column(Text, default="", nullable=False)
     valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     valid_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     superseded_by: Mapped[str | None] = mapped_column(String(64), nullable=True)

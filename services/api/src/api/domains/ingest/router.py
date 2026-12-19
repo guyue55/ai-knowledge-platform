@@ -14,6 +14,7 @@ from api.auth.credentials import (
     authorize_ingest_action,
 )
 from api.authz.openfga_client import OpenFGAAuthzClient
+from api.domains.ingest.object_reader import fetch_and_extract_storage_uri
 from api.domains.ingest.pg_repository import PgKnowledgeRepository
 from api.domains.ingest.service import UniversalIngestService
 
@@ -121,7 +122,8 @@ async def ingest_single(
                     external_id=body.external_id,
                     source_updated_at_iso=body.source_updated_at.isoformat(),
                     title=body.title,
-                    content=body.content or body.storage_uri or "",
+                    content=body.content or "",
+                    storage_uri=body.storage_uri,
                     ingest_mode=body.ingest_mode,
                     authority_tier=body.authority_tier,
                     provenance=body.provenance,
@@ -133,12 +135,18 @@ async def ingest_single(
                     "dispatch": "taskiq_valkey",
                 }
 
+            resolved_content = (body.content or "").strip()
+            if not resolved_content and body.storage_uri:
+                resolved_content = await fetch_and_extract_storage_uri(
+                    tenant_id=credential.tenant_id,
+                    storage_uri=body.storage_uri,
+                )
             dec = process_ingestion_record(
                 tenant_id=credential.tenant_id,
                 document_id=f"tmp_{body.external_id}",
                 document_version=1,
                 title=body.title,
-                content=body.content or body.storage_uri or "",
+                content=resolved_content,
                 ingest_mode=body.ingest_mode,
                 provenance=body.provenance,
                 metadata=body.metadata,

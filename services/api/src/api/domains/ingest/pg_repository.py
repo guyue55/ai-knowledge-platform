@@ -20,6 +20,7 @@ from api.db.models import (
     IngestJob,
     KnowledgeReview,
 )
+from api.rag.layer_summary import build_l0_l1_layers
 from api.rag.model_client import embed_text, format_pgvector
 from api.rag.retrieval import CandidateChunk, rrf_fuse
 
@@ -92,6 +93,9 @@ class PgKnowledgeRepository:
 
             job_id = existing_job_id or f"job_{uuid.uuid4().hex[:12]}"
             doc_status = "active" if prepared_status == "indexed" else prepared_status
+            abstract_l0, overview_l1 = (
+                build_l0_l1_layers(title, prepared_chunks) if prepared_status == "indexed" else ("", "")
+            )
 
             doc = await session.get(Document, doc_id)
             if doc is None:
@@ -105,6 +109,8 @@ class PgKnowledgeRepository:
                         status=doc_status,
                         authority_tier=authority_tier,
                         current_version=next_gen,
+                        abstract_l0=abstract_l0,
+                        overview_l1=overview_l1,
                     )
                 )
             else:
@@ -114,6 +120,8 @@ class PgKnowledgeRepository:
                 doc.status = doc_status
                 doc.authority_tier = authority_tier
                 doc.current_version = next_gen
+                doc.abstract_l0 = abstract_l0
+                doc.overview_l1 = overview_l1
 
             if existing is None:
                 session.add(

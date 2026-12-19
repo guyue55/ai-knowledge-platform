@@ -268,3 +268,45 @@ def test_rrf_fuse_and_mmr_diversity_and_rerank_fusion() -> None:
     )
     assert not outcome.should_refuse
     assert [c.chunk_id for c in outcome.chunks] == ["c1", "c3"]
+
+
+def test_storage_uri_enforces_tenant_prefix_and_extracts_object() -> None:
+    import asyncio
+
+    import httpx
+    import pytest
+
+    from api.domains.ingest.object_reader import (
+        fetch_and_extract_storage_uri,
+        validate_tenant_storage_uri,
+    )
+
+    with pytest.raises(PermissionError):
+        validate_tenant_storage_uri("tenant_demo", "s3://documents/tenants/other_tenant/secret.md")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers.get("Authorization", "").startswith("AWS4-HMAC-SHA256")
+        return httpx.Response(200, content="# 远端对象\n从 RustFS 正常拉取。".encode())
+
+    text = asyncio.run(
+        fetch_and_extract_storage_uri(
+            tenant_id="tenant_demo",
+            storage_uri="s3://documents/tenants/tenant_demo/runbook.md",
+            transport=httpx.MockTransport(handler),
+        )
+    )
+    assert "从 RustFS 正常拉取" in text
+
+
+def test_build_l0_l1_layers_produces_compact_abstract_and_outline() -> None:
+    from api.rag.layer_summary import build_l0_l1_layers
+
+    l0, l1 = build_l0_l1_layers(
+        "PgBouncer 排障手册",
+        [
+            ("c1", "连接池配置", "设置 pool_mode=transaction 并开启 pool_pre_ping=True。"),
+            ("c2", "预备语句", "asyncpg 必须关闭 statement_cache_size=0。"),
+        ],
+    )
+    assert "PgBouncer 排障手册" in l0 and len(l0) <= 180
+    assert "## 章节概览 (L1)" in l1 and "连接池配置" in l1 and "预备语句" in l1

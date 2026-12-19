@@ -38,7 +38,7 @@ jobs:
           console.log('CUBE_SELF_CHECK_PASSED');
           JS
           python3 evals/runners/run_trajectory_evals.py
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11
       - uses: actions/setup-node@v4

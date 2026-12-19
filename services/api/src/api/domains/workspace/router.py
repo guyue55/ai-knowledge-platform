@@ -512,6 +512,14 @@ async def delete_folder(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="目录非空，请先移走或删除子目录与文档",
             )
+        # 复合外键 (tenant_id, project_id, folder_id) ON DELETE SET NULL 会连带清空 tenant_id，先解绑已逻辑删除文档
+        await session.execute(
+            text(
+                "UPDATE public.documents SET folder_id = NULL "
+                "WHERE folder_id = :id AND tenant_id = :t AND status <> 'active'"
+            ),
+            {"id": folder_id, "t": user.tenant_id},
+        )
         await session.execute(
             text("DELETE FROM public.folders WHERE id = :id AND tenant_id = :t"),
             {"id": folder_id, "t": user.tenant_id},

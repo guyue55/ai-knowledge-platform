@@ -30,6 +30,8 @@ export function WikiPage({
   const [detailError, setDetailError] = useState('');
   const [draft, setDraft] = useState<Draft>();
   const [saving, setSaving] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [editingDoc, setEditingDoc] = useState<{ id: string; title: string; content: string } | null>(null);
   const [previewDraft, setPreviewDraft] = useState(false);
   const [saveStatus, setSaveStatus] = useState<{ message: string; documentId?: string }>();
   const currentDocument = detail?.id === documentId ? detail : undefined;
@@ -59,7 +61,7 @@ export function WikiPage({
         if (!controller.signal.aborted) setListStatus('error');
       });
     return () => controller.abort();
-  }, [token]);
+  }, [token, refresh]);
 
   useEffect(() => {
     setDetail(undefined);
@@ -75,7 +77,37 @@ export function WikiPage({
       if (!controller.signal.aborted) setDetailError('无法查看此文档。请确认链接和访问权限后重试。');
     });
     return () => controller.abort();
-  }, [documentId, chunkId, token]);
+  }, [documentId, chunkId, token, refresh]);
+
+  async function saveEdit() {
+    if (!editingDoc || saving || !editingDoc.title.trim() || !editingDoc.content.trim()) return;
+    setSaving(true);
+    setSaveStatus(undefined);
+    try {
+      const updated = await apiJson<{ document_id?: string; generation?: number }>(
+        `/api/v1/workspace/documents/${encodeURIComponent(editingDoc.id)}`,
+        token,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ title: editingDoc.title.trim(), content: editingDoc.content }),
+        },
+      );
+      setEditingDoc(null);
+      setSaveStatus({
+        message: `已保存新版本${updated.generation ? ` v${updated.generation}` : ''}，向量索引已同步更新。`,
+        documentId: updated.document_id || editingDoc.id,
+      });
+      setRefresh((v) => v + 1);
+    } catch (error) {
+      setSaveStatus({
+        message: error instanceof Error && error.message.includes('403')
+          ? '您没有该文档的编辑权限。'
+          : '保存失败，请核对内容后重试。',
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
 
   function startDraft(source?: DocumentDetail) {
     // 另存使用新的外部编号，同一草稿重试沿用该编号，避免覆盖来源记录。
@@ -162,11 +194,68 @@ export function WikiPage({
                   <h2 className="text-lg font-semibold">{currentDocument.title}</h2>
                   <p className="mt-1 text-xs text-slate-500">当前版本 v{currentDocument.current_version} · {currentDocument.authority_tier}</p>
                 </div>
-                <button type="button" disabled={saving || !projects.length} onClick={() => startDraft(currentDocument)}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm disabled:opacity-50">
-                  另存为文档
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() =>
+                      setEditingDoc({
+                        id: currentDocument.id,
+                        title: currentDocument.title,
+                        content: currentDocument.content,
+                      })
+                    }
+                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    编辑
+                  </button>
+                  <button type="button" disabled={saving || !projects.length} onClick={() => startDraft(currentDocument)}
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm disabled:opacity-50">
+                    另存为文档
+                  </button>
+                </div>
               </header>
+              {editingDoc && editingDoc.id === currentDocument.id ? (
+                <form onSubmit={(e) => { e.preventDefault(); void saveEdit(); }} className="space-y-3">
+                  <label className="grid gap-1 text-sm font-medium text-slate-700">
+                    标题
+                    <input
+                      value={editingDoc.title}
+                      maxLength={500}
+                      required
+                      onChange={(e) => setEditingDoc({ ...editingDoc, title: e.target.value })}
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-sm font-medium text-slate-700">
+                    正文（Markdown）
+                    <textarea
+                      value={editingDoc.content}
+                      required
+                      onChange={(e) => setEditingDoc({ ...editingDoc, content: e.target.value })}
+                      className="min-h-64 rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
+                    />
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="submit"
+                      disabled={saving || !editingDoc.title.trim() || !editingDoc.content.trim()}
+                      className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      {saving ? '正在保存并更新索引…' : '保存新版本'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setEditingDoc(null)}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
+                    >
+                      取消
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
               {chunkId && (
                 currentDocument.focused_chunk?.id === chunkId ? (
                   <section aria-label="引用片段" className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4">
@@ -188,6 +277,8 @@ export function WikiPage({
                 </details>
               )}
               <SimpleMarkdown content={currentDocument.content} />
+              </>
+              )}
             </article>
           ) : <p role="status" className="text-sm text-slate-500">正在加载文档…</p>
         ) : (

@@ -42,6 +42,13 @@ class ProjectNameRequest(BaseModel):
     is_public: bool | None = None
 
 
+class DocumentUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    content: str = Field(min_length=1)
+
+
 class CreateProjectRequest(ProjectNameRequest):
     request_id: uuid.UUID
 
@@ -523,6 +530,73 @@ async def get_authorized_document(
             match = next((chunk for chunk in chunks if chunk["id"] == chunk_id), None)
             result["focused_chunk"] = dict(match) if match else None
         return result
+
+
+@router.patch("/documents/{document_id}")
+async def update_authorized_document(
+    document_id: str,
+    body: DocumentUpdateRequest,
+    user: WsUserDep,
+    sf: WsSfDep,
+    repo: WsRepoDep,
+    fga: WsFgaDep,
+) -> dict[str, Any]:
+    """在线编辑已授权文档：递增版本号、重建保序知识片段与语义向量并写审计日志。"""
+    can_edit = await fga.check_relation(
+        user_id=user.user_id, relation="editor", object_ref=f"document:{document_id}"
+    )
+    if not can_edit:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only editor or admin can edit this document"
+        )
+
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        existing = (
+            await session.execute(
+                text(
+                    """
+                    SELECT d.id, d.project_id, d.folder_id, d.authority_tier, d.current_version,
+                           ds.source_system, ds.external_id, ds.provenance, ds.metadata
+                    FROM public.documents d
+                    JOIN public.document_state ds
+                      ON ds.tenant_id = d.tenant_id AND ds.document_id = d.id
+                    WHERE d.id = :id AND d.status = 'active'
+                    """
+                ),
+                {"id": document_id},
+            )
+        ).mappings().first()
+        if not existing:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    next_ver = int(existing["current_version"]) + 1
+    dec = process_ingestion_record(
+        tenant_id=user.tenant_id,
+        document_id=document_id,
+        document_version=next_ver,
+        title=body.title,
+        content=body.content,
+        ingest_mode="raw",
+        provenance=dict(existing["provenance"] or {}),
+        metadata=dict(existing["metadata"] or {}),
+    )
+    res = await repo.upsert_and_index(
+        tenant_id=user.tenant_id,
+        credential_id=f"user:{user.user_id}",
+        project_id=str(existing["project_id"]),
+        folder_id=existing["folder_id"],
+        source_system=str(existing["source_system"]),
+        external_id=str(existing["external_id"]),
+        source_updated_at=datetime.now(UTC),
+        title=body.title,
+        ingest_mode="raw",
+        authority_tier=str(existing["authority_tier"]),
+        provenance=dict(existing["provenance"] or {}),
+        metadata=dec.redacted_metadata,
+        prepared_status=dec.status,
+        prepared_chunks=[(c.chunk_id, c.heading_path, c.content) for c in dec.chunks],
+    )
+    return {**res, "title": body.title}
 
 
 @router.delete("/documents/{document_id}")

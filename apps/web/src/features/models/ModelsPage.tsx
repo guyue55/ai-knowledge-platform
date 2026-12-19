@@ -658,7 +658,13 @@ export function ModelsPage({ token }: { token?: string }) {
                       list={`models-datalist-${mt}`}
                       value={form.model_name}
                       onChange={(e) => updateField(mt, 'model_name', e.target.value)}
-                      placeholder="例如 qwen3-embedding:0.6b"
+                      placeholder={
+                        mt === 'llm'
+                          ? '例如 deepseek-chat 或 gpt-5-mini'
+                          : mt === 'embedding'
+                            ? '例如 qwen3-embedding:0.6b'
+                            : '例如 BAAI/bge-reranker-base'
+                      }
                       className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-400"
                     />
                     <datalist id={`models-datalist-${mt}`}>

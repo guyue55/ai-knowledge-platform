@@ -403,7 +403,7 @@ async def remove_tenant_member(
     sf: GovSfDep,
     fga: GovFgaDep,
 ) -> dict[str, Any]:
-    """移出空间成员并撤销其在租户上的 admin/member 关系（禁止移除自身）。"""
+    """移出空间成员并级联撤销其在租户与本空间全部知识库上的关系（禁止移除自身）。"""
     await _require_tenant_admin(user, fga)
     if target_user_id == user.user_id:
         raise HTTPException(status_code=400, detail="不能移除当前登录管理员自身")
@@ -415,15 +415,31 @@ async def remove_tenant_member(
             if not _is_idempotent_fga_write_error(exc, is_grant=False):
                 raise HTTPException(status_code=502, detail="OpenFGA revoke failed") from exc
     async with tenant_transaction(sf, user.tenant_id) as session:
+        proj_ids = [
+            str(r[0]) for r in (await session.execute(text("SELECT id FROM public.projects"))).all()
+        ]
+    for pid in proj_ids:
+        for rel in ("admin", "editor", "viewer"):
+            try:
+                await fga.revoke_relation(user_id=target_user_id, relation=rel, object_ref=f"project:{pid}")
+            except httpx.HTTPStatusError as exc:
+                if not _is_idempotent_fga_write_error(exc, is_grant=False):
+                    raise HTTPException(status_code=502, detail="OpenFGA project revoke failed") from exc
+    async with tenant_transaction(sf, user.tenant_id) as session:
         await session.execute(text("DELETE FROM public.tenant_members WHERE user_id = :u"), {"u": target_user_id})
         await session.execute(
             text(
                 "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
-                "VALUES (:t, :a, 'member:remove', 'tenant_member', :uid, '{}'::jsonb)"
+                "VALUES (:t, :a, 'member:remove', 'tenant_member', :uid, CAST(:detail AS jsonb))"
             ),
-            {"t": user.tenant_id, "a": f"user:{user.user_id}", "uid": target_user_id},
+            {
+                "t": user.tenant_id,
+                "a": f"user:{user.user_id}",
+                "uid": target_user_id,
+                "detail": json.dumps({"revoked_projects_count": len(proj_ids)}),
+            },
         )
-    return {"status": "removed", "user_id": target_user_id}
+    return {"status": "removed", "user_id": target_user_id, "revoked_projects_count": len(proj_ids)}
 
 
 @router.get("/credentials")

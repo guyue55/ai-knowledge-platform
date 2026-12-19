@@ -124,7 +124,7 @@ export function ReviewPage({ token }: { token: string | undefined }) {
                   </span>
                 </div>
                 <div className="font-mono text-xs text-slate-500">
-                  审核单 {r.id} · 文档 {r.document_id} · 代次 v{r.candidate_generation}
+                  审核单 {r.id} · 文档 {r.document_id} · 版本 v{r.candidate_generation}
                   {r.reviewer_id ? ` · 审核人 ${r.reviewer_id}` : ''}
                 </div>
               </div>

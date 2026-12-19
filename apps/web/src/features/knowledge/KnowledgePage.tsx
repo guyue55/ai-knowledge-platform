@@ -177,7 +177,7 @@ export function KnowledgePage({
           <div>
             <h1 className="text-base font-semibold text-slate-900">通用知识沉淀与文档管理</h1>
             <p className="text-xs text-slate-500">
-              支持 Markdown/纯文本文件载入与工单噪声自动脱敏提炼（raw / distill / auto + discard 门禁）
+              支持上传 Markdown、纯文本、PDF 或 Word 文件，自动脱敏并整理入库
             </p>
           </div>
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
@@ -211,7 +211,7 @@ export function KnowledgePage({
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如：PgBouncer 连接池排障指南"
+              placeholder="例如：数据库连接超时排障指南"
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
@@ -222,9 +222,9 @@ export function KnowledgePage({
               onChange={(e) => setMode(e.target.value as 'distill' | 'raw' | 'auto')}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
-              <option value="distill">distill（工单/对话脱敏提炼）</option>
-              <option value="raw">raw（正式文档保真切块）</option>
-              <option value="auto">auto（自动识别分流）</option>
+              <option value="distill">智能提炼（工单/对话自动脱敏）</option>
+              <option value="raw">原文保留（制度/SOP/手册）</option>
+              <option value="auto">自动识别</option>
             </select>
           </div>
         </div>
@@ -353,7 +353,7 @@ export function KnowledgePage({
                           className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50"
                         >
                           <Trash2 className="h-3 w-3" />
-                          墓碑删除
+                          删除
                         </button>
                       )}
                     </td>

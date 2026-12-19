@@ -188,7 +188,7 @@ export function ChatPage({
     const msg = res.ok
       ? vote === 'up'
         ? '已记录点赞反馈'
-        : '已记录点踩反馈（进入降权/复核队列）'
+        : '已记录反馈，将用于优化后续回答质量'
       : res.status === 409
         ? '该回答已评价过，禁止重复刷分'
         : `提交失败 (HTTP ${res.status})`;

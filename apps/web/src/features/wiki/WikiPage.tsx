@@ -177,9 +177,14 @@ export function WikiPage({
                 ) : <p role="status" className="mb-4 text-sm text-slate-600">当前版本找不到原引用片段，已显示可访问正文。</p>
               )}
               {currentDocument.overview_l1 && (
-                <details className="mb-4 rounded-lg border border-slate-200 p-3">
-                  <summary className="cursor-pointer text-sm font-medium">章节概览</summary>
-                  <div className="mt-3"><SimpleMarkdown content={currentDocument.overview_l1} /></div>
+                <details className="group mb-4 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+                  <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-slate-800 [&::-webkit-details-marker]:hidden">
+                    <span>章节概览</span>
+                    <span className="inline-block text-slate-400 transition-transform duration-150 group-open:rotate-90">
+                      ›
+                    </span>
+                  </summary>
+                  <div className="mt-3 border-t border-slate-200/70 pt-3"><SimpleMarkdown content={currentDocument.overview_l1} /></div>
                 </details>
               )}
               <SimpleMarkdown content={currentDocument.content} />

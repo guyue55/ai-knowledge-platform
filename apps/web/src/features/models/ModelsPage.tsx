@@ -87,7 +87,7 @@ const MODEL_META: Record<
   },
   embedding: {
     title: '向量检索模型（Embedding）',
-    subtitle: '用于知识库语义召回，兼容 Ollama 与 OpenAI 接口，自动对齐 768 维向量索引。',
+    subtitle: '用于知识库语义搜索，兼容 Ollama 与 OpenAI 接口，自动对齐 768 维向量索引。',
     presets: [
       {
         label: 'Docker 本地 ONNX · Jina 中英双语 768 维',
@@ -126,7 +126,7 @@ const MODEL_META: Record<
 const SOURCE_BADGE: Record<ModelConfigItem['source'], { label: string; cls: string }> = {
   tenant_db: { label: '界面配置已生效', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
   env: { label: '环境变量默认', cls: 'bg-indigo-50 text-indigo-700 ring-indigo-200' },
-  fallback: { label: '内置确定性降级', cls: 'bg-slate-100 text-slate-600 ring-slate-200' },
+  fallback: { label: '内置默认模式', cls: 'bg-slate-100 text-slate-600 ring-slate-200' },
 };
 
 export function ModelsPage({ token }: { token?: string }) {
@@ -278,7 +278,7 @@ export function ModelsPage({ token }: { token?: string }) {
         latency_ms: number;
       }>('/api/v1/models/reindex', token, { method: 'POST' });
       setReindexMsg(
-        `重建结果：使用 ${res.embedding_model}，扫描 ${res.total_chunks} 条切片，更新 ${res.updated_chunks} 条（耗时 ${res.latency_ms} ms）。`
+        `重建结果：使用 ${res.embedding_model}，扫描 ${res.total_chunks} 条知识片段，更新 ${res.updated_chunks} 条（耗时 ${res.latency_ms} ms）。`
       );
       await loadConfigs();
     } catch (e) {
@@ -356,7 +356,7 @@ export function ModelsPage({ token }: { token?: string }) {
           <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
             <span>
-              检测到 <strong>{data.stale_chunks}</strong> 条活跃切片仍使用旧向量模型，建议点击上方「一键重建向量索引」，完成后核对索引分布。
+              检测到 <strong>{data.stale_chunks}</strong> 条知识片段仍使用旧向量模型，建议点击上方「一键重建向量索引」，完成后核对索引分布。
             </span>
           </div>
         )}
@@ -387,7 +387,7 @@ export function ModelsPage({ token }: { token?: string }) {
               </div>
             ))
           ) : (
-            <span className="text-xs text-slate-400">暂无活跃向量切片</span>
+            <span className="text-xs text-slate-400">暂无知识片段</span>
           )}
         </div>
       </div>

@@ -313,11 +313,14 @@ async def discover_model_list(
         if stored_url and stored_url == target_url:
             effective_key = stored.api_key
 
-    return await discover_models(
-        provider=body.provider,
-        base_url=target_url,
-        api_key=effective_key,
-    )
+    try:
+        return await discover_models(
+            provider=body.provider,
+            base_url=target_url,
+            api_key=effective_key,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
 
 @router.post("/reindex")

@@ -27,6 +27,7 @@ class QAQueryRequest(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
     top_k: int = Field(default=5, ge=1, le=20)
     confidence_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
+    history: list[dict[str, str]] = Field(default_factory=list, max_length=8)
 
 
 def get_qa_user() -> QAUser:
@@ -82,6 +83,7 @@ async def query_knowledge(
         return {
             "trace_id": trace_id,
             "refused": True,
+            "model_used": "policy-refusal",
             "answer": "未检索到您有权限访问的充分依据，已拒绝编造回答。请确认权限或补充关键词后重试。",
             "citations": [],
             "top_score": outcome.top_score,
@@ -93,17 +95,20 @@ async def query_knowledge(
             "chunk_id": c.chunk_id,
             "authority_tier": c.authority_tier,
             "source_url": c.source_url,
-            "snippet": c.content[:240],
+            "snippet": c.content[:600],
         }
         for c in outcome.chunks
     ]
-    answer = await synthesize_grounded_answer(question=body.question, citations=citations)
+    answer, model_used = await synthesize_grounded_answer(
+        question=body.question, citations=citations, history=body.history
+    )
     from api.domains.feedback.router import get_feedback_service
 
     get_feedback_service().register_trace(trace_id, user.tenant_id, user.user_id)
     return {
         "trace_id": trace_id,
         "refused": False,
+        "model_used": model_used,
         "answer": answer,
         "citations": citations,
         "top_score": outcome.top_score,

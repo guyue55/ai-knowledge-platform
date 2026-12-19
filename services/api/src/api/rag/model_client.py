@@ -61,40 +61,60 @@ async def embed_text(text: str) -> tuple[list[float], str]:
 
 
 async def synthesize_grounded_answer(
-    *, question: str, citations: list[dict[str, str]]
-) -> str:
-    """优先调用配置的 OpenAI 兼容 LLM 基于已授权引用生成中文回答；未配置时保真输出引用摘要。"""
+    *,
+    question: str,
+    citations: list[dict[str, str]],
+    history: list[dict[str, str]] | None = None,
+) -> tuple[str, str]:
+    """优先调用配置的 OpenAI 兼容 LLM（支持免 Key 本地网关）基于已授权引用生成中文回答；异常时优雅降级。"""
     base_url = os.environ.get("LLM_BASE_URL", "").strip()
     api_key = os.environ.get("LLM_API_KEY", "").strip()
-    model = os.environ.get("LLM_MODEL", "gpt-4o-mini").strip()
-    if base_url and api_key and citations:
+    model = os.environ.get("LLM_MODEL", "dsh-account/deepseek-flash").strip()
+    if base_url and citations:
         context_block = "\n\n".join(
             f"[{i + 1}] ({c.get('authority_tier', 'reference')}) {c.get('snippet', '')}"
             for i, c in enumerate(citations[:5])
         )
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(
-                f"{base_url.rstrip('/')}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}"},
-                json={
-                    "model": model,
-                    "temperature": 0.1,
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "你是企业知识库助手。仅依据提供的已授权证据用中文简洁回答，不得编造未出现的内容，并在结论中标注引用编号 [1]。",
-                        },
-                        {
-                            "role": "user",
-                            "content": f"问题：{question}\n\n已授权证据：\n{context_block}",
-                        },
-                    ],
-                },
-            )
-            resp.raise_for_status()
-            content = resp.json()["choices"][0]["message"]["content"]
-            if content:
-                return content.strip()
+        messages: list[dict[str, str]] = [
+            {
+                "role": "system",
+                "content": (
+                    "你是企业级 AI 知识库助手。请严格仅依据下方【已授权证据】用清晰简洁的中文分点回答，"
+                    "严禁编造证据中未出现的内容，并在关键结论后标注引用编号如 [1]。"
+                ),
+            }
+        ]
+        if history:
+            for msg in history[-4:]:
+                role = msg.get("role")
+                content = (msg.get("content") or "").strip()
+                if role in {"user", "assistant"} and content:
+                    messages.append({"role": role, "content": content[:600]})
+        messages.append(
+            {
+                "role": "user",
+                "content": f"当前问题：{question}\n\n【已授权证据】\n{context_block}",
+            }
+        )
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        try:
+            async with httpx.AsyncClient(timeout=25.0) as client:
+                resp = await client.post(
+                    f"{base_url.rstrip('/')}/chat/completions",
+                    headers=headers,
+                    json={"model": model, "temperature": 0.1, "max_tokens": 800, "messages": messages},
+                )
+                resp.raise_for_status()
+                content = resp.json()["choices"][0]["message"]["content"]
+                if content and content.strip():
+                    return content.strip(), model
+        except (httpx.HTTPError, KeyError, IndexError, ValueError):
+            pass
 
     top = citations[0]
-    return f"依据您有权访问的知识库记录（{top.get('authority_tier', 'reference')}）：\n{top.get('snippet', '')}"
+    return (
+        f"依据您有权访问的知识库记录（{top.get('authority_tier', 'reference')}）：\n{top.get('snippet', '')}",
+        "grounded-excerpt-fallback",
+    )

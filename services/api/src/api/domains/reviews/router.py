@@ -5,11 +5,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from shared_py.db.rls import tenant_transaction
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.auth.jwt import VerifiedUser
-from api.db.models import AuditEvent, Document, KnowledgeReview
+from api.db.models import AuditEvent, Document, DocumentState, KnowledgeReview
 
 router = APIRouter(prefix="/api/v1/reviews", tags=["reviews"])
 
@@ -76,6 +76,11 @@ async def approve_review(
         doc = await session.get(Document, rev.document_id)
         if doc is not None and doc.tenant_id == user.tenant_id:
             doc.authority_tier = "curated"
+        await session.execute(
+            update(DocumentState)
+            .where(DocumentState.tenant_id == user.tenant_id, DocumentState.document_id == rev.document_id)
+            .values(authority_tier="curated")
+        )
 
         session.add(
             AuditEvent(

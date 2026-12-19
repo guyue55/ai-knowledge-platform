@@ -46,11 +46,13 @@ async def run_deterministic_analytics(
                 text(
                     """
                     SELECT
-                        tenant_id,
-                        status,
-                        authority_tier,
-                        COALESCE(NULLIF(metadata->>'product', ''), '(未分类)') AS product
-                    FROM public.document_state
+                        ds.tenant_id,
+                        ds.status,
+                        COALESCE(d.authority_tier, ds.authority_tier) AS authority_tier,
+                        COALESCE(NULLIF(ds.metadata->>'product', ''), '(未分类)') AS product
+                    FROM public.document_state ds
+                    LEFT JOIN public.documents d
+                      ON d.tenant_id = ds.tenant_id AND d.id = ds.document_id
                     """
                 )
             )

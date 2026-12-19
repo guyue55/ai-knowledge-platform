@@ -120,3 +120,97 @@ async def workspace_ingest(
         "resolved_mode": dec.resolved_mode,
         "reason": dec.reason,
     }
+
+
+@router.get("/documents")
+async def list_authorized_documents(
+    user: WsUserDep,
+    sf: WsSfDep,
+    fga: WsFgaDep,
+    q: str = "",
+    limit: int = 50,
+) -> dict[str, Any]:
+    """列出当前用户有权访问的知识文档（OpenFGA 容器粗筛 + PG17 RLS）。"""
+    visible = await fga.list_visible_containers(user.user_id)
+    proj_ids = sorted(visible.project_ids)
+    folder_ids = sorted(visible.folder_ids)
+    if not proj_ids and not folder_ids:
+        return {"documents": []}
+
+    capped = max(1, min(limit, 100))
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        rows = (
+            await session.execute(
+                text(
+                    """
+                    SELECT
+                        d.id,
+                        d.title,
+                        d.project_id,
+                        d.status,
+                        d.authority_tier,
+                        d.current_version,
+                        COALESCE(ds.source_system, 'unknown') AS source_system,
+                        COALESCE(ds.ingest_mode, 'raw') AS ingest_mode,
+                        COALESCE(ds.provenance->>'source_url', '') AS source_url,
+                        d.updated_at
+                    FROM public.documents d
+                    LEFT JOIN public.document_state ds
+                      ON ds.tenant_id = d.tenant_id AND ds.document_id = d.id
+                    WHERE d.status = 'active'
+                      AND (
+                            (cardinality(CAST(:project_ids AS text[])) > 0 AND d.project_id = ANY(CAST(:project_ids AS text[])))
+                         OR (cardinality(CAST(:folder_ids AS text[])) > 0 AND d.folder_id = ANY(CAST(:folder_ids AS text[])))
+                      )
+                      AND (:q = '' OR d.title ILIKE ('%' || :q || '%'))
+                    ORDER BY d.updated_at DESC
+                    LIMIT :lim
+                    """
+                ),
+                {"project_ids": proj_ids, "folder_ids": folder_ids, "q": q.strip(), "lim": capped},
+            )
+        ).mappings().all()
+        return {
+            "documents": [
+                {
+                    **dict(r),
+                    "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
+                }
+                for r in rows
+            ]
+        }
+
+
+@router.delete("/documents/{document_id}")
+async def delete_authorized_document(
+    document_id: str,
+    user: WsUserDep,
+    sf: WsSfDep,
+    fga: WsFgaDep,
+) -> dict[str, Any]:
+    """墓碑删除已授权文档：即时在 PG17 阻断检索并写审计日志。"""
+    allowed = await fga.batch_check_documents(user.user_id, [document_id])
+    if document_id not in allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to delete this document")
+
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        await session.execute(
+            text("UPDATE public.documents SET status = 'deleted' WHERE id = :id"),
+            {"id": document_id},
+        )
+        await session.execute(
+            text("UPDATE public.document_chunks SET status = 'deleted' WHERE document_id = :id"),
+            {"id": document_id},
+        )
+        await session.execute(
+            text("UPDATE public.document_state SET status = 'deleted' WHERE document_id = :id"),
+            {"id": document_id},
+        )
+        await session.execute(
+            text(
+                "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
+                "VALUES (:t, :a, 'workspace:delete', 'document', :id, '{}'::jsonb)"
+            ),
+            {"t": user.tenant_id, "a": f"user:{user.user_id}", "id": document_id},
+        )
+    return {"status": "deleted", "document_id": document_id}

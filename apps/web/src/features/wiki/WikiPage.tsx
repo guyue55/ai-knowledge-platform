@@ -150,9 +150,9 @@ export function WikiPage({
       setDraft(undefined);
       if (result.status === 'indexed' && result.document_id) {
         setSaveStatus({ message: '文档已入库。', documentId: result.document_id });
-        // 刷新目录失败时保留已确认的入库结果。
-        void apiJson<{ documents: DocumentItem[] }>('/api/v1/workspace/documents?limit=25', token)
-          .then((response) => setDocs(response.documents)).catch(() => {});
+        // 刷新目录回到第 1 页并更新总数，保留已确认的入库结果。
+        setDocsOffset(0);
+        setRefresh((v) => v + 1);
       } else {
         const message = result.status === 'pending_review'
           ? '文档已提交审核。' : result.status === 'discarded'

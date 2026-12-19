@@ -193,7 +193,7 @@ async def execute_mcp_analytics(
     group_expr = {
         "by_status": "d.status",
         "by_authority": "d.authority_tier",
-        "by_product": "COALESCE(ds.metadata->>'product', '未分类')",
+        "by_product": "COALESCE(NULLIF(ds.metadata->>'product', ''), '(未分类)')",
     }[args.metric]
     async with tenant_transaction(sf, pinned_user.tenant_id) as session:
         rows = (

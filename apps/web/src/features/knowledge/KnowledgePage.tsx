@@ -242,9 +242,12 @@ export function KnowledgePage({
     });
   }, [token]);
 
+  const visibleRequest = useRef<AbortController | null>(null);
   const loadVisibleProjects = useCallback(() => {
     if (!token) return;
+    visibleRequest.current?.abort();
     const controller = new AbortController();
+    visibleRequest.current = controller;
     void apiJson<{ projects: ProjectItem[] }>('/api/v1/workspace/projects', token, {
       signal: controller.signal,
     })
@@ -254,7 +257,6 @@ export function KnowledgePage({
       .catch(() => {
         if (!controller.signal.aborted) setVisibleProjects([]);
       });
-    return controller;
   }, [token]);
 
   useEffect(() => {
@@ -262,14 +264,14 @@ export function KnowledgePage({
     setProjects([]);
     setVisibleProjects([]);
     loadWritableProjects();
-    const controller = loadVisibleProjects();
+    loadVisibleProjects();
     const initProj = readInitialParam('project');
     const initFld = readInitialParam('folder');
     if (initProj) void loadFolders(initProj);
     void loadData('', initProj, 0, initFld);
     return () => {
       writableRequest.current?.abort();
-      controller?.abort();
+      visibleRequest.current?.abort();
     };
   }, [token, loadWritableProjects, loadVisibleProjects, loadFolders, loadData]);
 

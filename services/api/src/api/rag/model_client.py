@@ -135,22 +135,54 @@ async def synthesize_grounded_answer(
                 "content": f"当前问题：{question}\n\n【已授权证据】\n{context_block}",
             }
         )
-        headers: dict[str, str] = {"Content-Type": "application/json"}
-        if cfg.api_key:
-            headers["Authorization"] = f"Bearer {cfg.api_key}"
-        try:
-            async with httpx.AsyncClient(timeout=25.0) as client:
-                resp = await client.post(
-                    f"{cfg.base_url.rstrip('/')}/chat/completions",
-                    headers=headers,
-                    json={"model": cfg.model_name, "temperature": 0.1, "max_tokens": 800, "messages": messages},
-                )
-                resp.raise_for_status()
-                content = resp.json()["choices"][0]["message"]["content"]
-                if content and content.strip():
-                    return content.strip(), cfg.model_name
-        except (httpx.HTTPError, KeyError, IndexError, ValueError):
-            pass
+        if cfg.provider == "anthropic":
+            anth_headers: dict[str, str] = {
+                "Content-Type": "application/json",
+                "anthropic-version": "2023-06-01",
+            }
+            if cfg.api_key:
+                anth_headers["x-api-key"] = cfg.api_key
+            base = cfg.base_url.rstrip("/")
+            url = f"{base}/messages" if base.endswith("/v1") else f"{base}/v1/messages"
+            system_msg = messages[0]["content"]
+            user_msgs = messages[1:]
+            try:
+                async with httpx.AsyncClient(timeout=25.0) as client:
+                    resp = await client.post(
+                        url,
+                        headers=anth_headers,
+                        json={
+                            "model": cfg.model_name,
+                            "system": system_msg,
+                            "temperature": 0.1,
+                            "max_tokens": 800,
+                            "messages": user_msgs,
+                        },
+                    )
+                    resp.raise_for_status()
+                    blocks = resp.json().get("content") or []
+                    text_out = "".join(str(b.get("text", "")) for b in blocks if b.get("type") == "text").strip()
+                    if text_out:
+                        return text_out, cfg.model_name
+            except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
+                pass
+        else:
+            headers: dict[str, str] = {"Content-Type": "application/json"}
+            if cfg.api_key:
+                headers["Authorization"] = f"Bearer {cfg.api_key}"
+            try:
+                async with httpx.AsyncClient(timeout=25.0) as client:
+                    resp = await client.post(
+                        f"{cfg.base_url.rstrip('/')}/chat/completions",
+                        headers=headers,
+                        json={"model": cfg.model_name, "temperature": 0.1, "max_tokens": 800, "messages": messages},
+                    )
+                    resp.raise_for_status()
+                    content = resp.json()["choices"][0]["message"]["content"]
+                    if content and content.strip():
+                        return content.strip(), cfg.model_name
+            except (httpx.HTTPError, KeyError, IndexError, ValueError):
+                pass
 
     top = citations[0]
     return (
@@ -194,6 +226,12 @@ async def stream_grounded_answer(
                 "content": f"当前问题：{question}\n\n【已授权证据】\n{context_block}",
             }
         )
+        if cfg.provider == "anthropic":
+            text_out, used_model = await synthesize_grounded_answer(
+                question=question, citations=citations, history=history, config=cfg
+            )
+            yield text_out, used_model
+            return
         headers: dict[str, str] = {"Content-Type": "application/json"}
         if cfg.api_key:
             headers["Authorization"] = f"Bearer {cfg.api_key}"
@@ -253,16 +291,20 @@ async def rerank_documents(
     headers: dict[str, str] = {"Content-Type": "application/json"}
     if cfg.api_key:
         headers["Authorization"] = f"Bearer {cfg.api_key}"
+    if cfg.provider == "huggingface_tei":
+        payload_body: dict[str, Any] = {"query": query[:1000], "texts": [d[:2000] for d in documents]}
+    else:
+        payload_body = {"model": cfg.model_name, "query": query[:1000], "documents": [d[:2000] for d in documents]}
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(
                 f"{cfg.base_url.rstrip('/')}/rerank",
                 headers=headers,
-                json={"model": cfg.model_name, "query": query[:1000], "documents": [d[:2000] for d in documents]},
+                json=payload_body,
             )
             resp.raise_for_status()
             payload = resp.json()
-            results = payload.get("results") or payload.get("data") or []
+            results = payload if isinstance(payload, list) else (payload.get("results") or payload.get("data") or [])
             if not results:
                 return None
             scores: list[float | None] = [None] * len(documents)
@@ -301,6 +343,29 @@ async def test_model_connection(
     started = time.perf_counter()
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
+            if model_type == "llm" and provider == "anthropic":
+                anth_headers = {"Content-Type": "application/json", "anthropic-version": "2023-06-01"}
+                if api_key.strip():
+                    anth_headers["x-api-key"] = api_key.strip()
+                url = f"{cleaned_url}/messages" if cleaned_url.endswith("/v1") else f"{cleaned_url}/v1/messages"
+                resp = await client.post(
+                    url,
+                    headers=anth_headers,
+                    json={
+                        "model": model_name.strip(),
+                        "messages": [{"role": "user", "content": "请回复OK"}],
+                        "max_tokens": 16,
+                    },
+                )
+                resp.raise_for_status()
+                blocks = resp.json().get("content") or []
+                reply = "".join(str(b.get("text", "")) for b in blocks if b.get("type") == "text")
+                latency_ms = round((time.perf_counter() - started) * 1000, 1)
+                return {
+                    "ok": True,
+                    "latency_ms": latency_ms,
+                    "detail": f"连接成功，模型回复：{str(reply).strip()[:40]}",
+                }
             if model_type == "llm":
                 resp = await client.post(
                     f"{cleaned_url}/chat/completions",
@@ -336,17 +401,19 @@ async def test_model_connection(
                     "indexed_dimension": len(aligned),
                     "detail": f"连接成功，原始维度 {len(raw_vec)} → 索引对齐 {len(aligned)} 维",
                 }
-            resp = await client.post(
-                f"{cleaned_url}/rerank",
-                headers=headers,
-                json={
+            rerank_body: dict[str, Any] = (
+                {"query": "数据库连接超时如何排查", "texts": ["PgBouncer 连接池耗尽排查指南", "公司食堂午餐菜单"]}
+                if provider == "huggingface_tei"
+                else {
                     "model": model_name.strip(),
                     "query": "数据库连接超时如何排查",
                     "documents": ["PgBouncer 连接池耗尽排查指南", "公司食堂午餐菜单"],
-                },
+                }
             )
+            resp = await client.post(f"{cleaned_url}/rerank", headers=headers, json=rerank_body)
             resp.raise_for_status()
-            results = resp.json().get("results") or resp.json().get("data") or []
+            payload = resp.json()
+            results = payload if isinstance(payload, list) else (payload.get("results") or payload.get("data") or [])
             if not results:
                 raise ValueError("上游未返回 results 列表")
             latency_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -359,3 +426,68 @@ async def test_model_connection(
     except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError) as exc:
         latency_ms = round((time.perf_counter() - started) * 1000, 1)
         return {"ok": False, "latency_ms": latency_ms, "detail": f"连接失败：{exc}"}
+
+
+async def discover_models(
+    *,
+    provider: str,
+    base_url: str,
+    api_key: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> dict[str, Any]:
+    """从上游服务动态探测可用模型列表（兼容 OpenAI /models、Anthropic /v1/models 与 Ollama /api/tags）。"""
+    cleaned_url = validate_model_base_url(base_url)
+    if not cleaned_url:
+        return {"supported": False, "models": [], "detail": "请先填写 Base URL"}
+
+    headers: dict[str, str] = {}
+    if provider == "anthropic":
+        headers["anthropic-version"] = "2023-06-01"
+        if api_key.strip():
+            headers["x-api-key"] = api_key.strip()
+        probe_url = f"{cleaned_url}/models" if cleaned_url.endswith("/v1") else f"{cleaned_url}/v1/models"
+    elif provider == "ollama":
+        parsed = urlparse(cleaned_url)
+        probe_url = f"{parsed.scheme}://{parsed.netloc}/api/tags"
+    else:
+        if api_key.strip():
+            headers["Authorization"] = f"Bearer {api_key.strip()}"
+        probe_url = f"{cleaned_url}/models"
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+            resp = await client.get(probe_url, headers=headers)
+            if resp.status_code in {404, 405, 501}:
+                return {
+                    "supported": False,
+                    "models": [],
+                    "detail": "当前接口不支持自动列举模型，请直接手动填写模型名称",
+                }
+            resp.raise_for_status()
+            payload = resp.json()
+        raw_items: list[str] = []
+        if provider == "ollama":
+            for item in payload.get("models") or []:
+                name = str(item.get("name") or item.get("model") or "").strip()
+                if name:
+                    raw_items.append(name)
+        else:
+            for item in payload.get("data") or payload.get("models") or []:
+                if isinstance(item, dict):
+                    name = str(item.get("id") or item.get("name") or "").strip()
+                else:
+                    name = str(item).strip()
+                if name:
+                    raw_items.append(name)
+        deduped = list(dict.fromkeys(raw_items))
+        return {
+            "supported": True,
+            "models": deduped,
+            "detail": f"获取到 {len(deduped)} 个可用模型" if deduped else "接口返回空列表，可手动填写模型名",
+        }
+    except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+        return {
+            "supported": False,
+            "models": [],
+            "detail": f"未能自动获取模型列表（可直接手填）：{exc}",
+        }

@@ -173,11 +173,19 @@ async def create_private_project(
         else:
             project = (
                 await session.execute(
-                    text("SELECT id, name, is_public FROM public.projects WHERE id = :id AND tenant_id = :t"),
+                    text(
+                        "SELECT p.id, p.name, p.is_public "
+                        "FROM public.projects p WHERE p.id = :id AND p.tenant_id = :t "
+                        "AND EXISTS (SELECT 1 FROM audit.audit_events a "
+                        "WHERE a.tenant_id = p.tenant_id AND a.resource_id = p.id "
+                        "AND a.resource_type = 'project' AND a.action = 'project:creation_requested' "
+                        "AND a.detail->>'name' = :name)"
+                    ),
                     params,
                 )
             ).mappings().first()
-            if not project or project["name"] != body.name:
+            # 以原始创建审计核对请求内容，当前名称允许被之后的改名操作更新。
+            if not project:
                 raise HTTPException(status_code=409, detail="创建请求已使用，请刷新知识库列表")
         result = dict(project)
 

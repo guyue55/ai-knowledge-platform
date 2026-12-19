@@ -82,7 +82,10 @@ async def test_create_private_project_recovers_retry_without_duplicate_audit(mon
                 row = {"id": key, "name": params["name"], "is_public": False}
                 projects[key] = row
         else:
-            row = projects.get(key)
+            assert "a.detail->>'name' = :name" in str(statement)
+            row = projects.get(key) if any(
+                event.resource_id == key and event.detail["name"] == params["name"] for event in events
+            ) else None
         return SimpleNamespace(mappings=lambda: SimpleNamespace(first=lambda: row))
 
     @asynccontextmanager
@@ -93,7 +96,7 @@ async def test_create_private_project_recovers_retry_without_duplicate_audit(mon
     monkeypatch.setattr("api.domains.workspace.router.tenant_transaction", transaction)
     fga = SimpleNamespace(
         check_relation=AsyncMock(return_value=True),
-        project_has_tenant=AsyncMock(side_effect=[False, False, False, True, True]),
+        project_has_tenant=AsyncMock(side_effect=[False, False, False, True, True, True]),
         write_project_tenant=AsyncMock(side_effect=[httpx.ReadTimeout("测试断连"), None]),
     )
     body = CreateProjectRequest(name="  文档资料  ", request_id=UUID(int=1))
@@ -110,6 +113,15 @@ async def test_create_private_project_recovers_retry_without_duplicate_audit(mon
     assert len(projects) == len(events) == 1
     assert events[0].action == "project:creation_requested"
     assert fga.write_project_tenant.await_count == 2
+
+    projects[result["id"]]["name"] = "另一个管理员改名"
+    replay = await create_private_project(body, ACTOR, None, fga)
+    assert replay["id"] == result["id"]
+    assert replay["name"] == "另一个管理员改名"
+    assert len(events) == 1
+    with pytest.raises(HTTPException) as conflict:
+        await create_private_project(body.model_copy(update={"name": "其他请求内容"}), ACTOR, None, fga)
+    assert conflict.value.status_code == 409
 
 
 @pytest.mark.asyncio

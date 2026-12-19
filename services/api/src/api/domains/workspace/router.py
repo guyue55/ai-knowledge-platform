@@ -624,6 +624,20 @@ async def move_authorized_document(
                 "fid": target_folder_id,
             },
         )
+        # 同步更新切片表的冗余容器列，避免跨库移动后检索粗筛失真
+        await session.execute(
+            text(
+                "UPDATE public.document_chunks "
+                "SET project_id = :pid, folder_id = :fid "
+                "WHERE document_id = :id AND tenant_id = :t"
+            ),
+            {
+                "id": document_id,
+                "t": user.tenant_id,
+                "pid": body.target_project_id,
+                "fid": target_folder_id,
+            },
+        )
         session.add(
             AuditEvent(
                 tenant_id=user.tenant_id,

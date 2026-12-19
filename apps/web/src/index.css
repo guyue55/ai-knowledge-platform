@@ -16,11 +16,13 @@
   }
 
   select {
+    display: inline-flex;
+    align-items: center;
     min-height: 2rem;
     padding-top: 0;
     padding-bottom: 0;
     padding-left: 0.75rem;
-    line-height: normal;
+    line-height: 1.25rem;
     vertical-align: middle;
     cursor: pointer;
     appearance: none;

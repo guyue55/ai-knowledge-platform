@@ -295,7 +295,7 @@ async def update_ingested_acl(
                 allowed_project_ids=credential.allowed_project_ids,
             )
             if live_fga is not None:
-                # 同步前后核对 PG 最新归属：若被并发迁移超车，仅按最新 PG 状态收敛 FGA 并对旧请求返回 409
+                # 同步前后核对 PG 最新归属：若已被更新的迁移超车，绝不执行迟到补偿写回，直接返回 409 由最新请求负责收敛 FGA
                 desired = (body.project_id, body.folder_id)
                 latest_before = (
                     await live_repo.get_document_location(
@@ -305,25 +305,24 @@ async def update_ingested_acl(
                     if hasattr(live_repo, "get_document_location")
                     else desired
                 )
-                target = latest_before or desired
+                if latest_before is not None and latest_before != desired:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Concurrent ACL migration superseded this request",
+                    )
                 if hasattr(live_fga, "sync_document_tuples"):
                     await live_fga.sync_document_tuples(
                         document_id=res["document_id"],
-                        project_id=target[0],
-                        folder_id=target[1],
+                        project_id=desired[0],
+                        folder_id=desired[1],
                     )
                 else:
                     await live_fga.replace_document_tuples(
                         document_id=res["document_id"],
                         old_project_id=res["old_project_id"],
                         old_folder_id=res["old_folder_id"],
-                        new_project_id=target[0],
-                        new_folder_id=target[1],
-                    )
-                if latest_before is not None and latest_before != desired:
-                    raise HTTPException(
-                        status_code=status.HTTP_409_CONFLICT,
-                        detail="Concurrent ACL migration superseded this request",
+                        new_project_id=desired[0],
+                        new_folder_id=desired[1],
                     )
                 if hasattr(live_repo, "get_document_location"):
                     latest_after = await live_repo.get_document_location(
@@ -331,12 +330,6 @@ async def update_ingested_acl(
                         document_id=res["document_id"],
                     )
                     if latest_after is not None and latest_after != desired:
-                        if hasattr(live_fga, "sync_document_tuples"):
-                            await live_fga.sync_document_tuples(
-                                document_id=res["document_id"],
-                                project_id=latest_after[0],
-                                folder_id=latest_after[1],
-                            )
                         raise HTTPException(
                             status_code=status.HTTP_409_CONFLICT,
                             detail="Concurrent ACL migration superseded this request",

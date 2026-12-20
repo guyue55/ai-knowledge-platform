@@ -489,6 +489,7 @@ async def stream_knowledge(
             else [h for h in body.history if h.get("role") == "user"]
         )
         truncated = False
+        has_delta = False
         try:
             async for event_type, text_chunk, model_used in stream_grounded_events(
                 question=body.question,
@@ -499,9 +500,10 @@ async def stream_knowledge(
                 final_model = model_used
                 if event_type == "reasoning":
                     yield _sse("reasoning", {"content": text_chunk})
-                elif event_type == "truncated":
+                elif event_type in {"truncated", "empty"}:
                     truncated = True
                 else:
+                    has_delta = True
                     yield _sse("delta", {"content": text_chunk})
         except httpx.HTTPError:
             yield _sse("error", {"trace_id": trace_id, "message": "模型流式输出中断，请重试"})
@@ -512,7 +514,7 @@ async def stream_knowledge(
                 "trace_id": trace_id,
                 "refused": False,
                 "model_used": final_model,
-                "truncated": truncated,
+                "truncated": truncated or (not has_delta),
                 "retrieval_ms": retrieval_ms,
                 "total_ms": round((time.perf_counter() - t0) * 1000),
             },

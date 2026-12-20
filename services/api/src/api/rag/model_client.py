@@ -100,13 +100,13 @@ async def embed_text(
     return hash_bigram_embed_768(text), "local-bigram-hash-768"
 
 
-async def synthesize_grounded_answer(
+async def _synthesize_grounded_with_status(
     *,
     question: str,
     citations: list[dict[str, str]],
     history: list[dict[str, str]] | None = None,
     config: ResolvedModelConfig | None = None,
-) -> tuple[str, str]:
+) -> tuple[str, str, bool]:
     """优先调用配置的 OpenAI 兼容 LLM（支持界面热配置与免 Key 本地网关）基于已授权引用生成中文回答。"""
     cfg = config or env_model_config("llm")
     if cfg.enabled and cfg.base_url and citations:
@@ -147,7 +147,11 @@ async def synthesize_grounded_answer(
                         json={
                             "model": cfg.model_name,
                             "instructions": messages[0]["content"],
-                            "input": messages[-1]["content"],
+                            # 完整透传已授权的多轮历史（保持角色、顺序与长度预算）
+                            "input": [
+                                {"role": m["role"], "content": m["content"]}
+                                for m in messages[1:]
+                            ],
                             "max_output_tokens": 2048,
                         },
                     )
@@ -162,7 +166,8 @@ async def synthesize_grounded_answer(
                                     parts.append(str(block.get("text", "")))
                         text_out = "".join(parts).strip()
                     if text_out:
-                        return text_out, cfg.model_name
+                        truncated = payload.get("status") == "incomplete"
+                        return text_out, cfg.model_name, truncated
             except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
                 pass
         elif cfg.provider == "anthropic":
@@ -190,10 +195,12 @@ async def synthesize_grounded_answer(
                         },
                     )
                     resp.raise_for_status()
-                    blocks = resp.json().get("content") or []
+                    anth_payload = resp.json()
+                    blocks = anth_payload.get("content") or []
                     text_out = "".join(str(b.get("text", "")) for b in blocks if b.get("type") == "text").strip()
                     if text_out:
-                        return text_out, cfg.model_name
+                        truncated = anth_payload.get("stop_reason") == "max_tokens"
+                        return text_out, cfg.model_name, truncated
             except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
                 pass
         else:
@@ -208,9 +215,11 @@ async def synthesize_grounded_answer(
                         json={"model": cfg.model_name, "temperature": 0.1, "max_tokens": 2048, "messages": messages},
                     )
                     resp.raise_for_status()
-                    content = resp.json()["choices"][0]["message"]["content"]
+                    choice = resp.json()["choices"][0]
+                    content = choice["message"]["content"]
                     if content and content.strip():
-                        return content.strip(), cfg.model_name
+                        truncated = choice.get("finish_reason") == "length"
+                        return content.strip(), cfg.model_name, truncated
             except (httpx.HTTPError, KeyError, IndexError, ValueError):
                 pass
 
@@ -218,7 +227,22 @@ async def synthesize_grounded_answer(
     return (
         f"依据您有权访问的知识库记录（{top.get('authority_tier', 'reference')}）：\n{top.get('snippet', '')}",
         "grounded-excerpt-fallback",
+        False,
     )
+
+
+async def synthesize_grounded_answer(
+    *,
+    question: str,
+    citations: list[dict[str, str]],
+    history: list[dict[str, str]] | None = None,
+    config: ResolvedModelConfig | None = None,
+) -> tuple[str, str]:
+    """对外保持 (answer, model_used) 兼容签名。"""
+    text_out, used_model, _ = await _synthesize_grounded_with_status(
+        question=question, citations=citations, history=history, config=config
+    )
+    return text_out, used_model
 
 
 async def stream_grounded_events(
@@ -257,15 +281,19 @@ async def stream_grounded_events(
             }
         )
         if cfg.provider in {"anthropic", "openai_responses"}:
-            text_out, used_model = await synthesize_grounded_answer(
+            text_out, used_model, truncated = await _synthesize_grounded_with_status(
                 question=question, citations=citations, history=history, config=cfg
             )
             yield "delta", text_out, used_model
+            if truncated:
+                yield "truncated", "length", used_model
             return
         headers: dict[str, str] = {"Content-Type": "application/json"}
         if cfg.api_key:
             headers["Authorization"] = f"Bearer {cfg.api_key}"
         emitted = False
+        saw_content = False
+        saw_terminal = False
         try:
             async with (
                 httpx.AsyncClient(timeout=40.0) as client,
@@ -288,6 +316,7 @@ async def stream_grounded_events(
                         continue
                     payload = line[5:].strip()
                     if payload == "[DONE]":
+                        saw_terminal = True
                         break
                     try:
                         chunk = json.loads(payload)
@@ -303,10 +332,18 @@ async def stream_grounded_events(
                     delta = delta_obj.get("content")
                     if delta:
                         emitted = True
+                        saw_content = True
                         yield "delta", delta, cfg.model_name
-                    if choice.get("finish_reason") == "length":
-                        yield "truncated", "length", cfg.model_name
+                    finish_reason = choice.get("finish_reason")
+                    if finish_reason:
+                        saw_terminal = True
+                        if finish_reason == "length":
+                            yield "truncated", "length", cfg.model_name
             if emitted:
+                if not saw_content:
+                    yield "empty", "no_content", cfg.model_name
+                elif not saw_terminal:
+                    yield "truncated", "eof", cfg.model_name
                 return
         except httpx.HTTPError:
             if emitted:

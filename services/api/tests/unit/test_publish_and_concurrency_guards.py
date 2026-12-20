@@ -593,5 +593,137 @@ def test_acl_migration_rejects_stale_concurrent_caller_and_syncs_latest() -> Non
         json={"project_id": "proj_1", "folder_id": "fld_a"},
     )
     assert resp.status_code == 409
-    # FGA 必须按 PG 最新已提交的 fld_b 收敛，绝不能写入旧请求的 fld_a
-    assert synced == [("doc_1", "proj_1", "fld_b")]
+    # 已被更新迁移超车的旧请求绝不能执行任何迟到 OpenFGA 补偿写回（避免三请求并发时把 C 覆盖回 B）
+    assert synced == []
+
+
+def test_model_client_responses_history_and_terminal_states(monkeypatch: Any) -> None:
+    import asyncio
+
+    import httpx
+
+    from api.rag.model_client import stream_grounded_events
+    from api.rag.model_config import ResolvedModelConfig
+
+    captured_payloads: list[dict[str, Any]] = []
+
+    class _MockAsyncClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> Self:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def post(self, url: str, headers: Any = None, json: Any = None) -> httpx.Response:
+            captured_payloads.append({"url": url, "json": json})
+            req = httpx.Request("POST", url)
+            if url.endswith("/responses"):
+                return httpx.Response(200, json={"status": "incomplete", "output_text": "半截响应"}, request=req)
+            if url.endswith("/messages"):
+                return httpx.Response(
+                    200,
+                    json={"stop_reason": "max_tokens", "content": [{"type": "text", "text": "半截Claude"}]},
+                    request=req,
+                )
+            return httpx.Response(500, request=req)
+
+        def stream(self, method: str, url: str, headers: Any = None, json: Any = None) -> Any:
+            return _MockStreamResp(url)
+
+    class _MockStreamResp:
+        def __init__(self, url: str) -> None:
+            self._url = url
+
+        async def __aenter__(self) -> Self:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        def raise_for_status(self) -> None:
+            return None
+
+        async def aiter_lines(self) -> Any:
+            if "reasoning-only" in self._url:
+                yield 'data: {"choices":[{"delta":{"reasoning_content":"思考中"},"finish_reason":null}]}'
+                yield "data: [DONE]"
+            else:
+                # 模拟输出部分正文后无终止帧直接 EOF
+                yield 'data: {"choices":[{"delta":{"content":"半截正文"},"finish_reason":null}]}'
+
+    monkeypatch.setattr(httpx, "AsyncClient", _MockAsyncClient)
+    cits = [{"authority_tier": "official", "snippet": "证据内容"}]
+    hist = [{"role": "user", "content": "上一问"}, {"role": "assistant", "content": "上一答"}]
+
+    async def _collect(cfg: ResolvedModelConfig) -> list[tuple[str, str, str]]:
+        return [e async for e in stream_grounded_events(question="继续", citations=cits, history=hist, config=cfg)]
+
+    ev_resp = asyncio.run(
+        _collect(
+            ResolvedModelConfig(
+                model_type="llm",
+                provider="openai_responses",
+                base_url="http://m.test",
+                model_name="gpt-x",
+                api_key="k",
+                dimensions=None,
+                enabled=True,
+                source="db",
+            )
+        )
+    )
+    assert any(e[0] == "truncated" for e in ev_resp)
+    resp_input = captured_payloads[0]["json"]["input"]
+    assert isinstance(resp_input, list) and len(resp_input) == 3
+    assert resp_input[0]["content"] == "上一问" and resp_input[1]["content"] == "上一答"
+
+    ev_anth = asyncio.run(
+        _collect(
+            ResolvedModelConfig(
+                model_type="llm",
+                provider="anthropic",
+                base_url="http://m.test",
+                model_name="claude-x",
+                api_key="k",
+                dimensions=None,
+                enabled=True,
+                source="db",
+            )
+        )
+    )
+    assert any(e[0] == "truncated" for e in ev_anth)
+
+    ev_eof = asyncio.run(
+        _collect(
+            ResolvedModelConfig(
+                model_type="llm",
+                provider="openai_compat",
+                base_url="http://eof.test",
+                model_name="gpt-x",
+                api_key="k",
+                dimensions=None,
+                enabled=True,
+                source="db",
+            )
+        )
+    )
+    assert any(e[0] == "truncated" and e[1] == "eof" for e in ev_eof)
+
+    ev_reason = asyncio.run(
+        _collect(
+            ResolvedModelConfig(
+                model_type="llm",
+                provider="openai_compat",
+                base_url="http://reasoning-only.test",
+                model_name="r1",
+                api_key="k",
+                dimensions=None,
+                enabled=True,
+                source="db",
+            )
+        )
+    )
+    assert any(e[0] == "empty" and e[1] == "no_content" for e in ev_reason)

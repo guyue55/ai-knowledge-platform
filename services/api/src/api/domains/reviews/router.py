@@ -4,7 +4,7 @@ import re
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from shared_py.db.rls import tenant_transaction
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -39,12 +39,14 @@ async def list_reviews(
     sf: SessionFactoryDep,
     fga: ReviewFgaDep,
     review_status: str | None = None,
+    cursor: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
 ) -> dict[str, Any]:
     visible = await fga.list_visible_containers(user.user_id)
     proj_ids = sorted(visible.project_ids)
     folder_ids = sorted(visible.folder_ids)
     if not proj_ids and not folder_ids:
-        return {"items": []}
+        return {"items": [], "next_cursor": None, "has_more": False}
     async with tenant_transaction(sf, user.tenant_id) as session:
         # 使用 or_() 组合实际存在的容器条件，避免仅目录权限时 False | Expr 触发 TypeError(500)
         container_clauses = []
@@ -66,11 +68,33 @@ async def list_reviews(
         )
         if review_status:
             stmt = stmt.where(KnowledgeReview.status == review_status)
-        rows = (
+        if cursor:
+            try:
+                ts_raw, cur_id = cursor.split("|", 1)
+                cur_ts = datetime.fromisoformat(ts_raw)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid cursor format",
+                ) from exc
+            stmt = stmt.where(
+                or_(
+                    KnowledgeReview.created_at < cur_ts,
+                    (KnowledgeReview.created_at == cur_ts) & (KnowledgeReview.id < cur_id),
+                )
+            )
+        fetched = (
             await session.execute(
-                stmt.order_by(KnowledgeReview.created_at.desc(), KnowledgeReview.id.desc()).limit(50)
+                stmt.order_by(KnowledgeReview.created_at.desc(), KnowledgeReview.id.desc()).limit(limit + 1)
             )
         ).scalars().all()
+        has_more = len(fetched) > limit
+        rows = fetched[:limit]
+        next_cursor = (
+            f"{rows[-1].created_at.isoformat()}|{rows[-1].id}"
+            if has_more and rows and rows[-1].created_at is not None
+            else None
+        )
         candidate_doc_ids = list({r.document_id for r in rows})
         allowed_docs = await fga.batch_check_documents(user.user_id, candidate_doc_ids)
         return {
@@ -86,7 +110,9 @@ async def list_reviews(
                 }
                 for r in rows
                 if r.document_id in allowed_docs
-            ]
+            ],
+            "next_cursor": next_cursor,
+            "has_more": has_more,
         }
 
 

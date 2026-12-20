@@ -53,6 +53,7 @@ class PgKnowledgeRepository:
         embedding_model: str = "pg_bigm-hybrid-v1",
         embedding_version: str = "v1",
         existing_job_id: str | None = None,
+        preserve_source_clock: bool = False,
     ) -> dict[str, Any]:
         """在单个 RLS 事务内完成幂等/乱序检查、账本写入、按版本切片入库、Outbox 与审计记录。"""
         content_hash = sha256_text(
@@ -70,10 +71,13 @@ class PgKnowledgeRepository:
             ).scalar_one_or_none()
 
             if existing is not None:
-                is_stale = source_updated_at < existing.source_updated_at or (
-                    source_updated_at == existing.source_updated_at
-                    and existing.content_hash == content_hash
-                    and existing.status != "deleted"
+                is_stale = (not preserve_source_clock) and (
+                    source_updated_at < existing.source_updated_at
+                    or (
+                        source_updated_at == existing.source_updated_at
+                        and existing.content_hash == content_hash
+                        and existing.status != "deleted"
+                    )
                 )
                 if is_stale:
                     if existing_job_id:
@@ -171,7 +175,9 @@ class PgKnowledgeRepository:
                     )
                 )
             else:
-                existing.source_updated_at = source_updated_at
+                # 本地人工编辑/恢复不覆盖上游外部事件时钟，避免后续合法上游事件被误判为过时
+                if not preserve_source_clock:
+                    existing.source_updated_at = source_updated_at
                 existing.generation = next_gen
                 existing.content_hash = content_hash
                 existing.ingest_mode = ingest_mode

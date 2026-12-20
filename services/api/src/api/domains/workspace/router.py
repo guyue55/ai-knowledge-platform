@@ -1257,6 +1257,7 @@ async def update_authorized_document(
         metadata=dec.redacted_metadata,
         prepared_status=dec.status,
         prepared_chunks=[(c.chunk_id, c.heading_path, c.content) for c in dec.chunks],
+        preserve_source_clock=True,
     )
     return {**res, "title": body.title, "authority_tier": next_tier}
 
@@ -1335,6 +1336,7 @@ async def restore_document_version(
         metadata=dec.redacted_metadata,
         prepared_status=dec.status,
         prepared_chunks=[(c.chunk_id, c.heading_path, c.content) for c in dec.chunks],
+        preserve_source_clock=True,
     )
     return {**res, "restored_from": version}
 

@@ -180,15 +180,15 @@ async def _load_chunk_versions(
     sf: Any,
     tenant_id: str,
     chunk_ids: list[str],
-) -> dict[str, int]:
-    """查询旧引用中 chunk_id 对应的生效切片版本号，用于回溯校验来源版本。"""
+) -> dict[str, tuple[str, int]]:
+    """查询旧引用中 chunk_id 对应的 (document_id, document_version)，防止跨文档伪造切片 ID 绕过版本校验。"""
     if sf is None or not chunk_ids:
         return {}
     async with tenant_transaction(sf, tenant_id) as session:
         rows = (
             await session.execute(
                 text(
-                    "SELECT id, document_version FROM public.document_chunks "
+                    "SELECT id, document_id, document_version FROM public.document_chunks "
                     "WHERE tenant_id = :t "
                     "  AND id = ANY(CAST(:cids AS text[])) "
                     "  AND status = 'active'"
@@ -196,15 +196,15 @@ async def _load_chunk_versions(
                 {"t": tenant_id, "cids": chunk_ids},
             )
         ).all()
-    return {str(r[0]): int(r[1]) for r in rows if r[1] is not None}
+    return {str(r[0]): (str(r[1]), int(r[2])) for r in rows if r[2] is not None}
 
 
 def _is_citation_valid(
     citation: dict[str, Any],
     valid_doc_versions: dict[str, int],
-    chunk_versions: dict[str, int] | None = None,
+    chunk_versions: dict[str, tuple[str, int]] | None = None,
 ) -> bool:
-    """校验引用文档仍可读、仍发布且未被替代；优先比对 document_version，缺失时经 chunk_id 回溯，无法确定则 fail-closed。"""
+    """校验引用文档仍可读、仍发布且未被替代；优先比对 document_version，缺失时经 chunk_id 回溯并核对文档归属，无法确定则 fail-closed。"""
     doc_id = str(citation.get("document_id", ""))
     if doc_id not in valid_doc_versions:
         return False
@@ -218,7 +218,7 @@ def _is_citation_valid(
     chunk_id = citation.get("chunk_id")
     if chunk_id and chunk_versions is not None:
         resolved = chunk_versions.get(str(chunk_id))
-        return resolved is not None and resolved == expected_ver
+        return resolved is not None and resolved == (doc_id, expected_ver)
     return False
 
 

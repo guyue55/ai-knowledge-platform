@@ -268,7 +268,7 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                 cids = list((params or {}).get("cids") or [])
                 return _FakeQaResult(
                     rows=[
-                        (cid, 2 if cid == "chk_v2" else 1)
+                        (cid, "doc_other" if cid == "chk_other_v2" else "doc_ok", 2 if cid in ("chk_v2", "chk_other_v2") else 1)
                         for cid in cids
                     ]
                 )
@@ -346,6 +346,14 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                         "trace_id": "tr_8",
                         "created_at": now,
                     },
+                    {
+                        "id": "m9",
+                        "role": "assistant",
+                        "content": "跨文档伪造切片正文",
+                        "citations": [{"document_id": "doc_ok", "chunk_id": "chk_other_v2", "snippet": "forged"}],
+                        "trace_id": "tr_9",
+                        "created_at": now,
+                    },
                 ]
             )
 
@@ -391,6 +399,9 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
     assert msgs[6]["content"] == "旧引用经切片回溯有效正文"
     assert msgs[7]["redacted"] is True
     assert "无法确定版本的旧引用正文" not in msgs[7]["content"]
+    # chunk_id 属于其他文档时须 fail-closed 遮蔽，防止跨文档切片 ID 绕过版本校验
+    assert msgs[8]["redacted"] is True
+    assert "跨文档伪造切片正文" not in msgs[8]["content"]
 
 
 def test_ready_endpoint_distinguishes_ok_and_degraded(monkeypatch: Any) -> None:

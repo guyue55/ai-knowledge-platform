@@ -184,3 +184,35 @@ def test_non_admin_editor_cannot_escalate_authority_tier() -> None:
     )
     assert resp.status_code == 403
     assert repo.calls == 0
+
+
+def test_update_document_rejects_stale_expected_version_with_409() -> None:
+    row = {
+        "id": "doc_1",
+        "project_id": "proj_1",
+        "folder_id": None,
+        "authority_tier": "reference",
+        "current_version": 3,
+        "source_system": "web_workspace",
+        "external_id": "ext_1",
+        "provenance": {},
+        "metadata": {},
+    }
+    repo = _FakeRepo()
+    app = FastAPI()
+    app.include_router(workspace_router)
+    app.dependency_overrides[get_ws_user] = lambda: VerifiedUser(
+        user_id="alice", tenant_id="tenant_demo", subject="sub-alice"
+    )
+    app.dependency_overrides[get_ws_fga] = lambda: _FakeFGA(editor_docs={"doc_1"}, is_admin=True)
+    app.dependency_overrides[get_ws_session_factory] = lambda: _FakeSessionFactory(_FakeWsSession(row))
+    app.dependency_overrides[get_ws_pg_repo] = lambda: repo
+
+    client = TestClient(app)
+    resp = client.patch(
+        "/api/v1/workspace/documents/doc_1",
+        json={"title": "标题", "content": "旧稿内容", "expected_version": 2},
+    )
+    assert resp.status_code == 409
+    assert "v3" in resp.json()["detail"]
+    assert repo.calls == 0

@@ -40,6 +40,7 @@ export function WikiPage({
     title: string;
     content: string;
     authority_tier: 'reference' | 'curated' | 'official';
+    current_version?: number;
   } | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versions, setVersions] = useState<{ version: number; status: string; chunk_count: number; created_at: string | null }[]>([]);
@@ -109,6 +110,7 @@ export function WikiPage({
             title: editingDoc.title.trim(),
             content: editingDoc.content,
             authority_tier: editingDoc.authority_tier,
+            expected_version: editingDoc.current_version,
           }),
         },
       );
@@ -119,10 +121,13 @@ export function WikiPage({
       });
       setRefresh((v) => v + 1);
     } catch (error) {
+      const msg = error instanceof Error ? error.message : '';
       setSaveStatus({
-        message: error instanceof Error && error.message.includes('403')
-          ? '您没有该文档的编辑权限。'
-          : '保存失败，请核对内容后重试。',
+        message: msg.includes('409')
+          ? '文档已被他人更新为新版本，当前编辑内容已保留，请先刷新核对后再保存。'
+          : msg.includes('403')
+            ? '您没有该文档的编辑权限或无权直接升格权威层级。'
+            : '保存失败，请核对内容后重试。',
       });
     } finally {
       setSaving(false);
@@ -245,6 +250,7 @@ export function WikiPage({
                         id: currentDocument.id,
                         title: currentDocument.title,
                         content: currentDocument.content,
+                        current_version: currentDocument.current_version,
                         authority_tier:
                           currentDocument.authority_tier === 'official' || currentDocument.authority_tier === 'curated'
                             ? currentDocument.authority_tier

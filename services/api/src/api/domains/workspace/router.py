@@ -76,6 +76,7 @@ class DocumentUpdateRequest(BaseModel):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     content: str = Field(min_length=1)
     authority_tier: Literal["reference", "curated", "official"] | None = None
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class DocumentMoveRequest(BaseModel):
@@ -1182,6 +1183,11 @@ async def update_authorized_document(
         ).mappings().first()
         if not existing:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        if body.expected_version is not None and int(existing["current_version"]) != body.expected_version:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"文档已被他人更新为 v{existing['current_version']}，请刷新核对后再保存。",
+            )
 
     current_tier = str(existing["authority_tier"])
     next_tier = body.authority_tier or current_tier

@@ -43,6 +43,7 @@ test-results/
 *.duckdb.wal
 semantic/cube/.cubestore/
 .understand-anything/
+evals/golden/real_*.jsonl
 
 # Logs & Temp
 *.log

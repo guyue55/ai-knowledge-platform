@@ -1,6 +1,7 @@
 # 生产全容器化切流覆盖编排（与 infra/docker-compose.yml 叠加使用，消除 host.docker.internal 依赖）
 # 用法：APP_VERSION=0.1.1 docker compose --env-file infra/.env --profile gateway -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d
 # 说明：启用 --profile gateway 后，Caddyfile.prod 中的 /mcp* 与 OAuth 发现路由才能正常转发至 agentgateway:3000。
+# 约定：PUBLIC_DOMAIN 统一填写完整 Origin（本地 http://localhost，生产 https://kb.example.com），避免重复拼接协议头。
 
 services:
   caddy:
@@ -31,7 +32,7 @@ services:
       OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID}
       INGEST_M2M_KEYS: ${INGEST_M2M_KEYS}
       OIDC_JWKS_URL: http://keycloak:8080/auth/realms/ai-kb/protocol/openid-connect/certs
-      OIDC_ISSUER: https://${PUBLIC_DOMAIN}/auth/realms/ai-kb
+      OIDC_ISSUER: ${PUBLIC_DOMAIN}/auth/realms/ai-kb
       OIDC_CLIENT_ID: ai-kb-web
       VALKEY_URL: redis://valkey:6379/0
     depends_on:

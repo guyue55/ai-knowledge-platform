@@ -6,7 +6,7 @@ umask 077
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$ROOT_DIR/infra/docker-compose.yml"
 ENV_FILE="$ROOT_DIR/infra/.env"
-DRILL_DB="app_db_drill_verify"
+DRILL_DB="app_db_drill_${TS}_$$"
 TS="$(date +%Y%m%d_%H%M%S)"
 DUMP_FILE="/tmp/app_db_backup_${TS}.sql.gz"
 RESTORED_DUMP="/tmp/app_db_restored_${TS}.sql.gz"

@@ -149,6 +149,7 @@ export async function streamQA(
     question: string;
     top_k?: number;
     project_id?: string;
+    session_id?: string;
     history?: { role: string; content: string }[];
   },
   token: string | undefined,

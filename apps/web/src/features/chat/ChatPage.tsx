@@ -271,7 +271,12 @@ export function ChatPage({
 
     try {
       await streamQA(
-        { question: q, top_k: 5, ...(projectId ? { project_id: projectId } : {}), history },
+        {
+          question: q,
+          top_k: 5,
+          ...(projectId ? { project_id: projectId } : {}),
+          ...(sidForSave ? { session_id: sidForSave } : { history }),
+        },
         token,
         {
           onStatus: (status) => {

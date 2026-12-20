@@ -208,7 +208,7 @@ async def ingest_single(
             provenance=body.provenance,
             metadata=body.metadata,
         )
-    except AuthorizationError as exc:
+    except (AuthorizationError, PermissionError) as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
@@ -255,6 +255,7 @@ async def delete_ingested(
                 source_system=source_system,
                 external_id=external_id,
                 source_updated_at=source_updated_at,
+                allowed_project_ids=credential.allowed_project_ids,
             )
         return svc.delete_one(
             credential,
@@ -262,7 +263,7 @@ async def delete_ingested(
             external_id=external_id,
             source_updated_at=source_updated_at,
         )
-    except AuthorizationError as exc:
+    except (AuthorizationError, PermissionError) as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
 
 
@@ -291,6 +292,7 @@ async def update_ingested_acl(
                 external_id=external_id,
                 project_id=body.project_id,
                 folder_id=body.folder_id,
+                allowed_project_ids=credential.allowed_project_ids,
             )
             if live_fga is not None:
                 await live_fga.replace_document_tuples(
@@ -308,7 +310,7 @@ async def update_ingested_acl(
             project_id=body.project_id,
             folder_id=body.folder_id,
         )
-    except AuthorizationError as exc:
+    except (AuthorizationError, PermissionError) as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -341,7 +343,5 @@ async def get_ingest_job(
             "generation": job.generation,
             "status": job.status,
         }
-    except PermissionError as exc:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
-    except AuthorizationError as exc:
+    except (AuthorizationError, PermissionError) as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc

@@ -12,6 +12,8 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
+from shared_py.db.rls import tenant_transaction
+from sqlalchemy import text
 
 from api.authz.openfga_client import OpenFGAAuthzClient, VisibleContainers
 from api.domains.ingest.pg_repository import PgKnowledgeRepository
@@ -39,6 +41,7 @@ class QAQueryRequest(BaseModel):
     top_k: int = Field(default=5, ge=1, le=20)
     confidence_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
     project_id: str | None = None
+    session_id: str | None = Field(default=None, max_length=64)
     history: list[dict[str, str]] = Field(default_factory=list, max_length=8)
 
 
@@ -140,6 +143,57 @@ async def _retrieve_authorized(
             if not second.should_refuse and second.chunks:
                 return second
     return outcome
+
+
+async def _load_authorized_history(
+    sf: Any,
+    user: QAUser,
+    fga: OpenFGAAuthzClient,
+    session_id: str,
+) -> list[dict[str, str]]:
+    """从服务端会话记录重建最近对话历史，并按当前 OpenFGA 权限过滤掉任一来源失效的助手回答。"""
+    if sf is None:
+        return []
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        owner = (
+            await session.execute(
+                text("SELECT id FROM public.chat_sessions WHERE id = :sid AND user_id = :u"),
+                {"sid": session_id, "u": user.user_id},
+            )
+        ).first()
+        if not owner:
+            return []
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT role, content, citations FROM public.chat_messages "
+                    "WHERE session_id = :sid AND user_id = :u "
+                    "ORDER BY created_at DESC, id DESC LIMIT 8"
+                ),
+                {"sid": session_id, "u": user.user_id},
+            )
+        ).mappings().all()
+    rows = list(reversed(rows))
+    doc_ids = sorted(
+        {
+            str(c["document_id"])
+            for r in rows
+            if str(r["role"]) == "assistant"
+            for c in (r["citations"] or [])
+            if isinstance(c, dict) and c.get("document_id")
+        }
+    )
+    allowed_docs = await fga.batch_check_documents(user.user_id, doc_ids) if doc_ids else set()
+    safe_history: list[dict[str, str]] = []
+    for r in rows:
+        role = str(r["role"])
+        if role == "assistant":
+            raw_cits = [c for c in (r["citations"] or []) if isinstance(c, dict)]
+            if raw_cits and any(str(c.get("document_id", "")) not in allowed_docs for c in raw_cits):
+                # 只要任一引用来源已撤权，整轮历史不进入模型上下文
+                continue
+        safe_history.append({"role": role, "content": str(r["content"])})
+    return safe_history
 
 
 @router.post("/query")
@@ -308,11 +362,22 @@ async def stream_knowledge(
             session_factory=getattr(repo, "_session_factory", None),
         )
         final_model = "grounded-excerpt-fallback"
+        # 传 session_id 时一律由服务端按当前权限重建历史，杜绝浏览器持续打开时回传已撤权上下文
+        effective_history = (
+            await _load_authorized_history(
+                getattr(repo, "_session_factory", None),
+                user,
+                fga,
+                body.session_id,
+            )
+            if body.session_id
+            else body.history
+        )
         try:
             async for event_type, text_chunk, model_used in stream_grounded_events(
                 question=body.question,
                 citations=citations,
-                history=body.history,
+                history=effective_history,
                 config=model_cfgs["llm"],
             ):
                 final_model = model_used

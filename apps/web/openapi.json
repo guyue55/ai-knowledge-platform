@@ -3669,6 +3669,18 @@
             ],
             "title": "Project Id"
           },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
           "history": {
             "items": {
               "additionalProperties": {

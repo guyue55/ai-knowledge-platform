@@ -116,7 +116,11 @@ class PgKnowledgeRepository:
                     )
                 )
             else:
-                doc.project_id = project_id
+                if doc.project_id != project_id:
+                    raise PermissionError(
+                        f"Cross-project overwrite denied for {source_system}/{external_id}: "
+                        f"existing={doc.project_id}, requested={project_id}"
+                    )
                 doc.folder_id = folder_id
                 doc.title = title
                 doc.status = doc_status
@@ -377,6 +381,7 @@ class PgKnowledgeRepository:
         external_id: str,
         project_id: str,
         folder_id: str | None,
+        allowed_project_ids: frozenset[str] | None = None,
     ) -> dict[str, Any]:
         """在租户 RLS 事务内原子更新文档与切片的容器归属，返回旧/新归属供 OpenFGA 同步。"""
         async with tenant_transaction(self._session_factory, tenant_id) as session:
@@ -397,6 +402,10 @@ class PgKnowledgeRepository:
 
             old_project_id = doc.project_id
             old_folder_id = doc.folder_id
+            if allowed_project_ids is not None and old_project_id not in allowed_project_ids:
+                raise PermissionError(
+                    f"Credential lacks permission on source project {old_project_id}"
+                )
             doc.project_id = project_id
             doc.folder_id = folder_id
             await session.execute(
@@ -436,6 +445,7 @@ class PgKnowledgeRepository:
         source_system: str,
         external_id: str,
         source_updated_at: datetime,
+        allowed_project_ids: frozenset[str] | None = None,
     ) -> dict[str, Any]:
         """两段式墓碑删除：事务内即时逻辑致盲文档与切片，并写 Outbox 与审计日志。"""
         async with tenant_transaction(self._session_factory, tenant_id) as session:
@@ -452,6 +462,12 @@ class PgKnowledgeRepository:
                 return {"status": "deleted", "generation": 0}
             if source_updated_at < existing.source_updated_at:
                 return {"status": "skipped_stale", "generation": existing.generation}
+            if allowed_project_ids is not None:
+                cur_doc = await session.get(Document, existing.document_id)
+                if cur_doc is not None and cur_doc.project_id not in allowed_project_ids:
+                    raise PermissionError(
+                        f"Credential lacks delete permission on project {cur_doc.project_id}"
+                    )
 
             existing.status = "deleted"
             existing.source_updated_at = source_updated_at

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""校验仓库内所有版本声明文件保持一致，可选对照 Git Tag（如 v0.1.0）。"""
+"""校验仓库内所有版本声明、锁文件本地包、文档门户与发版日志保持一致。"""
 
 from __future__ import annotations
 
@@ -12,6 +12,27 @@ import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
+
+UV_LOCK_LOCAL_PACKAGES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("services/api/uv.lock", ("api-orchestrator", "shared-py")),
+    ("services/ingestion/uv.lock", ("ingestion-worker", "shared-py")),
+)
+
+SITE_VERSION_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("badge", r"Release v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)"),
+    (
+        "release-link",
+        r"/releases/tag/v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)",
+    ),
+    (
+        "ghcr-api",
+        r"ghcr\.io/guyue55/ai-knowledge-platform/api:([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)",
+    ),
+    (
+        "ghcr-web",
+        r"ghcr\.io/guyue55/ai-knowledge-platform/web:([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)",
+    ),
+)
 
 
 def collect_versions() -> dict[str, str]:
@@ -33,10 +54,40 @@ def collect_versions() -> dict[str, str]:
     main_text = (ROOT / main_rel).read_text(encoding="utf-8")
     match = re.search(r'FastAPI\([^)]*version="([^"]+)"', main_text)
     if not match:
-        raise SystemExit(f"未在 {main_rel} 中找到 FastAPI(..., version=\"...\") 声明")
+        raise SystemExit(f'未在 {main_rel} 中找到 FastAPI(..., version="...") 声明')
     versions[main_rel] = match.group(1)
 
+    for lock_rel, pkg_names in UV_LOCK_LOCAL_PACKAGES:
+        lock_data = tomllib.loads((ROOT / lock_rel).read_text(encoding="utf-8"))
+        by_name = {pkg["name"]: str(pkg["version"]) for pkg in lock_data.get("package", [])}
+        for name in pkg_names:
+            if name not in by_name:
+                raise SystemExit(f"未在 {lock_rel} 中找到本地包 {name}")
+            versions[f"{lock_rel}:{name}"] = by_name[name]
+
+    site_rel = "site/index.html"
+    site_text = (ROOT / site_rel).read_text(encoding="utf-8")
+    for label, pattern in SITE_VERSION_PATTERNS:
+        matches = set(re.findall(pattern, site_text))
+        if len(matches) != 1:
+            raise SystemExit(
+                f"{site_rel} 的 {label} 版本匹配异常（预期恰好 1 个值，实际: {sorted(matches)}）"
+            )
+        versions[f"{site_rel}:{label}"] = next(iter(matches))
+
     return versions
+
+
+def check_changelog_section(version: str) -> None:
+    changelog_path = ROOT / "CHANGELOG.md"
+    text = changelog_path.read_text(encoding="utf-8")
+    pattern = re.compile(
+        rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+        re.DOTALL | re.MULTILINE,
+    )
+    match = pattern.search(text)
+    if not match or not match.group(1).strip():
+        raise SystemExit(f"CHANGELOG.md 缺少非空的 [{version}] 章节")
 
 
 def main() -> int:
@@ -68,8 +119,9 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 1
+        check_changelog_section(expected)
 
-    print(f"VERSION_SYNC_OK: {current} ({len(versions)} files)")
+    print(f"VERSION_SYNC_OK: {current} ({len(versions)} targets)")
     return 0
 
 

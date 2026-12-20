@@ -35,27 +35,11 @@
 - **Git 提交规范**：提交信息使用中文，格式 `type(scope): 中文说明`，提交前至少运行 `git diff --check`。
 
 ## 4. 标准发版与发布流程（SemVer）
-详细说明见 [docs/releasing.md](docs/releasing.md)。用户要求“发布 / 发版”时，必须严格按以下顺序执行与核验：
+唯一权威手册见 [docs/releasing.md](docs/releasing.md)（避免多处文档漂移，**不再在本文复制细则**）。用户要求“发布 / 发版”时：
 
-1. **前置确认**：确认位于最新 `main`、工作区干净（`git status --short`），并确认目标版本号 `X.Y.Z`（不强制覆盖已发布的公开 Tag）。
-2. **同步更新全部版本声明（共 5 处 + 2 份锁文件）**：
-   - 5 处声明：`services/api/pyproject.toml`、`services/ingestion/pyproject.toml`、`packages/shared-py/pyproject.toml`、`apps/web/package.json`、`services/api/src/api/main.py`（`FastAPI(..., version="...")`）。
-   - 2 份锁文件中的本地 editable 包版本号（防 `uv sync --frozen` 失败）：`services/api/uv.lock`（`api-orchestrator`、`shared-py`）、`services/ingestion/uv.lock`（`ingestion-worker`、`shared-py`）。
-3. **更新日志与文档门户**：
-   - 更新 [CHANGELOG.md](CHANGELOG.md)，在 `[Unreleased]` 下新增 `[X.Y.Z] - YYYY-MM-DD` 章节（必须与真实提交对齐，不编造变更）；
-   - 更新 [site/index.html](site/index.html) 中的 `Release vX.Y.Z` 徽章、Release 链接与 `docker pull ...:X.Y.Z` 命令。
-4. **本地发版前门禁**：
-   - `python3 scripts/check-version-sync.py --tag vX.Y.Z`（须输出 `VERSION_SYNC_OK`）；
-   - `(cd services/api && uv lock --check --offline)` 与 `(cd services/ingestion && uv lock --check --offline)`；
-   - `git diff --check`；涉及代码变更时须同步通过 `./scripts/verify-all.sh`（后端 Ruff/pytest/16 处 RLS + 前端 `pnpm test`/`typecheck`/`build`）。
-5. **提交、打附注 Tag 并推送**：
-   - `git commit -m "chore(release): 发布 vX.Y.Z 版本并同步本地包锁文件版本号"`；
-   - `git tag -a vX.Y.Z -m "Release vX.Y.Z"`；
-   - `git push origin main && git push origin vX.Y.Z`。
-6. **远端全链路验收**：
-   - 等待并确认 GitHub Actions `Release`（`verify` + `publish-images` `api`/`web` + `create-release`）、`CI` 与 `Deploy Docs Portal (GitHub Pages)` 全部 `success`；
-   - 实测 `https://guyue55.github.io/ai-knowledge-platform/` 返回 `HTTP 200` 且已显示 `Release vX.Y.Z`；
-   - 交付时注明未做项（如 `services/ingestion` 重型 `docling` 镜像未自动构建、GHCR 包可见性需确认 Public）。
+1. 按 [docs/releasing.md](docs/releasing.md) 同步版本号、`uv.lock` 本地包、`site/index.html` 与 `CHANGELOG.md`；
+2. 必过自动门禁：`python3 scripts/check-version-sync.py --tag vX.Y.Z`（已自动强校验全部 13 处目标 + `CHANGELOG.md` 章节）及 `uv lock --check --offline`、`git diff --check`（代码变更同步跑 `./scripts/verify-all.sh`）；
+3. 提交、打附注 Tag `vX.Y.Z` 并推送 `main` + Tag，验收 `Release` / `CI` / `Deploy Docs Portal (GitHub Pages)` 全部 `success` 且线上 Pages 已更新。
 
 - **本地开发重启注意**：在沙箱内重启本地 `uvicorn` 可能注入 `HTTP_PROXY`，导致 `PyJWKClient` 请求 `127.0.0.1:8081` 报 `400` / 全站 `401`；启动时须排除代理（或设 `NO_PROXY=127.0.0.1,localhost`）。
 - **Keycloak 主题静态资源缓存**：`keycloak` 在 `start` 生产模式下对 CSS 下发 `max-age=2592000`（30 天强缓存），修改 `infra/keycloak/themes/ai-kb/` CSS 后须版本化文件名（如 `ai-kb-v3.css`）并重启 `keycloak` 容器生效。

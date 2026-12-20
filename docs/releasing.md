@@ -2,19 +2,23 @@
 
 本项目采用 [语义化版本（SemVer）](https://semver.org/lang/zh-CN/)，Git Tag 格式为 `vX.Y.Z`（预发布版本如 `v0.2.0-rc.1`）。
 
-## 一、需要保持版本一致的文件（共 5 处）
+## 一、需要保持版本一致的目标（脚本自动强校验）
 
-每次发版前，确保以下文件版本号完全一致，并可通过脚本自动校验：
+`scripts/check-version-sync.py` 已作为 CI 与 Release 的统一门禁，自动校验以下 **13 处**版本目标及 `CHANGELOG.md` 章节：
 
-1. `services/api/pyproject.toml`（`[project].version`）
-2. `services/ingestion/pyproject.toml`（`[project].version`）
-3. `packages/shared-py/pyproject.toml`（`[project].version`）
-4. `apps/web/package.json`（`"version"`）
-5. `services/api/src/api/main.py`（`FastAPI(..., version="...")`）
-
-同步更新锁文件中的本地包版本号（避免 `uv sync --frozen` 失败）：
-- `services/api/uv.lock`（`api-orchestrator`、`shared-py`）
-- `services/ingestion/uv.lock`（`ingestion-worker`、`shared-py`）
+1. **5 处核心声明**：
+   - `services/api/pyproject.toml`（`[project].version`）
+   - `services/ingestion/pyproject.toml`（`[project].version`）
+   - `packages/shared-py/pyproject.toml`（`[project].version`）
+   - `apps/web/package.json`（`"version"`）
+   - `services/api/src/api/main.py`（`FastAPI(..., version="...")`）
+2. **2 份锁文件中的 4 处本地 editable 包**（防 `uv sync --frozen` 失败）：
+   - `services/api/uv.lock`（`api-orchestrator`、`shared-py`）
+   - `services/ingestion/uv.lock`（`ingestion-worker`、`shared-py`）
+3. **文档门户 `site/index.html` 的 4 处版本引用**：
+   - `Release vX.Y.Z` 徽章、Release 下载链接、`ghcr.io/.../api:X.Y.Z`、`ghcr.io/.../web:X.Y.Z`
+4. **发版日志（传 `--tag` 时强校验）**：
+   - [CHANGELOG.md](../CHANGELOG.md) 必须包含非空的 `## [X.Y.Z]` 章节。
 
 校验命令：
 
@@ -30,33 +34,33 @@ python3 scripts/check-version-sync.py --tag vX.Y.Z
    git pull origin main
    git status --short
    ```
-2. **更新版本号与更新日志**：
-   - 将上述 5 处版本号更新为目标版本 `X.Y.Z`；
-   - 更新 [CHANGELOG.md](../CHANGELOG.md)，将 `[Unreleased]` 下本次变更归入 `[X.Y.Z] - YYYY-MM-DD`。
-3. **执行本地发版前全量门禁**：
+2. **同步更新版本目标与更新日志**：
+   - 更新上述 5 处声明、2 份 `uv.lock` 本地包与 `site/index.html` 为目标版本 `X.Y.Z`；
+   - 更新 [CHANGELOG.md](../CHANGELOG.md)，在 `[Unreleased]` 下新增 `[X.Y.Z] - YYYY-MM-DD` 章节（须与真实提交对齐，不编造变更）。
+3. **执行本地发版前门禁**：
    ```bash
    python3 scripts/check-version-sync.py --tag vX.Y.Z
-   ./scripts/verify-all.sh
+   (cd services/api && uv lock --check --offline)
+   (cd services/ingestion && uv lock --check --offline)
    git diff --check
+   # 涉及代码变更时须同时通过：
+   ./scripts/verify-all.sh
    ```
-4. **提交变更并推送到 `main`**（等待 GitHub Actions `CI` 变绿）：
+4. **提交变更、打附注 Tag 并推送**：
    ```bash
    git add -A
-   git commit -m "chore(release): 发布 vX.Y.Z 版本"
-   git push origin main
-   ```
-5. **创建带附注的 Git Tag 并推送，触发自动发布流水线**：
-   ```bash
+   git commit -m "chore(release): 发布 vX.Y.Z 版本并同步本地包锁文件版本号"
    git tag -a vX.Y.Z -m "Release vX.Y.Z"
-   git push origin vX.Y.Z
+   git push origin main && git push origin vX.Y.Z
    ```
-6. **确认 `.github/workflows/release.yml` 全部通过**：
-   - 版本一致性与 `vX.Y.Z` Tag 格式校验；
-   - 后端 Ruff / pytest / Alembic `16` 处 `FORCE RLS` / Cube Fail-Closed & 前端 Typecheck / Build；
-   - 构建并推送 Docker 镜像至 GHCR：
+5. **远端全链路验收**：
+   - 确认 GitHub Actions `Release`（`verify` + `publish-images` `api`/`web` + `create-release`）、`CI` 与 `Deploy Docs Portal (GitHub Pages)` 全部 `success`；
+   - 确认 GHCR 镜像已推送：
      - `ghcr.io/guyue55/ai-knowledge-platform/api:X.Y.Z`（及 `latest`，预发布除外）
      - `ghcr.io/guyue55/ai-knowledge-platform/web:X.Y.Z`（及 `latest`，预发布除外）
-   - 自动创建 GitHub Release 并生成变更说明（预发布 Tag 自动标记为 `Pre-release`）。
+   - 确认 GitHub Release 页面已生成且变更说明非空（预发布 Tag 自动标记为 `Pre-release`）；
+   - 实测 `https://guyue55.github.io/ai-knowledge-platform/`（及 `api.html`、`openapi.json`）返回 `HTTP 200` 且首页显示 `Release vX.Y.Z`；
+   - 交付时注明未做项（如 `services/ingestion` 重型 `docling` 镜像未自动构建、GHCR 包匿名可见性需在 Package 设置确认 Public）。
 
 ## 三、暂不自动构建的镜像
 

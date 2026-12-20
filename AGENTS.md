@@ -43,3 +43,15 @@
 
 - **本地开发重启注意**：在沙箱内重启本地 `uvicorn` 可能注入 `HTTP_PROXY`，导致 `PyJWKClient` 请求 `127.0.0.1:8081` 报 `400` / 全站 `401`；启动时须排除代理（或设 `NO_PROXY=127.0.0.1,localhost`）。
 - **Keycloak 主题静态资源缓存**：`keycloak` 在 `start` 生产模式下对 CSS 下发 `max-age=2592000`（30 天强缓存），修改 `infra/keycloak/themes/ai-kb/` CSS 后须版本化文件名（如 `ai-kb-v3.css`）并重启 `keycloak` 容器生效。
+
+## 5. 单机生产部署步骤与注意事项
+详细端口与镜像说明见 [docs/architecture/全栈版本锁定与Docker部署指南.md](docs/architecture/全栈版本锁定与Docker部署指南.md)。
+
+1. **生成随机密钥（禁止保留默认值）**：运行 `./scripts/gen-prod-env.sh` 生成 `infra/.env`（`chmod 600`，拒绝覆盖已有文件）；填写真实 HTTPS `PUBLIC_DOMAIN` / `APP_PUBLIC_ORIGIN`，并**单独安全备份 `MODEL_CONFIG_ENCRYPTION_KEY`**（丢失将无法解密库内已存模型 API Key）。
+2. **启动底座与初始化**：先起 `postgres`、`pgbouncer`、`valkey`、`rustfs`、`rustfs-init`、`openfga-migrate`、`openfga`、`keycloak`；再以 `app_migrator` + `DIRECT_DATABASE_URL` 执行 `alembic upgrade head`，运行 `scripts/publish-openfga-model.py` 回填 `OPENFGA_STORE_ID` / `OPENFGA_MODEL_ID`。
+3. **启动应用与网关层**：`APP_VERSION=<版本> docker compose --env-file infra/.env --profile gateway -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d`（须启用 `--profile gateway`，使 `agentgateway` 挂载 `config.prod.yaml` 并服务 `/mcp`）。
+4. **生产安全红线**：
+   - **严禁**在生产直接运行 `scripts/init-keycloak-realm.py`（硬编码测试账号 `alice`/`bob` 且开启 `directAccessGrantsEnabled: True`）；初始化 `master` realm 并创建独立管理员开启 MFA 后，建议按 Keycloak 26 官方建议移除 `KC_BOOTSTRAP_ADMIN_*`。
+   - **严禁**在生产执行 `docker compose down -v`（会直接清空 `postgres_data` / `rustfs_data` 等 Named Volume）；定期运行 `./scripts/backup-and-restore-drill.sh`（已涵盖 `app_db`、`openfga_db`、`keycloak_db` 导出与 RustFS SHA256 回档校验），并配合异机/云盘备份。
+   - **镜像健康检查兼容**：`api`/`web` `HEALTHCHECK` 与 `caddy: depends_on: service_healthy` 于 `v0.1.3` 之后合入；使用 GHCR 镜像跑新版 `docker-compose.prod.yml` 前须发版 `v0.1.4+` 或本地 `--build`。
+   - **严禁提交真实数据**：`evals/golden/real_*.jsonl` 已加入 `.gitignore`；任何 README/PR 截图必须来自纯虚构脱敏演示数据。

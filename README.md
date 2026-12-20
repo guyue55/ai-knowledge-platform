@@ -93,9 +93,12 @@ flowchart TB
 ### 1. 启动基础设施底座
 
 ```bash
+# 生产部署推荐：一键生成强随机密钥并设 chmod 600（拒绝覆盖已有 infra/.env）
+./scripts/gen-prod-env.sh
+
 cd infra
-cp .env.example .env
-# 按需修改 .env 中的密钥与各独立服务数据库密码
+# 本地开发也可直接复制模板：cp .env.example .env
+# 按需修改 .env 中的密钥、PUBLIC_DOMAIN 与各独立服务数据库密码
 
 # 默认启动 9 个核心服务（Caddy / PG17 / PgBouncer / Valkey / RustFS / Keycloak / OpenFGA）
 docker compose up -d

@@ -143,7 +143,18 @@ async def get_live_m2m_credential(
         )
     raw = os.environ.get("INGEST_M2M_KEYS", "").strip()
     if raw:
-        registry = json.loads(raw)
+        try:
+            registry = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Invalid INGEST_M2M_KEYS configuration",
+            ) from exc
+        if not isinstance(registry, dict):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Invalid INGEST_M2M_KEYS configuration",
+            )
         spec = registry.get(x_ingest_key)
         if spec:
             return IngestCredential(

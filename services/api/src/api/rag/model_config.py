@@ -130,7 +130,7 @@ def env_model_config(model_type: ModelType) -> ResolvedModelConfig:
             source="env" if base_url else "fallback",
         )
     base_url = os.environ.get("RERANK_BASE_URL", "").strip()
-    model_name = os.environ.get("RERANK_MODEL", "jinaai/jina-reranker-v2-base-multilingual").strip()
+    model_name = os.environ.get("RERANK_MODEL", "BAAI/bge-reranker-base").strip()
     api_key = os.environ.get("RERANK_API_KEY", "").strip()
     return ResolvedModelConfig(
         model_type="rerank",

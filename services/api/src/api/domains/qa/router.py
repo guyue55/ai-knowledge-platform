@@ -108,7 +108,10 @@ async def _retrieve_authorized(
         allowed_docs = await fga.batch_check_documents(user.user_id, candidate_doc_ids)
         # 安全红线：仅对通过 OpenFGA BatchCheck 裁决的授权正文执行可选外部 Rerank
         authorized_chunks = [c for c in coarse if c.document_id in allowed_docs]
-        rerank_top_n = max(1, int(os.environ.get("RERANK_TOP_N", "10")))
+        try:
+            rerank_top_n = max(1, int(os.environ.get("RERANK_TOP_N", "10")))
+        except ValueError:
+            rerank_top_n = 10
         rerank_pool = sorted(authorized_chunks, key=lambda c: c.base_score, reverse=True)[:rerank_top_n]
         rerank_map: dict[str, float] | None = None
         if rerank_pool:

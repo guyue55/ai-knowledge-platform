@@ -816,6 +816,7 @@ export function ChatPage({
             </div>
             <button
               type="button"
+              aria-label="关闭证据抽屉"
               onClick={() => setActiveCitation(null)}
               className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
             >
@@ -827,6 +828,11 @@ export function ChatPage({
               <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono font-medium text-indigo-700">
                 {formatAuthorityTier(activeCitation.authority_tier)}
               </span>
+              {activeCitation.document_version != null && (
+                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-slate-600">
+                  v{activeCitation.document_version}
+                </span>
+              )}
               <span className="font-mono text-slate-400 truncate">{activeCitation.document_id}</span>
             </div>
             <WorkspaceDocumentLink documentId={activeCitation.document_id} chunkId={activeCitation.chunk_id} onOpen={onOpenDocument}

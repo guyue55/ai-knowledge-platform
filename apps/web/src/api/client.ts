@@ -3,6 +3,7 @@
 export interface Citation {
   document_id: string;
   chunk_id: string;
+  document_version?: number;
   authority_tier: string;
   source_url: string;
   snippet: string;

@@ -34,6 +34,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'ingest:discarded': '跳过无关内容',
   'ingest:failed': '文档入库失败',
   'model:config_update': '更新模型配置',
+  'model:reindex': '重建向量索引',
 };
 
 const RESOURCE_TYPE_LABELS: Record<string, string> = {
@@ -43,6 +44,7 @@ const RESOURCE_TYPE_LABELS: Record<string, string> = {
   tenant_member: '空间成员',
   ingest_credential: '接入凭据',
   model_config: '模型配置',
+  embedding_index: '向量索引',
 };
 
 const RELATION_LABELS: Record<string, string> = {

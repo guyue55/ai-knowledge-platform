@@ -112,7 +112,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
         type: 'category',
         data: items.map((s) => {
           const text = formatAnalyticsLabel(data.metric, s.label);
-          return text.length > 26 ? `${text.slice(0, 26)}…` : text;
+          return text.length > 28 ? `${text.slice(0, 14)}…${text.slice(-12)}` : text;
         }),
         axisLabel: { color: '#334155', fontSize: 12 },
       },
@@ -160,7 +160,9 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
       {/* KPI 卡片 */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-xs text-slate-500">当前范围知识总记录</div>
+          <div className="text-xs text-slate-500">
+            {metric === 'by_status' ? '当前范围入库状态记录（含已忽略/已删除）' : '当前范围有效知识总数'}
+          </div>
           <div className="mt-1 text-2xl font-bold text-slate-900">{data?.total_records ?? '—'}</div>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">

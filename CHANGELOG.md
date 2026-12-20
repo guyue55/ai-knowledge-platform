@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-21
+
+### Agent Skill 与文档门户完善
+- **新增标准 Agent Skill（`skills/ai-knowledge-platform/SKILL.md`）**：遵循 `agentskills.io` 开放规范与安全最小权限原则，支持 `npx skills add guyue55/ai-knowledge-platform` 一键发现及发链接直用，涵盖部署、`/api/v1/ready` 校验、4 个只读 MCP 工具、通用推送 API 与三库回档演练。
+- **版本一致性门禁扩展至 15 处**：`scripts/check-version-sync.py` 纳入 `SKILL.md` 的 `metadata.version` 与 `APP_VERSION=...` 强校验。
+- **说明与门户文档同步**：更新 `README.md`、`site/index.html`、`AGENTS.md` 与 `docs/deployment-routes-gcp.md`（修正 `17 处 FORCE RLS`、`0001–0013`、补充 `SKILL.md` 入口与 `gen-prod-env.sh` 推荐步骤）。
+
 ## [0.1.8] - 2026-12-21
 
 ### 并发一致性与多协议问答加固

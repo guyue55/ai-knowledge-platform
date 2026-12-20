@@ -185,7 +185,7 @@ async def synthesize_grounded_answer(
                             "model": cfg.model_name,
                             "system": system_msg,
                             "temperature": 0.1,
-                            "max_tokens": 800,
+                            "max_tokens": 2048,
                             "messages": user_msgs,
                         },
                     )
@@ -205,7 +205,7 @@ async def synthesize_grounded_answer(
                     resp = await client.post(
                         f"{cfg.base_url.rstrip('/')}/chat/completions",
                         headers=headers,
-                        json={"model": cfg.model_name, "temperature": 0.1, "max_tokens": 800, "messages": messages},
+                        json={"model": cfg.model_name, "temperature": 0.1, "max_tokens": 2048, "messages": messages},
                     )
                     resp.raise_for_status()
                     content = resp.json()["choices"][0]["message"]["content"]
@@ -276,7 +276,7 @@ async def stream_grounded_events(
                     json={
                         "model": cfg.model_name,
                         "temperature": 0.1,
-                        "max_tokens": 800,
+                        "max_tokens": 2048,
                         "stream": True,
                         "messages": messages,
                     },

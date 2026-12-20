@@ -533,6 +533,13 @@ export function ChatPage({
                 </div>
               </div>
             ) : (
+              (() => {
+                const isStreamingTurn =
+                  loading &&
+                  !t.elapsedMs &&
+                  !t.qa?.model_used?.startsWith('policy') &&
+                  t.id === turns[turns.length - 1]?.id;
+                return (
               <div key={t.id} className="flex justify-start">
                 <div
                   className={`max-w-[88%] rounded-2xl rounded-tl-sm border p-4 text-sm shadow-sm ${
@@ -542,7 +549,6 @@ export function ChatPage({
                   }`}
                 >
                   {t.steps && t.steps.length > 0 && (() => {
-                    const isStreamingTurn = loading && !t.elapsedMs && !t.qa?.model_used?.startsWith('policy') && t.id === turns[turns.length - 1]?.id;
                     const isOpen = expandedSteps[t.id] ?? isStreamingTurn;
                     const lastStep = t.steps[t.steps.length - 1];
                     const sources = t.steps.flatMap((s) => s.sources ?? []);
@@ -553,7 +559,7 @@ export function ChatPage({
                           ? `${(t.elapsedMs / 1000).toFixed(1)}s`
                           : '';
                     const summaryText = isStreamingTurn
-                      ? lastStep.label
+                      ? (isOpen ? '思考与检索中…' : lastStep.label)
                       : `${t.qa?.refused ? '已完成检索 · 安全拒答' : `已完成检索 · 命中 ${t.qa?.citations.length ?? 0} 条依据`}${
                           timingLabel ? ` · ${timingLabel}` : ''
                         }`;
@@ -662,7 +668,7 @@ export function ChatPage({
                     </div>
                   )}
 
-                  {t.qa && (
+                  {t.qa && !isStreamingTurn && (
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
                       <span className="font-mono">
                         {t.qa.model_used === 'history'
@@ -736,10 +742,12 @@ export function ChatPage({
                   )}
                 </div>
               </div>
+                );
+              })()
             )
           )}
 
-          {loading && (
+          {loading && !(turns[turns.length - 1]?.role === 'assistant' && turns[turns.length - 1]?.steps?.length) && (
             <div className="flex items-center gap-2 text-xs text-slate-500 px-2">
               <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-indigo-500" />
               正在检索授权知识并生成回答…
@@ -827,8 +835,8 @@ export function ChatPage({
                 {activeCitation.source_url}
               </a>
             )}
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 whitespace-pre-wrap leading-relaxed text-slate-700">
-              {activeCitation.snippet}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 leading-relaxed text-slate-700">
+              <SimpleMarkdown content={activeCitation.snippet} />
             </div>
           </div>
         </aside>

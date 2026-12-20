@@ -164,7 +164,7 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
           <div className="mt-1 text-2xl font-bold text-slate-900">{data?.total_records ?? '—'}</div>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-xs text-slate-500">当前维度有效分组</div>
+          <div className="text-xs text-slate-500">当前维度有效分组（图表与明细展示 Top 15）</div>
           <div className="mt-1 text-2xl font-bold text-slate-900">{data?.series.length ?? '—'}</div>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">

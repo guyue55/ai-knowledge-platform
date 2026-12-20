@@ -6,7 +6,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from shared_py.db.rls import tenant_transaction
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.auth.jwt import VerifiedUser
@@ -46,7 +46,12 @@ async def list_reviews(
     if not proj_ids and not folder_ids:
         return {"items": []}
     async with tenant_transaction(sf, user.tenant_id) as session:
-        # 先按可见容器与可选状态粗筛再 LIMIT，避免较早的可见待审项被 50 条不可见记录挤出
+        # 使用 or_() 组合实际存在的容器条件，避免仅目录权限时 False | Expr 触发 TypeError(500)
+        container_clauses = []
+        if proj_ids:
+            container_clauses.append(Document.project_id.in_(proj_ids))
+        if folder_ids:
+            container_clauses.append(Document.folder_id.in_(folder_ids))
         stmt = (
             select(KnowledgeReview)
             .join(
@@ -56,16 +61,15 @@ async def list_reviews(
             )
             .where(
                 KnowledgeReview.tenant_id == user.tenant_id,
-                (
-                    (Document.project_id.in_(proj_ids) if proj_ids else False)
-                    | (Document.folder_id.in_(folder_ids) if folder_ids else False)
-                ),
+                or_(*container_clauses),
             )
         )
         if review_status:
             stmt = stmt.where(KnowledgeReview.status == review_status)
         rows = (
-            await session.execute(stmt.order_by(KnowledgeReview.created_at.desc()).limit(50))
+            await session.execute(
+                stmt.order_by(KnowledgeReview.created_at.desc(), KnowledgeReview.id.desc()).limit(50)
+            )
         ).scalars().all()
         candidate_doc_ids = list({r.document_id for r in rows})
         allowed_docs = await fga.batch_check_documents(user.user_id, candidate_doc_ids)
@@ -119,13 +123,22 @@ async def approve_review(
                 detail="Rejected review cannot be approved; submit a new candidate version",
             )
         doc = await session.get(Document, rev.document_id, with_for_update=True)
-        if doc is not None and doc.tenant_id == user.tenant_id:
-            if rev.candidate_generation != doc.current_version:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Candidate version no longer matches current document version",
-                )
-            doc.authority_tier = "curated"
+        if doc is None or doc.tenant_id != user.tenant_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Candidate document not found",
+            )
+        if doc.status != "active":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Candidate document is no longer active and cannot be approved",
+            )
+        if rev.candidate_generation != doc.current_version:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Candidate version no longer matches current document version",
+            )
+        doc.authority_tier = "curated"
         rev.status = "approved"
         rev.reviewer_id = user.user_id
         rev.reviewed_at = datetime.now(UTC)
@@ -139,12 +152,17 @@ async def approve_review(
             .values(authority_tier="curated")
         )
 
-        # 若审核单标记了冲突旧文档 ID，批准后自动将旧文档置为 superseded_by 退出检索
+        # 若审核单标记了冲突旧文档 ID，锁定并仅在旧文档仍为 active 时置为 superseded_by
         superseded_doc_id: str | None = None
         match = re.search(r"\b(doc_[a-f0-9]+)\b", rev.reason or "")
         if match and match.group(1) != rev.document_id:
-            old_doc = await session.get(Document, match.group(1))
-            if old_doc is not None and old_doc.tenant_id == user.tenant_id and old_doc.superseded_by is None:
+            old_doc = await session.get(Document, match.group(1), with_for_update=True)
+            if (
+                old_doc is not None
+                and old_doc.tenant_id == user.tenant_id
+                and old_doc.status == "active"
+                and old_doc.superseded_by is None
+            ):
                 old_doc.superseded_by = rev.document_id
                 superseded_doc_id = old_doc.id
 

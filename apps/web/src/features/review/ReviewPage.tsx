@@ -16,7 +16,8 @@ export function ReviewPage({ token }: { token: string | undefined }) {
     if (!token) return;
     const controller = new AbortController();
     setLoadStatus('loading');
-    void apiJson<{ items: ReviewItem[] }>('/api/v1/reviews', token, { signal: controller.signal })
+    const query = filter === 'all' ? '' : `?review_status=${encodeURIComponent(filter)}`;
+    void apiJson<{ items: ReviewItem[] }>(`/api/v1/reviews${query}`, token, { signal: controller.signal })
       .then((res) => {
         if (controller.signal.aborted) return;
         setItems(res.items);
@@ -24,7 +25,7 @@ export function ReviewPage({ token }: { token: string | undefined }) {
       })
       .catch(() => { if (!controller.signal.aborted) setLoadStatus('error'); });
     return () => controller.abort();
-  }, [token, refresh]);
+  }, [token, refresh, filter]);
 
   const act = async (id: string, action: 'approve' | 'reject') => {
     if (busy || !token) return;

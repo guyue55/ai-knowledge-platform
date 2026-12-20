@@ -255,12 +255,21 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
             if "FROM public.chat_sessions" in sql:
                 return _FakeQaResult(owner=("cs_1",))
             if "FROM public.documents d" in sql:
+                assert "d.superseded_by IS NULL" in sql
                 ids = list((params or {}).get("ids") or [])
                 return _FakeQaResult(
                     rows=[
                         (doc_id, 2)
                         for doc_id in ids
                         if doc_id != "doc_deleted"
+                    ]
+                )
+            if "FROM public.document_chunks" in sql:
+                cids = list((params or {}).get("cids") or [])
+                return _FakeQaResult(
+                    rows=[
+                        (cid, 2 if cid == "chk_v2" else 1)
+                        for cid in cids
                     ]
                 )
             now = datetime.now(UTC)
@@ -279,7 +288,7 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                         "role": "assistant",
                         "content": "混合引用正文",
                         "citations": [
-                            {"document_id": "doc_ok", "snippet": "ok"},
+                            {"document_id": "doc_ok", "document_version": 2, "snippet": "ok"},
                             {"document_id": "doc_secret", "snippet": "secret"},
                         ],
                         "trace_id": "tr_2",
@@ -289,7 +298,7 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                         "id": "m3",
                         "role": "assistant",
                         "content": "全授权正文",
-                        "citations": [{"document_id": "doc_ok", "snippet": "ok"}],
+                        "citations": [{"document_id": "doc_ok", "document_version": 2, "snippet": "ok"}],
                         "trace_id": "tr_3",
                         "created_at": now,
                     },
@@ -319,6 +328,22 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                             {"document_id": "doc_ok", "document_version": 2, "snippet": "v2"}
                         ],
                         "trace_id": "tr_6",
+                        "created_at": now,
+                    },
+                    {
+                        "id": "m7",
+                        "role": "assistant",
+                        "content": "旧引用经切片回溯有效正文",
+                        "citations": [{"document_id": "doc_ok", "chunk_id": "chk_v2", "snippet": "v2"}],
+                        "trace_id": "tr_7",
+                        "created_at": now,
+                    },
+                    {
+                        "id": "m8",
+                        "role": "assistant",
+                        "content": "无法确定版本的旧引用正文",
+                        "citations": [{"document_id": "doc_ok", "snippet": "unknown"}],
+                        "trace_id": "tr_8",
                         "created_at": now,
                     },
                 ]
@@ -361,22 +386,64 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
     assert "旧版本被替代正文" not in msgs[4]["content"]
     assert msgs[5]["redacted"] is False
     assert msgs[5]["content"] == "当前版本匹配正文"
+    # 缺 document_version 的旧引用：可经 chunk_id 回溯到当前版本时保留，否则 fail-closed 遮蔽
+    assert msgs[6]["redacted"] is False
+    assert msgs[6]["content"] == "旧引用经切片回溯有效正文"
+    assert msgs[7]["redacted"] is True
+    assert "无法确定版本的旧引用正文" not in msgs[7]["content"]
 
 
 def test_ready_endpoint_distinguishes_ok_and_degraded(monkeypatch: Any) -> None:
     from api.main import app as main_app
 
+    # 缺数据库与 OpenFGA 配置时必须 fail-closed 返回 503
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("OPENFGA_API_URL", raising=False)
     monkeypatch.delenv("OPENFGA_STORE_ID", raising=False)
+    monkeypatch.delenv("OPENFGA_MODEL_ID", raising=False)
     client = TestClient(main_app)
-    r_ok = client.get("/api/v1/ready")
-    assert r_ok.status_code == 200
-    assert r_ok.json()["status"] == "ready"
+    r_unconf = client.get("/api/v1/ready")
+    assert r_unconf.status_code == 503
+    assert r_unconf.json()["status"] == "degraded"
+    assert r_unconf.json()["checks"]["postgres"]["error"] == "unconfigured"
+    assert r_unconf.json()["checks"]["openfga"]["error"] == "unconfigured"
 
+    # 缺模型 ID 或不可达时也必须返回 503
     monkeypatch.setenv("OPENFGA_API_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("OPENFGA_STORE_ID", "store_test")
+    monkeypatch.setenv("OPENFGA_MODEL_ID", "model_test")
     r_deg = client.get("/api/v1/ready")
     assert r_deg.status_code == 503
     assert r_deg.json()["status"] == "degraded"
     assert r_deg.json()["checks"]["openfga"]["ok"] is False
+
+
+def test_openfga_write_document_tuples_is_idempotent() -> None:
+    import asyncio
+    import json
+
+    import httpx
+
+    from api.authz.openfga_client import OpenFGAAuthzClient
+
+    captured: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json={})
+
+    client = OpenFGAAuthzClient(
+        api_url="http://fga.test",
+        store_id="store_1",
+        authorization_model_id="model_1",
+        preshared_key="secret",
+        transport=httpx.MockTransport(handler),
+    )
+    asyncio.run(
+        client.write_document_tuples(
+            document_id="doc_1", project_id="proj_1", folder_id="fld_1"
+        )
+    )
+    assert len(captured) == 1
+    assert captured[0]["writes"]["on_duplicate"] == "ignore"
+    assert len(captured[0]["writes"]["tuple_keys"]) == 2

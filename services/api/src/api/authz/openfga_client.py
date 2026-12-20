@@ -130,7 +130,8 @@ class OpenFGAAuthzClient:
             f"/stores/{self._store_id}/write",
             {
                 "authorization_model_id": self._model_id,
-                "writes": {"tuple_keys": tuples},
+                # 幂等写入：增量更新重复关系直接忽略，缺失关系仍补齐，真实鉴权/模型错误照常抛出
+                "writes": {"tuple_keys": tuples, "on_duplicate": "ignore"},
             },
         )
 

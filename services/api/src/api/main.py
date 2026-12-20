@@ -119,11 +119,12 @@ def health() -> dict[str, str]:
 
 @app.get("/api/v1/ready")
 async def ready() -> dict[str, Any]:
-    """依赖就绪检查（Readiness）：核对数据库连通性、迁移版本及 OpenFGA store 可达性。"""
+    """依赖就绪检查（Readiness）：强校验必需配置、期望迁移版本及锁定的 OpenFGA store/model 可达性。"""
     import httpx
     from fastapi.responses import JSONResponse
     from sqlalchemy import text
 
+    expected_head = os.environ.get("EXPECTED_ALEMBIC_VERSION", "0013_ingest_tombstones")
     checks: dict[str, Any] = {}
     ok = True
 
@@ -135,32 +136,57 @@ async def ready() -> dict[str, Any]:
                 ver_row = (
                     await session.execute(text("SELECT version_num FROM public.alembic_version LIMIT 1"))
                 ).first()
-            checks["postgres"] = {"ok": True, "alembic_version": str(ver_row[0]) if ver_row else None}
+            current_ver = str(ver_row[0]) if ver_row else None
+            mig_ok = current_ver == expected_head
+            if not mig_ok:
+                ok = False
+            checks["postgres"] = {
+                "ok": mig_ok,
+                "alembic_version": current_ver,
+                "expected_version": expected_head,
+            }
         except Exception as exc:  # noqa: BLE001
             ok = False
             checks["postgres"] = {"ok": False, "error": type(exc).__name__}
     else:
-        checks["postgres"] = {"ok": True, "mode": "unconfigured"}
+        ok = False
+        checks["postgres"] = {"ok": False, "error": "unconfigured"}
 
     fga_url = os.environ.get("OPENFGA_API_URL", "").rstrip("/")
     fga_store = os.environ.get("OPENFGA_STORE_ID", "")
-    if fga_url and fga_store:
+    fga_model = os.environ.get("OPENFGA_MODEL_ID", "")
+    if fga_url and fga_store and fga_model:
         try:
             headers: dict[str, str] = {}
             psk = os.environ.get("OPENFGA_PRESHARED_KEYS", "").split(",")[0].strip()
             if psk:
                 headers["Authorization"] = f"Bearer {psk}"
             async with httpx.AsyncClient(timeout=2.0) as client:
-                resp = await client.get(f"{fga_url}/stores/{fga_store}", headers=headers)
-            fga_ok = resp.status_code == 200
+                store_resp = await client.get(f"{fga_url}/stores/{fga_store}", headers=headers)
+                model_resp = (
+                    await client.get(
+                        f"{fga_url}/stores/{fga_store}/authorization-models/{fga_model}",
+                        headers=headers,
+                    )
+                    if store_resp.status_code == 200
+                    else None
+                )
+            store_ok = store_resp.status_code == 200
+            model_ok = model_resp is not None and model_resp.status_code == 200
+            fga_ok = store_ok and model_ok
             if not fga_ok:
                 ok = False
-            checks["openfga"] = {"ok": fga_ok, "status_code": resp.status_code}
+            checks["openfga"] = {
+                "ok": fga_ok,
+                "store_status_code": store_resp.status_code,
+                "model_status_code": model_resp.status_code if model_resp is not None else None,
+            }
         except Exception as exc:  # noqa: BLE001
             ok = False
             checks["openfga"] = {"ok": False, "error": type(exc).__name__}
     else:
-        checks["openfga"] = {"ok": True, "mode": "unconfigured"}
+        ok = False
+        checks["openfga"] = {"ok": False, "error": "unconfigured"}
 
     payload = {"status": "ready" if ok else "degraded", "checks": checks}
     if not ok:

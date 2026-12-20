@@ -150,7 +150,7 @@ async def _filter_published_documents(
     tenant_id: str,
     doc_ids: list[str],
 ) -> dict[str, int]:
-    """返回仍处于 active 且当前版本未被 pending/rejected 审核拦截的文档 ID -> current_version 映射。"""
+    """返回仍处于 active、未被替代且当前版本未被 pending/rejected 审核拦截的文档 ID -> current_version 映射。"""
     if sf is None or not doc_ids:
         return {}
     async with tenant_transaction(sf, tenant_id) as session:
@@ -161,6 +161,7 @@ async def _filter_published_documents(
                     "WHERE d.tenant_id = :t "
                     "  AND d.id = ANY(CAST(:ids AS text[])) "
                     "  AND d.status = 'active' "
+                    "  AND d.superseded_by IS NULL "
                     "  AND NOT EXISTS ("
                     "    SELECT 1 FROM public.knowledge_reviews kr "
                     "    WHERE kr.tenant_id = d.tenant_id "
@@ -175,18 +176,50 @@ async def _filter_published_documents(
     return {str(r[0]): int(r[1]) if len(r) > 1 and r[1] is not None else 1 for r in rows}
 
 
-def _is_citation_valid(citation: dict[str, Any], valid_doc_versions: dict[str, int]) -> bool:
-    """校验引用文档仍可读、仍发布；若引用携带 document_version，还须与当前版本一致。"""
+async def _load_chunk_versions(
+    sf: Any,
+    tenant_id: str,
+    chunk_ids: list[str],
+) -> dict[str, int]:
+    """查询旧引用中 chunk_id 对应的生效切片版本号，用于回溯校验来源版本。"""
+    if sf is None or not chunk_ids:
+        return {}
+    async with tenant_transaction(sf, tenant_id) as session:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT id, document_version FROM public.document_chunks "
+                    "WHERE tenant_id = :t "
+                    "  AND id = ANY(CAST(:cids AS text[])) "
+                    "  AND status = 'active'"
+                ),
+                {"t": tenant_id, "cids": chunk_ids},
+            )
+        ).all()
+    return {str(r[0]): int(r[1]) for r in rows if r[1] is not None}
+
+
+def _is_citation_valid(
+    citation: dict[str, Any],
+    valid_doc_versions: dict[str, int],
+    chunk_versions: dict[str, int] | None = None,
+) -> bool:
+    """校验引用文档仍可读、仍发布且未被替代；优先比对 document_version，缺失时经 chunk_id 回溯，无法确定则 fail-closed。"""
     doc_id = str(citation.get("document_id", ""))
     if doc_id not in valid_doc_versions:
         return False
+    expected_ver = valid_doc_versions[doc_id]
     cit_ver = citation.get("document_version")
-    if cit_ver is None:
-        return True
-    try:
-        return int(cit_ver) == valid_doc_versions[doc_id]
-    except (TypeError, ValueError):
-        return False
+    if cit_ver is not None:
+        try:
+            return int(cit_ver) == expected_ver
+        except (TypeError, ValueError):
+            return False
+    chunk_id = citation.get("chunk_id")
+    if chunk_id and chunk_versions is not None:
+        resolved = chunk_versions.get(str(chunk_id))
+        return resolved is not None and resolved == expected_ver
+    return False
 
 
 async def _load_authorized_history(
@@ -233,13 +266,32 @@ async def _load_authorized_history(
         if allowed_docs
         else {}
     )
+    legacy_chunk_ids = sorted(
+        {
+            str(c["chunk_id"])
+            for r in rows
+            if str(r["role"]) == "assistant"
+            for c in (r["citations"] or [])
+            if isinstance(c, dict)
+            and c.get("document_version") is None
+            and c.get("chunk_id")
+            and str(c.get("document_id", "")) in published_versions
+        }
+    )
+    chunk_versions = (
+        await _load_chunk_versions(sf, user.tenant_id, legacy_chunk_ids)
+        if legacy_chunk_ids
+        else {}
+    )
     safe_history: list[dict[str, str]] = []
     for r in rows:
         role = str(r["role"])
         if role == "assistant":
             raw_cits = [c for c in (r["citations"] or []) if isinstance(c, dict)]
-            if raw_cits and any(not _is_citation_valid(c, published_versions) for c in raw_cits):
-                # 只要任一引用来源已撤权、下线或版本已替代，整轮历史不进入模型上下文
+            if raw_cits and any(
+                not _is_citation_valid(c, published_versions, chunk_versions) for c in raw_cits
+            ):
+                # 只要任一引用来源已撤权、下线、被替代或版本无法确认，整轮历史不进入模型上下文
                 continue
         safe_history.append({"role": role, "content": str(r["content"])})
     return safe_history
@@ -620,17 +672,36 @@ async def list_chat_messages(
         if allowed_docs
         else {}
     )
+    legacy_chunk_ids = sorted(
+        {
+            str(c["chunk_id"])
+            for r in rows
+            if str(r["role"]) == "assistant"
+            for c in (r["citations"] or [])
+            if isinstance(c, dict)
+            and c.get("document_version") is None
+            and c.get("chunk_id")
+            and str(c.get("document_id", "")) in valid_versions
+        }
+    )
+    chunk_versions = (
+        await _load_chunk_versions(sf, user.tenant_id, legacy_chunk_ids)
+        if legacy_chunk_ids
+        else {}
+    )
 
     messages: list[dict[str, Any]] = []
     for r in rows:
         role = str(r["role"])
         raw_cits = [c for c in (r["citations"] or []) if isinstance(c, dict)]
         if role == "assistant" and raw_cits:
-            visible_cits = [c for c in raw_cits if _is_citation_valid(c, valid_versions)]
-            # 任一引用文档被撤权、下线或版本已替代即整条遮蔽，避免剩余正文间接泄露失效来源信息
+            visible_cits = [
+                c for c in raw_cits if _is_citation_valid(c, valid_versions, chunk_versions)
+            ]
+            # 任一引用文档被撤权、下线、被替代或来源版本待确认即整条遮蔽，避免剩余正文泄露失效来源信息
             redacted = len(visible_cits) < len(raw_cits)
             content = (
-                "该历史回答引用的知识文档当前无访问权限、已下线或版本已更新，内容已隐藏。"
+                "该历史回答引用的知识文档当前无访问权限、已下线或来源版本待确认，内容已隐藏。"
                 if redacted
                 else str(r["content"])
             )

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ShieldAlert, XCircle } from 'lucide-react';
 import { apiJson, type ReviewItem } from '../../api/client';
 import { InlineNotice, StatusBadge } from '../../components/ui/Primitives';
@@ -14,9 +14,11 @@ export function ReviewPage({ token }: { token: string | undefined }) {
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+  const loadGenRef = useRef(0);
 
   useEffect(() => {
     if (!token) return;
+    const gen = ++loadGenRef.current;
     const controller = new AbortController();
     setLoadStatus('loading');
     setNextCursor(null);
@@ -28,18 +30,19 @@ export function ReviewPage({ token }: { token: string | undefined }) {
       { signal: controller.signal }
     )
       .then((res) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || gen !== loadGenRef.current) return;
         setItems(res.items);
         setNextCursor(res.next_cursor ?? null);
         setHasMore(Boolean(res.has_more));
         setLoadStatus('ready');
       })
-      .catch(() => { if (!controller.signal.aborted) setLoadStatus('error'); });
+      .catch(() => { if (!controller.signal.aborted && gen === loadGenRef.current) setLoadStatus('error'); });
     return () => controller.abort();
   }, [token, refresh, filter]);
 
   const loadMore = async () => {
     if (!token || !nextCursor || loadingMore) return;
+    const gen = loadGenRef.current;
     setLoadingMore(true);
     try {
       const params = new URLSearchParams({ cursor: nextCursor });
@@ -48,6 +51,7 @@ export function ReviewPage({ token }: { token: string | undefined }) {
         `/api/v1/reviews?${params.toString()}`,
         token
       );
+      if (gen !== loadGenRef.current) return;
       setItems((prev) => {
         const seen = new Set(prev.map((x) => x.id));
         return [...prev, ...res.items.filter((x) => !seen.has(x.id))];
@@ -55,9 +59,9 @@ export function ReviewPage({ token }: { token: string | undefined }) {
       setNextCursor(res.next_cursor ?? null);
       setHasMore(Boolean(res.has_more));
     } catch {
-      setActionError('加载更多审核记录失败，请稍后重试。');
+      if (gen === loadGenRef.current) setActionError('加载更多审核记录失败，请稍后重试。');
     } finally {
-      setLoadingMore(false);
+      if (gen === loadGenRef.current) setLoadingMore(false);
     }
   };
 
@@ -183,18 +187,18 @@ export function ReviewPage({ token }: { token: string | undefined }) {
               )}
             </div>
           ))}
-          {hasMore && (
-            <div className="flex justify-center pt-2">
-              <button
-                type="button"
-                disabled={loadingMore}
-                onClick={() => void loadMore()}
-                className="rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                {loadingMore ? '加载中…' : '加载更多'}
-              </button>
-            </div>
-          )}
+        </div>
+      )}
+      {hasMore && loadStatus !== 'error' && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={() => void loadMore()}
+            className="rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {loadingMore ? '加载中…' : '加载更多'}
+          </button>
         </div>
       )}
     </div>

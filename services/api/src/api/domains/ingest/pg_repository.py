@@ -82,8 +82,7 @@ class PgKnowledgeRepository:
                     source_updated_at < existing.source_updated_at
                     or (
                         source_updated_at == existing.source_updated_at
-                        and existing.content_hash == content_hash
-                        and existing.status != "deleted"
+                        and (existing.status == "deleted" or existing.content_hash == content_hash)
                     )
                 )
                 if is_stale:
@@ -133,6 +132,7 @@ class PgKnowledgeRepository:
             )
 
             doc = await session.get(Document, doc_id)
+            effective_folder_id = folder_id
             if doc is None:
                 session.add(
                     Document(
@@ -159,8 +159,8 @@ class PgKnowledgeRepository:
                         f"Version conflict for {doc.id}: expected={expected_version}, current={doc.current_version}"
                     )
                 # 外部普通 upsert 保留既有目录归属（目录变更须走显式 ACL 迁移）
-                if preserve_source_clock:
-                    doc.folder_id = folder_id
+                effective_folder_id = folder_id if preserve_source_clock else doc.folder_id
+                doc.folder_id = effective_folder_id
                 doc.title = title
                 doc.status = doc_status
                 doc.authority_tier = authority_tier
@@ -250,7 +250,7 @@ class PgKnowledgeRepository:
                             document_id=doc_id,
                             document_version=next_gen,
                             project_id=project_id,
-                            folder_id=folder_id,
+                            folder_id=effective_folder_id,
                             ordinal=chunk_ord,
                             heading_path=heading_path,
                             content=piece,
@@ -308,7 +308,7 @@ class PgKnowledgeRepository:
                     payload={
                         "action": "sync_document_acl",
                         "project_id": project_id,
-                        "folder_id": folder_id,
+                        "folder_id": effective_folder_id,
                         "generation": next_gen,
                     },
                 )
@@ -327,6 +327,7 @@ class PgKnowledgeRepository:
                 "status": prepared_status,
                 "job_id": job_id,
                 "document_id": doc_id,
+                "folder_id": effective_folder_id,
                 "generation": next_gen,
                 "chunk_count": len(prepared_chunks) if prepared_status == "indexed" else 0,
             }

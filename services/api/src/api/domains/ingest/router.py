@@ -189,7 +189,7 @@ async def ingest_single(
                 await live_fga.write_document_tuples(
                     document_id=res["document_id"],
                     project_id=body.project_id,
-                    folder_id=body.folder_id,
+                    folder_id=res.get("folder_id", body.folder_id),
                 )
             return res
 

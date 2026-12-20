@@ -99,7 +99,7 @@ async def execute_async_ingest(
             await fga.write_document_tuples(
                 document_id=res["document_id"],
                 project_id=project_id,
-                folder_id=folder_id,
+                folder_id=res.get("folder_id", folder_id),
             )
         logger.info(
             "[TASKIQ_WORKER] finished job_id=%s status=%s document_id=%s chunks=%s",

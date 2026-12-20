@@ -91,6 +91,7 @@ export function ChatPage({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const abortRef = useRef<AbortController | null>(null);
+  const sessionLoadRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -130,6 +131,7 @@ export function ChatPage({
   }, [token]);
 
   const selectSession = async (sid: string) => {
+    sessionLoadRef.current?.abort();
     setActiveSessionId(sid);
     setActiveCitation(null);
     setError(null);
@@ -137,10 +139,15 @@ export function ChatPage({
       setTurns([]);
       return;
     }
+    const controller = new AbortController();
+    sessionLoadRef.current = controller;
     try {
       const res = await apiJson<{
         messages: { id: string; role: 'user' | 'assistant'; content: string; citations: Citation[]; trace_id: string | null }[];
-      }>(`/api/v1/qa/sessions/${encodeURIComponent(sid)}/messages`, token);
+      }>(`/api/v1/qa/sessions/${encodeURIComponent(sid)}/messages`, token, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       setTurns(
         res.messages.map((m) => ({
           id: m.id,
@@ -152,7 +159,9 @@ export function ChatPage({
         }))
       );
     } catch {
-      setError('加载历史会话失败。');
+      if (!controller.signal.aborted) {
+        setError('加载历史会话失败。');
+      }
     }
   };
 
@@ -405,8 +414,9 @@ export function ChatPage({
                       body: JSON.stringify({ title }),
                     });
                     setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, title } : s)));
-                  } catch {
+                  } catch (err) {
                     setError('重命名会话失败。');
+                    throw err;
                   }
                 }}
                 onDelete={async (targetId) => {

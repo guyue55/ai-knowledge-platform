@@ -77,6 +77,8 @@ export function SessionHistoryPopover({
     try {
       await onRename(sid, trimmed);
       setEditingId(null);
+    } catch {
+      // 重命名失败时保留编辑框与用户输入，便于直接重试
     } finally {
       setBusyId(null);
     }

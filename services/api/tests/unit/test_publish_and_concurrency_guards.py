@@ -258,7 +258,7 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                 ids = list((params or {}).get("ids") or [])
                 return _FakeQaResult(
                     rows=[
-                        (doc_id,)
+                        (doc_id, 2)
                         for doc_id in ids
                         if doc_id != "doc_deleted"
                     ]
@@ -301,6 +301,26 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                         "trace_id": "tr_4",
                         "created_at": now,
                     },
+                    {
+                        "id": "m5",
+                        "role": "assistant",
+                        "content": "旧版本被替代正文",
+                        "citations": [
+                            {"document_id": "doc_ok", "document_version": 1, "snippet": "v1"}
+                        ],
+                        "trace_id": "tr_5",
+                        "created_at": now,
+                    },
+                    {
+                        "id": "m6",
+                        "role": "assistant",
+                        "content": "当前版本匹配正文",
+                        "citations": [
+                            {"document_id": "doc_ok", "document_version": 2, "snippet": "v2"}
+                        ],
+                        "trace_id": "tr_6",
+                        "created_at": now,
+                    },
                 ]
             )
 
@@ -336,3 +356,27 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
     assert msgs[3]["redacted"] is True
     assert msgs[3]["citations"] == []
     assert "已下线文档正文" not in msgs[3]["content"]
+    # 引用携带旧版本号且文档已升至 v2 时须整条遮蔽；版本匹配时正常回显
+    assert msgs[4]["redacted"] is True
+    assert "旧版本被替代正文" not in msgs[4]["content"]
+    assert msgs[5]["redacted"] is False
+    assert msgs[5]["content"] == "当前版本匹配正文"
+
+
+def test_ready_endpoint_distinguishes_ok_and_degraded(monkeypatch: Any) -> None:
+    from api.main import app as main_app
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("OPENFGA_API_URL", raising=False)
+    monkeypatch.delenv("OPENFGA_STORE_ID", raising=False)
+    client = TestClient(main_app)
+    r_ok = client.get("/api/v1/ready")
+    assert r_ok.status_code == 200
+    assert r_ok.json()["status"] == "ready"
+
+    monkeypatch.setenv("OPENFGA_API_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("OPENFGA_STORE_ID", "store_test")
+    r_deg = client.get("/api/v1/ready")
+    assert r_deg.status_code == 503
+    assert r_deg.json()["status"] == "degraded"
+    assert r_deg.json()["checks"]["openfga"]["ok"] is False

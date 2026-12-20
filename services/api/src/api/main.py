@@ -1,6 +1,7 @@
 """AI知识库主业务 FastAPI 入口（统一前缀 /api/v1/*，自动装配生产 JWKS/PG17/OpenFGA）。"""
 
 import os
+from typing import Any
 
 from fastapi import FastAPI
 
@@ -68,7 +69,7 @@ from api.runtime import (
     require_verified_user,
 )
 
-app = FastAPI(title="AI知识库 API", version="0.1.5")
+app = FastAPI(title="AI知识库 API", version="0.1.6")
 app.include_router(ingest_router)
 app.include_router(feedback_router)
 app.include_router(qa_router)
@@ -114,3 +115,54 @@ if os.environ.get("DATABASE_URL"):
 @app.get("/api/v1/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/v1/ready")
+async def ready() -> dict[str, Any]:
+    """依赖就绪检查（Readiness）：核对数据库连通性、迁移版本及 OpenFGA store 可达性。"""
+    import httpx
+    from fastapi.responses import JSONResponse
+    from sqlalchemy import text
+
+    checks: dict[str, Any] = {}
+    ok = True
+
+    if os.environ.get("DATABASE_URL"):
+        try:
+            sf = get_live_session_factory()
+            async with sf() as session:
+                await session.execute(text("SELECT 1"))
+                ver_row = (
+                    await session.execute(text("SELECT version_num FROM public.alembic_version LIMIT 1"))
+                ).first()
+            checks["postgres"] = {"ok": True, "alembic_version": str(ver_row[0]) if ver_row else None}
+        except Exception as exc:  # noqa: BLE001
+            ok = False
+            checks["postgres"] = {"ok": False, "error": type(exc).__name__}
+    else:
+        checks["postgres"] = {"ok": True, "mode": "unconfigured"}
+
+    fga_url = os.environ.get("OPENFGA_API_URL", "").rstrip("/")
+    fga_store = os.environ.get("OPENFGA_STORE_ID", "")
+    if fga_url and fga_store:
+        try:
+            headers: dict[str, str] = {}
+            psk = os.environ.get("OPENFGA_PRESHARED_KEYS", "").split(",")[0].strip()
+            if psk:
+                headers["Authorization"] = f"Bearer {psk}"
+            async with httpx.AsyncClient(timeout=2.0) as client:
+                resp = await client.get(f"{fga_url}/stores/{fga_store}", headers=headers)
+            fga_ok = resp.status_code == 200
+            if not fga_ok:
+                ok = False
+            checks["openfga"] = {"ok": fga_ok, "status_code": resp.status_code}
+        except Exception as exc:  # noqa: BLE001
+            ok = False
+            checks["openfga"] = {"ok": False, "error": type(exc).__name__}
+    else:
+        checks["openfga"] = {"ok": True, "mode": "unconfigured"}
+
+    payload = {"status": "ready" if ok else "degraded", "checks": checks}
+    if not ok:
+        return JSONResponse(status_code=503, content=payload)  # type: ignore[return-value]
+    return payload

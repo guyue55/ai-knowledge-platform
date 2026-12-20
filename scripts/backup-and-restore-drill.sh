@@ -163,6 +163,20 @@ for aux_db in openfga_db keycloak_db; do
       echo "DRILL_FAILED: ${aux_db} table count mismatch" >&2
       exit 1
     fi
+    if [[ "$aux_db" == "openfga_db" ]]; then
+      ROW_SQL="SELECT (SELECT count(*) FROM public.store), (SELECT count(*) FROM public.tuple);"
+    else
+      ROW_SQL="SELECT (SELECT count(*) FROM public.realm), (SELECT count(*) FROM public.user_entity);"
+    fi
+    AUX_SRC_ROWS="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
+      psql -U "$PG_USER" -d "$aux_db" -tAc "$ROW_SQL")"
+    AUX_DST_ROWS="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
+      psql -U "$PG_USER" -d "${aux_drill_db}" -tAc "$ROW_SQL")"
+    echo "AUX_ROWS=${aux_db} SOURCE_ROWS=${AUX_SRC_ROWS} RESTORED_ROWS=${AUX_DST_ROWS}"
+    if [[ "$AUX_SRC_ROWS" != "$AUX_DST_ROWS" ]]; then
+      echo "DRILL_FAILED: ${aux_db} key row counts mismatch" >&2
+      exit 1
+    fi
   fi
 done
 

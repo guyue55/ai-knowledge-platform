@@ -28,6 +28,7 @@ class CandidateChunk:
     superseded_by: str | None = None
     downrank_penalty: float = 0.0
     source_url: str = ""
+    document_version: int = 1
 
 
 @dataclass(frozen=True)

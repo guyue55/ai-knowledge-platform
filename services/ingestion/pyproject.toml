@@ -1,6 +1,6 @@
 [project]
 name = "ingestion-worker"
-version = "0.1.5"
+version = "0.1.6"
 description = "独立文档解析（Docling+RapidOCR）、PII 脱敏与增量入库 Worker"
 requires-python = ">=3.12,<3.15"
 dependencies = [

@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-20
+
+### 一致性、就绪探测与灾备加固
+- **PG 顾问锁与同时间戳删除优先**：`upsert_and_index` 与 `delete_document` 均按 `(tenant_id, source_system, external_id)` 加事务级 `pg_advisory_xact_lock` 串行化并发首次删除与晚到入库；同时间戳 `deleted` 状态下拦回晚到事件（`skipped_stale`）；`expected_version` 校验下沉至持锁事务内（冲突返 `409`）。
+- **统一有效目录归属**：普通外部 `upsert` 保留文档既有 `folder_id`，并同步用于 `DocumentChunk.folder_id`、`AuthzOutbox.payload["folder_id"]` 及同步/异步 OpenFGA 关系写入，消除文档/切片/授权目录分叉。
+- **细粒度引用版本校验与历史策略统一**：`/query` 与 `/stream` 均按统一规则由服务端重建 `history`（无 `session_id` 时丢弃客户端 `assistant` 消息）；`citations` 写入 `document_version`，历史读回与模型上下文共同校验 OpenFGA 权限、`active` 状态、当前审核门禁及引用版本号一致性（版本被替代或下线即整条遮蔽）。
+- **审核分页状态修复**：`ReviewPage` 将「加载更多」按钮移出列表非空分支，补齐 `loadGenRef` 响应代次守卫，并在切换 `filter`/`refresh` 时重置 `loadingMore` 避免按钮卡死。
+- **就绪探测与三库完整回档对账**：新增 `GET /api/v1/ready` 依赖就绪端点（核对 PG 连通性、`alembic_version` 与 OpenFGA store 可达性，异常返 `503`），与存活端点 `/api/v1/health` 解耦；`backup-and-restore-drill.sh` 使用唯一 `RUN_ID` 隔离并对 `app_db`、`openfga_db`、`keycloak_db` 全部执行 RustFS 回拉、临时库真实 `psql` 回档及表数/关键行对账（本地实测 `RTO=3s`）。
+
 ## [0.1.5] - 2026-12-20
 
 ### 一致性与灾备加固

@@ -602,6 +602,7 @@ class PgKnowledgeRepository:
                 status="active",
                 superseded_by=r["superseded_by"],
                 source_url=r["source_url"],
+                document_version=int(r.get("document_version") or 1),
             )
 
         async with tenant_transaction(self._session_factory, tenant_id) as session:
@@ -614,6 +615,7 @@ class PgKnowledgeRepository:
                     c.document_id,
                     c.project_id,
                     c.folder_id,
+                    c.document_version,
                     c.content,
                     d.authority_tier,
                     d.superseded_by,
@@ -674,6 +676,7 @@ class PgKnowledgeRepository:
                     c.document_id,
                     c.project_id,
                     c.folder_id,
+                    c.document_version,
                     c.content,
                     d.authority_tier,
                     d.superseded_by,

@@ -353,7 +353,8 @@ export function ChatPage({
                   : t
               )
             );
-            if (sidForSave && assistantContent.trim()) {
+            // 被长度上限截断的半截回答仅在当前屏幕保留并提示，不作为完整结论写入持久化历史供后续多轮引用
+            if (sidForSave && assistantContent.trim() && !done.truncated) {
               void apiJson(`/api/v1/qa/sessions/${encodeURIComponent(sidForSave)}/messages`, token, {
                 method: 'POST',
                 body: JSON.stringify({

@@ -33,6 +33,9 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'ingest:indexed': '文档入库完成',
   'ingest:discarded': '跳过无关内容',
   'ingest:failed': '文档入库失败',
+  'ingest:worker_failed': '异步入库失败',
+  'ingest:update_acl': '更新文档权限',
+  'ingest:delete': '外部推送删除文档',
   'model:config_update': '更新模型配置',
   'model:reindex': '重建向量索引',
   'review:approve': '审核通过',
@@ -45,6 +48,7 @@ const RESOURCE_TYPE_LABELS: Record<string, string> = {
   document: '文档',
   tenant_member: '空间成员',
   ingest_credential: '接入凭据',
+  ingest_job: '入库任务',
   model_config: '模型配置',
   embedding_index: '向量索引',
 };

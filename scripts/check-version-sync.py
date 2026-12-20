@@ -88,6 +88,15 @@ def collect_versions() -> dict[str, str]:
             )
         versions[f"{skill_rel}:{label}"] = next(iter(matches))
 
+    query_skill_rel = "skills/ai-kb-query/SKILL.md"
+    query_skill_text = (ROOT / query_skill_rel).read_text(encoding="utf-8")
+    q_matches = set(re.findall(r'^\s*version:\s*"([^"]+)"', query_skill_text, re.MULTILINE))
+    if len(q_matches) != 1:
+        raise SystemExit(
+            f"{query_skill_rel} 的 metadata-version 版本匹配异常（预期恰好 1 个值，实际: {sorted(q_matches)}）"
+        )
+    versions[f"{query_skill_rel}:metadata-version"] = next(iter(q_matches))
+
     return versions
 
 

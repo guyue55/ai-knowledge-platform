@@ -470,13 +470,13 @@ export function KnowledgePage({
                       <span className="truncate">{proj.name}</span>
                     </button>
                     {canManageProjects ? (
-                      <div className="relative flex shrink-0 items-center">
+                      <div className="group/actions relative flex shrink-0 items-center">
                         {typeof proj.doc_count === 'number' && (
-                          <span className="rounded-full bg-slate-100/90 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-500 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+                          <span className="rounded-full bg-slate-100/90 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-500 transition-opacity group-hover:opacity-0 group-focus-within/actions:opacity-0">
                             {proj.doc_count}
                           </span>
                         )}
-                        <div className={`absolute right-0 flex items-center gap-0.5 rounded-md pl-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 ${
+                        <div className={`absolute right-0 flex items-center gap-0.5 rounded-md pl-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within/actions:opacity-100 ${
                           isSelected ? 'bg-indigo-50' : 'bg-slate-100'
                         }`}>
                           <button
@@ -695,19 +695,19 @@ export function KnowledgePage({
                 }`}
                 aria-busy={loadingDocs}
               >
-              <table className="w-full min-w-[680px] table-fixed text-left text-xs">
+              <table className="w-full table-fixed text-left text-xs">
                 <colgroup>
                   <col />
-                  <col className="w-28" />
-                  <col className="w-44" />
-                  <col className="w-[144px]" />
+                  <col className="hidden sm:table-column w-24" />
+                  <col className="hidden xl:table-column w-40" />
+                  <col className="w-[132px]" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-slate-100 text-slate-500">
                     <th className="py-2 pr-3 font-medium">标题</th>
-                    <th className="py-2 px-3 font-medium">权威层级</th>
-                    <th className="py-2 px-3 font-medium">来源 / 模式</th>
-                    <th className="py-2 pl-3 text-right font-medium">操作</th>
+                    <th className="hidden sm:table-cell py-2 px-2 font-medium">权威层级</th>
+                    <th className="hidden xl:table-cell py-2 px-2 font-medium">来源 / 模式</th>
+                    <th className="py-2 pl-2 text-right font-medium">操作</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -723,7 +723,7 @@ export function KnowledgePage({
                         </WorkspaceDocumentLink>
                         <div className="truncate font-mono text-[11px] text-slate-400">{d.id}</div>
                       </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
+                      <td className="hidden sm:table-cell py-2.5 px-2 whitespace-nowrap">
                         <span
                           className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                             d.authority_tier === 'official'
@@ -737,7 +737,7 @@ export function KnowledgePage({
                         </span>
                       </td>
                       <td
-                        className="py-2.5 px-3 whitespace-nowrap truncate text-slate-500"
+                        className="hidden xl:table-cell py-2.5 px-2 whitespace-nowrap truncate text-slate-500"
                         title={`${d.source_system} · ${d.ingest_mode}`}
                       >
                         {formatSourceSystem(d.source_system)} · {formatIngestMode(d.ingest_mode)}

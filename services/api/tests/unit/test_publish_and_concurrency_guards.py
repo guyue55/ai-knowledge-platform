@@ -216,3 +216,90 @@ def test_update_document_rejects_stale_expected_version_with_409() -> None:
     assert resp.status_code == 409
     assert "v3" in resp.json()["detail"]
     assert repo.calls == 0
+
+
+def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
+    from datetime import UTC, datetime
+
+    from api.domains.qa.router import get_openfga_client, get_pg_repo, get_qa_user
+    from api.domains.qa.router import router as qa_router
+
+    class _FakeQaResult:
+        def __init__(self, rows: list[dict[str, Any]] | None = None, owner: Any = None) -> None:
+            self._rows = rows or []
+            self._owner = owner
+
+        def first(self) -> Any:
+            return self._owner
+
+        def mappings(self) -> Self:
+            return self
+
+        def all(self) -> list[dict[str, Any]]:
+            return self._rows
+
+    class _FakeQaSession:
+        def begin(self) -> _NoopBegin:
+            return _NoopBegin()
+
+        async def __aenter__(self) -> Self:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def execute(self, stmt: Any, params: Any = None) -> _FakeQaResult:
+            sql = str(stmt)
+            if "set_config" in sql:
+                return _FakeQaResult()
+            if "FROM public.chat_sessions" in sql:
+                return _FakeQaResult(owner=("cs_1",))
+            now = datetime.now(UTC)
+            return _FakeQaResult(
+                rows=[
+                    {
+                        "id": "m1",
+                        "role": "assistant",
+                        "content": "绝密方案正文",
+                        "citations": [{"document_id": "doc_secret", "snippet": "secret"}],
+                        "trace_id": "tr_1",
+                        "created_at": now,
+                    },
+                    {
+                        "id": "m2",
+                        "role": "assistant",
+                        "content": "混合引用正文",
+                        "citations": [
+                            {"document_id": "doc_ok", "snippet": "ok"},
+                            {"document_id": "doc_secret", "snippet": "secret"},
+                        ],
+                        "trace_id": "tr_2",
+                        "created_at": now,
+                    },
+                ]
+            )
+
+    class _FakeQaFGA:
+        async def batch_check_documents(self, user_id: str, document_ids: list[str]) -> set[str]:
+            return {d for d in document_ids if d == "doc_ok"}
+
+    class _FakeQaRepo:
+        _session_factory = _FakeSessionFactory(_FakeQaSession())
+
+    app = FastAPI()
+    app.include_router(qa_router)
+    app.dependency_overrides[get_qa_user] = lambda: VerifiedUser(
+        user_id="bob", tenant_id="tenant_demo", subject="sub-bob"
+    )
+    app.dependency_overrides[get_pg_repo] = lambda: _FakeQaRepo()
+    app.dependency_overrides[get_openfga_client] = lambda: _FakeQaFGA()
+
+    client = TestClient(app)
+    resp = client.get("/api/v1/qa/sessions/cs_1/messages")
+    assert resp.status_code == 200
+    msgs = resp.json()["messages"]
+    assert msgs[0]["redacted"] is True
+    assert msgs[0]["citations"] == []
+    assert "绝密方案正文" not in msgs[0]["content"]
+    assert msgs[1]["redacted"] is False
+    assert [c["document_id"] for c in msgs[1]["citations"]] == ["doc_ok"]

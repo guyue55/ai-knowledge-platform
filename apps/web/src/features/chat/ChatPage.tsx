@@ -42,6 +42,7 @@ interface ChatTurn {
   reasoning?: string;
   retrievalMs?: number;
   elapsedMs?: number;
+  redacted?: boolean;
 }
 
 const STARTER_PROMPTS: { text: string; tag?: string }[] = [
@@ -143,7 +144,14 @@ export function ChatPage({
     sessionLoadRef.current = controller;
     try {
       const res = await apiJson<{
-        messages: { id: string; role: 'user' | 'assistant'; content: string; citations: Citation[]; trace_id: string | null }[];
+        messages: {
+          id: string;
+          role: 'user' | 'assistant';
+          content: string;
+          citations: Citation[];
+          redacted?: boolean;
+          trace_id: string | null;
+        }[];
       }>(`/api/v1/qa/sessions/${encodeURIComponent(sid)}/messages`, token, {
         signal: controller.signal,
       });
@@ -153,6 +161,7 @@ export function ChatPage({
           id: m.id,
           role: m.role,
           content: m.content,
+          redacted: Boolean(m.redacted),
           qa: m.role === 'assistant' && m.trace_id
             ? { trace_id: m.trace_id, refused: false, model_used: 'history', answer: m.content, citations: m.citations, top_score: 0 }
             : undefined,
@@ -217,7 +226,10 @@ export function ChatPage({
     const userTurn: ChatTurn = { id: `u_${Date.now()}`, role: 'user', content: q };
     const assistantId = `a_${Date.now()}`;
     const startedAt = Date.now();
-    const history = turns.slice(-4).map((t) => ({ role: t.role, content: t.content }));
+    const history = turns
+      .filter((t) => !t.redacted)
+      .slice(-4)
+      .map((t) => ({ role: t.role, content: t.content }));
     setTurns((prev) => [
       ...prev,
       userTurn,

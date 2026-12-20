@@ -448,7 +448,9 @@ async def delete_chat_session(session_id: str, user: QAUserDep, repo: PgRepoDep)
 
 
 @router.get("/sessions/{session_id}/messages")
-async def list_chat_messages(session_id: str, user: QAUserDep, repo: PgRepoDep) -> dict[str, Any]:
+async def list_chat_messages(
+    session_id: str, user: QAUserDep, repo: PgRepoDep, fga: OpenFGADep
+) -> dict[str, Any]:
     from shared_py.db.rls import tenant_transaction
     from sqlalchemy import text
 
@@ -472,20 +474,47 @@ async def list_chat_messages(session_id: str, user: QAUserDep, repo: PgRepoDep) 
                 {"sid": session_id, "u": user.user_id},
             )
         ).mappings().all()
-    return {
-        "session_id": session_id,
-        "messages": [
+
+    # 读回历史消息时对引用文档执行撤权再校验，防止已撤权内容经会话历史或追问回传泄露
+    all_doc_ids = sorted(
+        {
+            str(c["document_id"])
+            for r in rows
+            if str(r["role"]) == "assistant"
+            for c in (r["citations"] or [])
+            if isinstance(c, dict) and c.get("document_id")
+        }
+    )
+    allowed_docs = await fga.batch_check_documents(user.user_id, all_doc_ids) if all_doc_ids else set()
+
+    messages: list[dict[str, Any]] = []
+    for r in rows:
+        role = str(r["role"])
+        raw_cits = [c for c in (r["citations"] or []) if isinstance(c, dict)]
+        if role == "assistant" and raw_cits:
+            visible_cits = [c for c in raw_cits if str(c.get("document_id", "")) in allowed_docs]
+            redacted = len(visible_cits) == 0
+            content = (
+                "该历史回答引用的知识文档当前无访问权限，内容已隐藏。"
+                if redacted
+                else str(r["content"])
+            )
+        else:
+            visible_cits = raw_cits
+            redacted = False
+            content = str(r["content"])
+        messages.append(
             {
                 "id": str(r["id"]),
-                "role": str(r["role"]),
-                "content": str(r["content"]),
-                "citations": list(r["citations"] or []),
+                "role": role,
+                "content": content,
+                "citations": visible_cits,
+                "redacted": redacted,
                 "trace_id": str(r["trace_id"]) if r["trace_id"] else None,
                 "created_at": r["created_at"].isoformat() if r["created_at"] else None,
             }
-            for r in rows
-        ],
-    }
+        )
+    return {"session_id": session_id, "messages": messages}
 
 
 @router.post("/sessions/{session_id}/messages", status_code=status.HTTP_201_CREATED)

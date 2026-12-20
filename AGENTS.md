@@ -55,3 +55,9 @@
    - **严禁**在生产执行 `docker compose down -v`（会直接清空 `postgres_data` / `rustfs_data` 等 Named Volume）；定期运行 `./scripts/backup-and-restore-drill.sh`（已涵盖 `app_db`、`openfga_db`、`keycloak_db` 导出与 RustFS SHA256 回档校验），并配合异机/云盘备份。
    - **镜像健康检查兼容**：`api`/`web` `HEALTHCHECK` 与 `caddy: depends_on: service_healthy` 于 `v0.1.3` 之后合入；使用 GHCR 镜像跑新版 `docker-compose.prod.yml` 前须发版 `v0.1.4+` 或本地 `--build`。
    - **严禁提交真实数据**：`evals/golden/real_*.jsonl` 已加入 `.gitignore`；任何 README/PR 截图必须来自纯虚构脱敏演示数据。
+
+## 6. 暂缓项与未完成待办（AI 必读，防遗忘）
+唯一完整清单与重启门槛见 [docs/plans/deferred-heavy-items.md](docs/plans/deferred-heavy-items.md)（基准 `v0.1.6` / `b7cb738`）。每次规划新任务、评审或发版前必须核对，**不得擅自推进暂缓项，也不得将未验收项宣称为已完成**：
+
+- **明确暂缓（低 ROI，勿主动实现）**：常驻 `authz_outbox` Worker（维持脚本/cron 对账）、向量 `index_version` 蓝绿切换（维持原地重建）、`ingest_jobs` 可重放载荷持久化、`linux/arm64` 多架构镜像、本地安装重型 `MinerU`/`Docling`/`WeKnora DocReader`、整套替换知识引擎、GCP Cloud Run 托管落地（仅预研）。
+- **未完成 / 试点前必做**：隔离干净 VM + Compose `v0.1.6` 空卷冷启动与升降级/回滚验收；拉起独立新 OpenFGA / Keycloak / RustFS 实例的跨组件恢复演练（当前 `backup-and-restore-drill.sh` 已实测三库 `psql` 回档及表数/关键行对账，`RTO=3s`）；在稳定服务下重跑 `run_seed_evals.py` 记录在线 100 题基线并补齐 `seed_evals.jsonl` 标注（当前 `0/100`）；远端旧 Dependabot 分支与只读 `refs/pull/1..6` 按需清理；MCP 独立只读 PAT Token 与 `services/ingestion` 重型镜像按需启用。

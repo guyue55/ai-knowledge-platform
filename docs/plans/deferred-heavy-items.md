@@ -1,6 +1,6 @@
 # 暂缓重型项待办与资源评估
 
-> 更新日期：2026-12-20 · 基准提交：`main @ d4e36fe`
+> 更新日期：2026-12-20 · 基准版本：`v0.1.6`（`main @ b7cb738`）
 >
 > 原则：在出现明确业务场景与验收样本之前，不提前引入高体积镜像、常驻重服务或复杂运维依赖。本机当前根分区可用空间约 **16 GiB**（Docker 已占约 `6.09 GB` 镜像 + `2.52 GB` 卷 + `1.25 GB` 构建缓存）。
 
@@ -44,6 +44,27 @@
 
 - **现状**：
   - `/mcp` 已开放 4 个受控只读工具与 `ping`，当前仅接受 OIDC Bearer JWT；尚无专门给第三方 Agent 使用的可撤销只读 PAT Token。
-  - 当前灾备演练脚本仅覆盖 PostgreSQL 逻辑快照与行数对账，未覆盖 PG + OpenFGA + RustFS 对象 + Valkey 跨组件一致性恢复。
+  - `backup-and-restore-drill.sh` 已完成 `app_db`、`openfga_db`、`keycloak_db` 三库的 RustFS 上传、SHA256 回读校验、独立临时库（`RUN_ID` 隔离）真实 `psql` 回档及表数/关键行对账（`v0.1.6` 本机实测 `RTO=3s`：`app_db` `149|117|151|151`、`openfga_db` 表 `6/6` 行 `4|595`、`keycloak_db` 表 `101/101` 行 `2|3`）；尚未覆盖**拉起独立新 OpenFGA / Keycloak / RustFS 实例**后的端到端登录、ACL 与原件读取一致性恢复演练。
 - **资源消耗**：PAT 表与校验几乎零额外资源开销；跨组件灾备演练需要与线上同规模的临时存储空间及定期演练时间窗口。
 - **启动门槛**：向外部桌面客户端（Cursor / Claude Desktop）长期分发接入权限前补齐 PAT；正式承载业务生产数据前完成一次跨组件恢复演练（重点验证已撤销权限恢复后仍保持撤销）。
+
+## 6. 明确暂缓项（当前阶段 ROI 为负，勿擅自引入）
+
+| 项目 | 当前结论与替代做法 | 重新启动条件 |
+|---|---|---|
+| **常驻 `authz_outbox` 后台补偿 Worker** | 当前队列积压为 `0`，沿用 [drain-authz-outbox.py](../../scripts/drain-authz-outbox.py) 手动/cron 触发。 | 出现持续 ACL 漂移或高频跨库迁移/撤权时。 |
+| **向量 `index_version` 蓝绿切换** | 语料规模小，原地重建 + `status='active' AND document_version=:ver` 写回保护已足够。 | 语料规模大到原地重建影响线上召回，或频繁切换 Embedding 模型时。 |
+| **`ingest_jobs` 可重放载荷持久化** | 丢队列由上游系统重推兜底，不提前扩表与重放状态机。 | 上游无法重推或要求平台承诺零丢失 SLA 时。 |
+| **`linux/arm64` 多架构正式镜像构建** | 本机开发直接跑源码；正式镜像维持 `linux/amd64` 避免拖慢 CI。 | 实际生产 VM 切换为 ARM64 架构时。 |
+| **整套替换知识引擎 / 扩接全部连接器 / 默认启用全部 Profile** | 保留 PG17 + OpenFGA + Keycloak + Web/API 核心栈，只做单项能力对照。 | 真实质量评测或吞吐压测明确暴露瓶颈时。 |
+| **GCP Cloud Run 托管路线落地** | [deployment-routes-gcp.md](../deployment-routes-gcp.md) 仅作技术预研，优先走通 VM + Compose。 | VM 形态试点稳定且有明确云托管扩容需求时。 |
+
+## 7. 未完成 / 试点前必做清单（Pending Verification）
+
+| 优先级 | 项目 | 说明与完成标准 |
+|---|---|---|
+| **P1 · 试点前** | **隔离干净 VM + Compose `v0.1.6` 空卷冷启动与升降级/回滚验收** | 使用固定 GHCR 镜像（非本地源码）走通空卷启动 → 迁移 → Keycloak 初始化 → OpenFGA model 回读 → 浏览器登录 → 入库/检索/引用跳转 → 回滚，并配合 `/api/v1/ready` 核对就绪状态。 |
+| **P1 · 试点前** | **跨组件独立实例灾备恢复演练** | 在停止或隔离原实例条件下，从备份拉起新 OpenFGA / Keycloak / API 实例并校验登录、已有 ACL（含已撤权账号仍被拒）与 RustFS 原件读取。 |
+| **P1 · 试点前** | **`run_seed_evals.py` 在线全量跑分与 `seed_evals.jsonl` 标注补齐** | 在 API 稳定运行态重跑 [run_seed_evals.py](../../evals/runners/run_seed_evals.py) 记录真实召回、忠实度与拒答分数；逐步补齐 100 题 `expected_doc_ids`（当前 `0/100`）。 |
+| **P2 · 安全收尾** | **远端历史残余引用核查与清理** | `main` 与 `v0.1.0`–`v0.1.6` 已完全不含真实数据；远端仍存在 2 条重写前旧 Dependabot 分支（`dependabot/npm_and_yarn/apps/web/typescript-7.0.2`、`vitejs/plugin-react-5.2.0`）及只读 `refs/pull/1..6`（后者需 GitHub Support 清理），待仓库管理员决定。 |
+| **P2 · 按需** | **`services/ingestion` 重型 `docling` 镜像独立构建** | 暂不纳入自动 Release（体积大、构建慢），有明确部署需求时再单独配置构建流水线。 |

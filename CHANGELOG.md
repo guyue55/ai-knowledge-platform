@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-20
+
+### 安全与规则闭合
+- **审核驳回与权威升格门禁**：词法与向量双路召回排除 `kr.status IN ('pending', 'rejected') AND kr.candidate_generation = d.current_version`；驳回接口返回并审计 `blocked_version`；禁止普通编辑者绕过审核直接升格文档权威层级（`403`）。
+- **历史会话撤权再校验**：`GET /api/v1/qa/sessions/{id}/messages` 读取时通过 OpenFGA 批量复核引用权限（部分撤权过滤引用，全部撤权隐藏正文并标 `redacted: true`）；前端追问自动排除 `redacted` 消息。
+- **在线编辑乐观锁**：`PATCH /api/v1/workspace/documents/{id}` 支持 `expected_version` 校验，并发冲突返回 `409 Conflict`；Wiki 编辑页保留草稿并提示冲突。
+- **生产编排加固**：`infra/docker-compose.prod.yml` 强制指定固定 `APP_VERSION`（消除 `:latest`）、透传 `PUBLIC_DOMAIN` 并统一为完整 Origin（修复 `OIDC_ISSUER` 双协议头），移除 `Caddyfile.prod` 悬空 `/connection/*` 路由。
+
+### 交互与体验升级
+- **AI 问答台升级**：SSE 流式新增真实阶段 `status`（含 `duration_ms` 与去重可点击 `sources` 证据芯片）、真实 `reasoning_content` 零伪造透传、可折叠进度条与耗时拆分；顶栏精简为固定宽度 `[知识库范围] · [历史会话浮层] · [+ 新对话]`（支持搜索、行内重命名与删除，重命名失败保留编辑态，切换会话补齐 `AbortController`）；越界预设问题补充 `拒答示例` 角标。
+- **全站切换稳定性**：消除 `KnowledgePage`（文档表与入库任务表）、`ReviewPage`、`CredentialsPanel`、`TenantMembersPanel` 刷新/筛选时的整表卸载塌缩闪烁，补齐 `AbortController`、`foldersCache`、`tabular-nums` 与 `doc_count` 实时刷新。
+- **OIDC 登录态完善**：开启 `automaticSilentRenew: true`，监听 `401` / `addAccessTokenExpired` / `addSilentRenewError` 在顶部提示一键「重新登录」；新增 `autoSigninGuard`（7 道防死循环/防幽灵回跳守卫）实现受保护页未登录自动跳登录并精确回跳。
+
+### 工程与评测
+- 将 11 项前端单元测试（`pnpm test`）接入 `ci.yml`、`release.yml` 与 `verify-all.sh`。
+- 区分多证据 `Recall@K` 与 `Hit@K` 计算口径（`evals/runners/run_retrieval_ab.py`）。
+
 ## [0.1.1] - 2026-12-20
 
 ### 变更

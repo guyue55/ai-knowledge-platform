@@ -100,7 +100,7 @@
   <div class="container">
     <header>
       <div class="badges">
-        <span class="badge ok">Release v0.1.1</span>
+        <span class="badge ok">Release v0.1.2</span>
         <span class="badge">MIT License</span>
         <span class="badge">PG17 + pgvector + OpenFGA + Keycloak</span>
         <span class="badge">FastAPI + React 19</span>
@@ -112,7 +112,7 @@
       <div class="actions">
         <a class="btn primary" href="./api.html">浏览交互式 API 文档</a>
         <a class="btn" href="https://github.com/guyue55/ai-knowledge-platform">GitHub 仓库</a>
-        <a class="btn" href="https://github.com/guyue55/ai-knowledge-platform/releases/tag/v0.1.1">下载 Release v0.1.1</a>
+        <a class="btn" href="https://github.com/guyue55/ai-knowledge-platform/releases/tag/v0.1.2">下载 Release v0.1.2</a>
         <a class="btn" href="https://github.com/guyue55/ai-knowledge-platform/blob/main/docs/releasing.md">版本发布指南</a>
       </div>
     </header>
@@ -144,9 +144,9 @@ cp .env.example .env
 # 1. 启动默认核心 9 服务（PG17 / PgBouncer / Valkey / RustFS / Keycloak / OpenFGA / Caddy）
 docker compose up -d
 
-# 2. 或使用已发布的 GHCR 镜像（v0.1.1）
-docker pull ghcr.io/guyue55/ai-knowledge-platform/api:0.1.1
-docker pull ghcr.io/guyue55/ai-knowledge-platform/web:0.1.1</code></pre>
+# 2. 或使用已发布的 GHCR 镜像（v0.1.2）
+docker pull ghcr.io/guyue55/ai-knowledge-platform/api:0.1.2
+docker pull ghcr.io/guyue55/ai-knowledge-platform/web:0.1.2</code></pre>
       <div class="note">
         <strong>部署说明：</strong>本页面由 GitHub Pages 自动免费托管，仅展示开源文档与交互式 OpenAPI 契约（来自 <code>apps/web/openapi.json</code>）。完整多租户运行时依赖带 <code>pgvector</code>/<code>pg_bigm</code> 的 PostgreSQL 17、OpenFGA 与 Keycloak，请使用 Docker Compose 或 GHCR 镜像自托管部署。
       </div>

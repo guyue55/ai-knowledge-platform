@@ -39,10 +39,16 @@ def _dedupe_doc_ids(chunks: list[CandidateChunk]) -> list[str]:
     return out
 
 
+def _hit_at_k(ranked_docs: list[str], expected: set[str], k: int) -> float:
+    return 1.0 if any(d in expected for d in ranked_docs[:k]) else 0.0
+
+
 def _metrics(ranked_docs: list[str], expected: set[str]) -> tuple[float, float, float, float]:
-    r1 = 1.0 if any(d in expected for d in ranked_docs[:1]) else 0.0
-    r3 = 1.0 if any(d in expected for d in ranked_docs[:3]) else 0.0
-    r5 = 1.0 if any(d in expected for d in ranked_docs[:5]) else 0.0
+    """返回真正的 (Recall@1, Recall@3, Recall@5, MRR@5)；单证据样本下与 Hit@K 等价。"""
+    denom = len(expected) or 1
+    r1 = len(set(ranked_docs[:1]) & expected) / denom
+    r3 = len(set(ranked_docs[:3]) & expected) / denom
+    r5 = len(set(ranked_docs[:5]) & expected) / denom
     mrr = 0.0
     for idx, d in enumerate(ranked_docs[:5], start=1):
         if d in expected:

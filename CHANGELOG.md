@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-21
+
+### 并发一致性与多协议问答加固
+- **ACL 并发迁移防覆盖**：`PgKnowledgeRepository` 新增 `get_document_location()`，`PUT /api/v1/ingest/{source}/{id}/acl` 在 OpenFGA 同步前后双回读 PG 最新归属；若已被更新迁移超车则直接返回 `409 Conflict` 且**禁止旧请求执行迟到补偿写回**（消除三请求并发把 `C` 覆盖回 `B` 的问题）。
+- **段落级引用三元组强校验**：`_is_citation_valid` 强制要求携带 `chunk_id` 并匹配 `(document_id, expected_ver)`，缺 `chunk_id` 时即使携带当前 `document_version` 也 fail-closed 遮蔽。
+- **全协议流终态校验与 Responses 多轮历史**：`model_client.py` 补充 OpenAI Responses `max_output_tokens: 2048` 并完整传递多轮 `input` 历史数组；统一识别 Responses `status="incomplete"`、Anthropic `stop_reason="max_tokens"`、Chat Completions `finish_reason="length"`、无终止帧 EOF 与仅推理无正文；SSE `done` 透传 `truncated`，前端展示黄色提示且禁止将半截回答作为完整结论持久化至会话历史。
+
 ## [0.1.7] - 2026-12-20
 
 ### 一致性、权限对账与体验修复

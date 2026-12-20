@@ -28,11 +28,11 @@ interface ChatTurn {
   feedback?: string;
 }
 
-const STARTER_PROMPTS = [
-  'GKE 集群创建节点池选不到次要 IP 范围怎么排查？',
-  'Compute Engine 两台 VM 无法登录的原因是什么？',
-  'Cloud SQL 如何导出所有 login 信息与权限？',
-  '请预测明年 Q4 公司股价走势',
+const STARTER_PROMPTS: { text: string; tag?: string }[] = [
+  { text: 'GKE 集群创建节点池选不到次要 IP 范围怎么排查？' },
+  { text: 'Compute Engine 两台 VM 无法登录的原因是什么？' },
+  { text: 'Cloud SQL 如何导出所有 login 信息与权限？' },
+  { text: '请预测明年 Q4 公司股价走势', tag: '拒答示例' },
 ];
 
 const CHAT_STORAGE_KEY = 'ai_kb_chat_turns_v1';
@@ -420,12 +420,18 @@ export function ChatPage({
               <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
                 {STARTER_PROMPTS.map((p) => (
                   <button
-                    key={p}
+                    key={p.text}
                     type="button"
-                    onClick={() => void sendQuestion(p)}
-                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40 transition"
+                    onClick={() => void sendQuestion(p.text)}
+                    title={p.tag ? '超出知识库范围，用于演示防幻觉安全拒答机制' : undefined}
+                    className="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-left text-xs text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40 transition"
                   >
-                    {p}
+                    <span>{p.text}</span>
+                    {p.tag && (
+                      <span className="shrink-0 rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                        {p.tag}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>

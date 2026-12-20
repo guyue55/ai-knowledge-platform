@@ -113,6 +113,7 @@
         <a class="btn primary" href="./api.html">浏览交互式 API 文档</a>
         <a class="btn" href="https://github.com/guyue55/ai-knowledge-platform">GitHub 仓库</a>
         <a class="btn" href="https://github.com/guyue55/ai-knowledge-platform/releases/tag/v0.1.8">下载 Release v0.1.8</a>
+        <a class="btn" href="https://github.com/guyue55/ai-knowledge-platform/blob/main/skills/ai-knowledge-platform/SKILL.md">Agent Skill (SKILL.md)</a>
         <a class="btn" href="https://github.com/guyue55/ai-knowledge-platform/blob/main/docs/releasing.md">版本发布指南</a>
       </div>
     </header>
@@ -121,7 +122,7 @@
       <div class="grid">
         <div class="card">
           <h3>🔒 多租户与两段式权限隔离</h3>
-          <p>PostgreSQL 17（Alembic <code>0001</code>–<code>0012</code> 共 16 处 <code>FORCE ROW LEVEL SECURITY</code>）叠加 OpenFGA 细粒度授权、Keycloak OIDC 与停用成员实时 <code>403</code> 拦截。</p>
+          <p>PostgreSQL 17（Alembic <code>0001</code>–<code>0013</code> 共 17 处 <code>FORCE ROW LEVEL SECURITY</code>）叠加 OpenFGA 细粒度授权、Keycloak 26 中文登录主题与停用成员实时 <code>403</code> 拦截。</p>
         </div>
         <div class="card">
           <h3>📚 分栏式知识库与轻量解析</h3>
@@ -135,18 +136,21 @@
     </section>
 
     <section>
-      <h2>快速部署（GHCR 镜像 / Docker Compose）</h2>
+      <h2>快速部署（GHCR 镜像 / Docker Compose / Agent Skill）</h2>
       <pre><code>git clone https://github.com/guyue55/ai-knowledge-platform.git
-cd ai-knowledge-platform/infra
-cp .env.example .env
-# 重要：非本地部署前必须替换 .env 中的所有默认密钥与密码
+cd ai-knowledge-platform
+# 推荐：一键生成 chmod 600 的强随机密钥（拒绝覆盖已有 infra/.env）
+./scripts/gen-prod-env.sh
 
 # 1. 启动默认核心 9 服务（PG17 / PgBouncer / Valkey / RustFS / Keycloak / OpenFGA / Caddy）
-docker compose up -d
+cd infra && docker compose up -d
 
 # 2. 或使用已发布的 GHCR 镜像（v0.1.8）
 docker pull ghcr.io/guyue55/ai-knowledge-platform/api:0.1.8
-docker pull ghcr.io/guyue55/ai-knowledge-platform/web:0.1.8</code></pre>
+docker pull ghcr.io/guyue55/ai-knowledge-platform/web:0.1.8
+
+# 3. 通过 Agent Skill 一键发现并引导 AI 部署/接入
+npx skills add guyue55/ai-knowledge-platform</code></pre>
       <div class="note">
         <strong>部署说明：</strong>本页面由 GitHub Pages 自动免费托管，仅展示开源文档与交互式 OpenAPI 契约（来自 <code>apps/web/openapi.json</code>）。完整多租户运行时依赖带 <code>pgvector</code>/<code>pg_bigm</code> 的 PostgreSQL 17、OpenFGA 与 Keycloak，请使用 Docker Compose 或 GHCR 镜像自托管部署。
       </div>

@@ -33,7 +33,7 @@ cd ai-knowledge-platform
 ./scripts/gen-prod-env.sh
 ```
 手动编辑 `infra/.env`，至少确认/补齐以下 4 项：
-1. `APP_VERSION=<固定版本号，如 0.1.4>`（严禁 `:latest`）
+1. `APP_VERSION=<固定版本号，如 0.1.8>`（严禁 `:latest`；切流前以 `GET /api/v1/ready` 返回 `200` 为就绪门槛）
 2. `PUBLIC_DOMAIN=https://kb.your-company.com` 与 `APP_PUBLIC_ORIGIN=https://kb.your-company.com`（完整 Origin，避免重复拼接协议头）
 3. `OPENFGA_PLAYGROUND_ENABLED=false`
 4. **单独安全备份 `MODEL_CONFIG_ENCRYPTION_KEY`**（丢失后无法解密库内已存的模型/OCR API Key）

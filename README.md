@@ -139,11 +139,11 @@ cd apps/web && pnpm dev
 ## 质量与评测
 
 ```bash
-# 全量一键回归（静态检查 + Cube 自检 + Alembic 16 处 RLS + 全量单测 + 前端 test/typecheck/build）
+# 全量一键回归（静态检查 + Cube 自检 + Alembic 17 处 RLS + 全量单测 + 前端 test/typecheck/build）
 ./scripts/verify-all.sh
 
-# 版本声明、uv.lock 本地包、site/index.html 与 CHANGELOG 一致性校验（13 处目标）
-python3 scripts/check-version-sync.py --tag v0.1.3
+# 版本声明、uv.lock 本地包、site/index.html、SKILL.md 与 CHANGELOG 一致性校验（15 处目标）
+python3 scripts/check-version-sync.py --tag v0.1.8
 
 # RustFS 对象存储备份 + 独立临时库回档对账演练（零污染主库）
 ./scripts/backup-and-restore-drill.sh
@@ -166,6 +166,7 @@ cd services/api && EVAL_BASE_URL=http://localhost uv run python ../../evals/runn
 | `evals/` | 黄金问答集与多轮轨迹仿真评测门禁 |
 | `infra/` | 20 个服务定义的 Docker Compose 底座、PG 定制镜像、OpenFGA 模型与 Keycloak 中文主题 |
 | `site/` | GitHub Pages 文档门户与交互式 OpenAPI 契约（`api.html`） |
+| `skills/` | 对外分发的 Agent Skill（`ai-knowledge-platform/SKILL.md`，支持 `npx skills add`） |
 | `specs/` | Spec-Driven Development 功能规格、计划与验收标准 |
 | `docs/` | 架构基准（`architecture/`）、ADR（`adr/`）、实施计划（`plans/`）、展示素材（`assets/`）与发版指南（`releasing.md`） |
 
@@ -175,7 +176,7 @@ cd services/api && EVAL_BASE_URL=http://localhost uv run python ../../evals/runn
 
 - **开发与发版契约**：[AGENTS.md](./AGENTS.md) · [发布指南](./docs/releasing.md) · [CHANGELOG.md](./CHANGELOG.md)
 - **架构与实施蓝图**：[唯一拍板实施蓝图](./docs/architecture/唯一拍板实施蓝图.md) · [架构文档索引](./docs/architecture/README.md) · [目录结构与模块边界](./docs/architecture/项目目录结构与模块边界规范.md)
-- **计划与演进**：[MVP 实施计划](./docs/plans/2026-12-17-mvp-implementation-plan.md) · [暂缓的重型依赖评估](./docs/plans/deferred-heavy-items.md)
+- **计划与演进**：[MVP 实施计划](./docs/plans/2026-12-17-mvp-implementation-plan.md) · [生产部署双路线手册](./docs/deployment-routes-gcp.md) · [暂缓的重型依赖评估](./docs/plans/deferred-heavy-items.md) · [Agent Skill (`SKILL.md`)](./skills/ai-knowledge-platform/SKILL.md)
 - **协作与安全**：[CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [LICENSE](./LICENSE)
 
 ---

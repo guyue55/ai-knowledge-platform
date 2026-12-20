@@ -276,6 +276,14 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                         "trace_id": "tr_2",
                         "created_at": now,
                     },
+                    {
+                        "id": "m3",
+                        "role": "assistant",
+                        "content": "全授权正文",
+                        "citations": [{"document_id": "doc_ok", "snippet": "ok"}],
+                        "trace_id": "tr_3",
+                        "created_at": now,
+                    },
                 ]
             )
 
@@ -301,5 +309,9 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
     assert msgs[0]["redacted"] is True
     assert msgs[0]["citations"] == []
     assert "绝密方案正文" not in msgs[0]["content"]
-    assert msgs[1]["redacted"] is False
+    # 部分引用被撤权也须整条遮蔽正文，避免已撤权内容经混合答案泄露
+    assert msgs[1]["redacted"] is True
+    assert "混合引用正文" not in msgs[1]["content"]
     assert [c["document_id"] for c in msgs[1]["citations"]] == ["doc_ok"]
+    assert msgs[2]["redacted"] is False
+    assert msgs[2]["content"] == "全授权正文"

@@ -86,9 +86,14 @@ async def approve_review(
         )
         if not can_edit:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only editor or admin can approve review")
-        # 幂等保护：已批准条目重复回调不重复发布或重复审计
+        # 幂等保护：已批准条目重复回调不重复发布；已驳回条目禁止反向改为已批准
         if rev.status == "approved":
             return {"status": "approved", "id": rev.id, "idempotent": True}
+        if rev.status == "rejected":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Rejected review cannot be approved; submit a new candidate version",
+            )
         doc = await session.get(Document, rev.document_id)
         if doc is not None and doc.tenant_id == user.tenant_id:
             if rev.candidate_generation != doc.current_version:
@@ -160,6 +165,11 @@ async def reject_review(
                 "idempotent": True,
                 "blocked_version": rev.candidate_generation,
             }
+        if rev.status == "approved":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Approved review cannot be rejected",
+            )
         rev.status = "rejected"
         rev.reviewer_id = user.user_id
         rev.reviewed_at = datetime.now(UTC)

@@ -496,7 +496,8 @@ async def list_chat_messages(
         raw_cits = [c for c in (r["citations"] or []) if isinstance(c, dict)]
         if role == "assistant" and raw_cits:
             visible_cits = [c for c in raw_cits if str(c.get("document_id", "")) in allowed_docs]
-            redacted = len(visible_cits) == 0
+            # 任一引用文档被撤权即整条遮蔽，避免剩余正文间接泄露已撤权来源信息
+            redacted = len(visible_cits) < len(raw_cits)
             content = (
                 "该历史回答引用的知识文档当前无访问权限，内容已隐藏。"
                 if redacted

@@ -15,11 +15,18 @@ python3 - <<'PY'
 import re, pathlib, yaml, xml.etree.ElementTree as ET
 root = pathlib.Path(".")
 compose_text = (root / "infra/docker-compose.yml").read_text()
+prod_compose_text = (root / "infra/docker-compose.prod.yml").read_text()
 yaml.safe_load(compose_text)
+yaml.safe_load(prod_compose_text)
 assert ":latest" not in compose_text
-env_compose = set(re.findall(r"\$\{([A-Z0-9_]+)", compose_text))
+assert ":latest" not in prod_compose_text
+env_compose = set(re.findall(r"\$\{([A-Z0-9_]+)", compose_text + "\n" + prod_compose_text))
 env_example = set(re.findall(r"^([A-Z0-9_]+)=", (root / "infra/.env.example").read_text(), re.M))
-assert env_compose == env_example, f"Env mismatch: {env_compose ^ env_example}"
+env_example_all = set(re.findall(r"^(?:#\s*)?([A-Z0-9_]+)=", (root / "infra/.env.example").read_text(), re.M))
+# KEYCLOAK_URL / RUSTFS_ENDPOINT 仅用于宿主机脚本，容器编排内强制使用服务名地址
+host_only_env = {"KEYCLOAK_URL", "RUSTFS_ENDPOINT"}
+assert not (env_compose - env_example_all), f"Missing in .env.example: {sorted(env_compose - env_example_all)}"
+assert not (env_example - env_compose - host_only_env), f"Unused in .env.example: {sorted(env_example - env_compose - host_only_env)}"
 cfg = ET.fromstring((root / "infra/clickhouse/low-memory.xml").read_text())
 usr = ET.fromstring((root / "infra/clickhouse/low-memory-users.xml").read_text())
 assert cfg.find("profiles") is None and cfg.find("background_pool_size") is None

@@ -141,8 +141,14 @@ async def execute_mcp_get_document(
         doc = (
             await session.execute(
                 text(
-                    "SELECT id, title, project_id, authority_tier, current_version "
-                    "FROM public.documents WHERE id = :id AND status = 'active'"
+                    "SELECT d.id, d.title, d.project_id, d.authority_tier, d.current_version "
+                    "FROM public.documents d WHERE d.id = :id AND d.status = 'active' "
+                    "AND NOT EXISTS ("
+                    "  SELECT 1 FROM public.knowledge_reviews kr "
+                    "  WHERE kr.tenant_id = d.tenant_id AND kr.document_id = d.id "
+                    "    AND kr.status IN ('pending', 'rejected') "
+                    "    AND kr.candidate_generation = d.current_version"
+                    ")"
                 ),
                 {"id": args.document_id},
             )

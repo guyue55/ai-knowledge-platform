@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AI知识库 API",
-    "version": "0.1.0"
+    "version": "0.1.3"
   },
   "paths": {
     "/api/v1/ingest": {
@@ -305,6 +305,52 @@
         }
       }
     },
+    "/api/v1/feedback/summary": {
+      "get": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Get Feedback Summary",
+        "description": "查询当前登录用户在当前租户下的问答反馈汇总与近期记录。",
+        "operationId": "get_feedback_summary_api_v1_feedback_summary_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Feedback Summary Api V1 Feedback Summary Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/qa/query": {
       "post": {
         "tags": [
@@ -354,7 +400,7 @@
           "qa"
         ],
         "summary": "Stream Knowledge",
-        "description": "AG-UI 兼容 SSE 流式问答：先下发授权引用元数据，再逐分片流式推送回答，最后发 done。",
+        "description": "AG-UI 兼容 SSE 流式问答：先下发真实检索阶段 status，再推授权引用 meta、增量 delta 与 done。",
         "operationId": "stream_knowledge_api_v1_qa_stream_post",
         "requestBody": {
           "content": {
@@ -372,6 +418,285 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/qa/sessions": {
+      "get": {
+        "tags": [
+          "qa"
+        ],
+        "summary": "List Chat Sessions",
+        "description": "列出当前用户的持久化对话会话。",
+        "operationId": "list_chat_sessions_api_v1_qa_sessions_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 30,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Chat Sessions Api V1 Qa Sessions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "qa"
+        ],
+        "summary": "Create Chat Session",
+        "operationId": "create_chat_session_api_v1_qa_sessions_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatSessionCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Create Chat Session Api V1 Qa Sessions Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/qa/sessions/{session_id}": {
+      "patch": {
+        "tags": [
+          "qa"
+        ],
+        "summary": "Rename Chat Session",
+        "operationId": "rename_chat_session_api_v1_qa_sessions__session_id__patch",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatSessionCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Rename Chat Session Api V1 Qa Sessions  Session Id  Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "qa"
+        ],
+        "summary": "Delete Chat Session",
+        "operationId": "delete_chat_session_api_v1_qa_sessions__session_id__delete",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Delete Chat Session Api V1 Qa Sessions  Session Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/qa/sessions/{session_id}/messages": {
+      "get": {
+        "tags": [
+          "qa"
+        ],
+        "summary": "List Chat Messages",
+        "operationId": "list_chat_messages_api_v1_qa_sessions__session_id__messages_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Chat Messages Api V1 Qa Sessions  Session Id  Messages Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "qa"
+        ],
+        "summary": "Append Chat Message",
+        "operationId": "append_chat_message_api_v1_qa_sessions__session_id__messages_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatMessageCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Append Chat Message Api V1 Qa Sessions  Session Id  Messages Post"
+                }
               }
             }
           },
@@ -505,7 +830,7 @@
           "analytics"
         ],
         "summary": "Run Deterministic Analytics",
-        "description": "在 PG RLS 隔离后的租户视图上通过 DuckDB + SQLGlot 执行 100% 确定性聚合，零 LLM 心算。",
+        "description": "仅统计当前用户有权限访问的知识库（支持按 project_id 进一步收窄），零 LLM 心算。",
         "operationId": "run_deterministic_analytics_api_v1_analytics_query_post",
         "requestBody": {
           "content": {
@@ -543,6 +868,30 @@
         }
       }
     },
+    "/api/v1/workspace/identity": {
+      "get": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Get Workspace Identity",
+        "description": "只读取登录身份所在空间，空间角色由授权服务判断。",
+        "operationId": "get_workspace_identity_api_v1_workspace_identity_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Workspace Identity Api V1 Workspace Identity Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/workspace/projects": {
       "get": {
         "tags": [
@@ -559,6 +908,414 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response List Visible Projects Api V1 Workspace Projects Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Create Private Project",
+        "operationId": "create_private_project_api_v1_workspace_projects_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProjectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Create Private Project Api V1 Workspace Projects Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/writable-projects": {
+      "get": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "List Writable Projects",
+        "operationId": "list_writable_projects_api_v1_workspace_writable_projects_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response List Writable Projects Api V1 Workspace Writable Projects Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/projects/{project_id}": {
+      "patch": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Rename Project",
+        "operationId": "rename_project_api_v1_workspace_projects__project_id__patch",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectNameRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Rename Project Api V1 Workspace Projects  Project Id  Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Delete Project",
+        "description": "仅允许空间管理员删除无活跃文档的空知识库，避免级联误删正式知识。",
+        "operationId": "delete_project_api_v1_workspace_projects__project_id__delete",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Delete Project Api V1 Workspace Projects  Project Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/projects/{project_id}/folders": {
+      "get": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "List Project Folders",
+        "operationId": "list_project_folders_api_v1_workspace_projects__project_id__folders_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Project Folders Api V1 Workspace Projects  Project Id  Folders Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Create Project Folder",
+        "operationId": "create_project_folder_api_v1_workspace_projects__project_id__folders_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Create Project Folder Api V1 Workspace Projects  Project Id  Folders Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/folders/{folder_id}": {
+      "patch": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Rename Folder",
+        "operationId": "rename_folder_api_v1_workspace_folders__folder_id__patch",
+        "parameters": [
+          {
+            "name": "folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Folder Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderRenameRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Rename Folder Api V1 Workspace Folders  Folder Id  Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Delete Folder",
+        "operationId": "delete_folder_api_v1_workspace_folders__folder_id__delete",
+        "parameters": [
+          {
+            "name": "folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Folder Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Delete Folder Api V1 Workspace Folders  Folder Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/documents/{document_id}/move": {
+      "put": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Move Authorized Document",
+        "description": "跨知识库/目录移动文档：同时校验源文档与目标知识库的编辑权限，并同步 OpenFGA 关系。",
+        "operationId": "move_authorized_document_api_v1_workspace_documents__document_id__move_put",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentMoveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Move Authorized Document Api V1 Workspace Documents  Document Id  Move Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -615,7 +1372,7 @@
           "workspace"
         ],
         "summary": "Workspace Ingest File",
-        "description": "支持上传 .md/.txt/.pdf/.docx/.html/.csv 文件解析并走统一授权入库管线。",
+        "description": "支持上传 .md/.txt/.pdf/.docx/.html/.csv/.json 文件解析并走统一授权入库管线。",
         "operationId": "workspace_ingest_file_api_v1_workspace_ingest_file_post",
         "requestBody": {
           "content": {
@@ -659,7 +1416,7 @@
           "workspace"
         ],
         "summary": "List Authorized Documents",
-        "description": "列出当前用户有权访问的知识文档（OpenFGA 容器粗筛 + PG17 RLS）。",
+        "description": "列出当前用户有权访问的知识文档（支持按 project_id / folder_id 筛选与分页）。",
         "operationId": "list_authorized_documents_api_v1_workspace_documents_get",
         "parameters": [
           {
@@ -673,6 +1430,38 @@
             }
           },
           {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "folder_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Folder Id"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -680,6 +1469,16 @@
               "type": "integer",
               "default": 50,
               "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Offset"
             }
           }
         ],
@@ -709,13 +1508,79 @@
         }
       }
     },
+    "/api/v1/workspace/ingest-jobs": {
+      "get": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "List Ingest Jobs",
+        "description": "分页查询当前租户的入库同步任务记录（仅空间管理员可见）。",
+        "operationId": "list_ingest_jobs_api_v1_workspace_ingest_jobs_get",
+        "parameters": [
+          {
+            "name": "status_filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Status Filter"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Ingest Jobs Api V1 Workspace Ingest Jobs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/workspace/documents/{document_id}": {
       "get": {
         "tags": [
           "workspace"
         ],
         "summary": "Get Authorized Document",
-        "description": "读取单篇已授权文档的合并正文（供在线 Wiki 编辑与增量保存）。",
+        "description": "读取已授权文档当前正文，可附带当前版本的引用片段。",
         "operationId": "get_authorized_document_api_v1_workspace_documents__document_id__get",
         "parameters": [
           {
@@ -725,6 +1590,22 @@
             "schema": {
               "type": "string",
               "title": "Document Id"
+            }
+          },
+          {
+            "name": "chunk_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Chunk Id"
             }
           }
         ],
@@ -737,6 +1618,59 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Get Authorized Document Api V1 Workspace Documents  Document Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Update Authorized Document",
+        "description": "在线编辑已授权文档：递增版本号、重建保序知识片段与语义向量并写审计日志。",
+        "operationId": "update_authorized_document_api_v1_workspace_documents__document_id__patch",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Update Authorized Document Api V1 Workspace Documents  Document Id  Patch"
                 }
               }
             }
@@ -780,6 +1714,105 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Delete Authorized Document Api V1 Workspace Documents  Document Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/documents/{document_id}/versions": {
+      "get": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "List Document Versions",
+        "description": "返回指定已授权文档的版本历史摘要（仅允许 viewer 查看）。",
+        "operationId": "list_document_versions_api_v1_workspace_documents__document_id__versions_get",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Document Versions Api V1 Workspace Documents  Document Id  Versions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/documents/{document_id}/versions/{version}/restore": {
+      "post": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Restore Document Version",
+        "description": "将历史版本正文恢复为新的生效版本（保留全部版本审计历史，不删除旧记录）。",
+        "operationId": "restore_document_version_api_v1_workspace_documents__document_id__versions__version__restore_post",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Restore Document Version Api V1 Workspace Documents  Document Id  Versions  Version  Restore Post"
                 }
               }
             }
@@ -967,7 +2000,7 @@
           "governance"
         ],
         "summary": "List Recent Audit Logs",
-        "description": "查询当前租户近期不可篡改审计日志（严格在 PG17 RLS 事务内只读返回）。",
+        "description": "查询当前租户近期不可篡改审计日志（支持按动作前缀、关键词过滤与分页，严格在 PG17 RLS 事务内只读返回）。",
         "operationId": "list_recent_audit_logs_api_v1_governance_audit_logs_get",
         "parameters": [
           {
@@ -978,6 +2011,36 @@
               "type": "integer",
               "default": 25,
               "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Action"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Q"
             }
           }
         ],
@@ -1000,6 +2063,594 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/governance/tenant-members": {
+      "get": {
+        "tags": [
+          "governance"
+        ],
+        "summary": "List Tenant Members",
+        "description": "列出当前空间成员目录（仅空间管理员可见，供授权下拉选择与账号治理）。",
+        "operationId": "list_tenant_members_api_v1_governance_tenant_members_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response List Tenant Members Api V1 Governance Tenant Members Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "governance"
+        ],
+        "summary": "Add Tenant Member",
+        "description": "登记/邀请空间成员并同步 OpenFGA 租户关系（仅空间管理员）。",
+        "operationId": "add_tenant_member_api_v1_governance_tenant_members_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantMemberCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Add Tenant Member Api V1 Governance Tenant Members Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/governance/tenant-members/{target_user_id}": {
+      "patch": {
+        "tags": [
+          "governance"
+        ],
+        "summary": "Update Tenant Member",
+        "description": "更新空间成员显示名、角色或启停状态（仅空间管理员，禁止自我降权或禁用）。",
+        "operationId": "update_tenant_member_api_v1_governance_tenant_members__target_user_id__patch",
+        "parameters": [
+          {
+            "name": "target_user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Target User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantMemberUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Update Tenant Member Api V1 Governance Tenant Members  Target User Id  Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "governance"
+        ],
+        "summary": "Remove Tenant Member",
+        "description": "移出空间成员并级联撤销其在租户与本空间全部知识库上的关系（禁止移除自身）。",
+        "operationId": "remove_tenant_member_api_v1_governance_tenant_members__target_user_id__delete",
+        "parameters": [
+          {
+            "name": "target_user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Target User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Remove Tenant Member Api V1 Governance Tenant Members  Target User Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/governance/feedback-summary": {
+      "get": {
+        "tags": [
+          "governance"
+        ],
+        "summary": "Get Tenant Feedback Summary",
+        "description": "全空间问答反馈汇总（仅空间管理员可见，便于定位点踩问题补齐知识库）。",
+        "operationId": "get_tenant_feedback_summary_api_v1_governance_feedback_summary_get",
+        "parameters": [
+          {
+            "name": "vote",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "down",
+                "up"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Vote"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 30,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Tenant Feedback Summary Api V1 Governance Feedback Summary Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/governance/tenant-members/{target_user_id}/reset-password": {
+      "post": {
+        "tags": [
+          "governance"
+        ],
+        "summary": "Reset Tenant Member Password",
+        "description": "重置本空间成员的 Keycloak 登录密码（严格校验 tenant_id 归属，防止跨租户操作）。",
+        "operationId": "reset_tenant_member_password_api_v1_governance_tenant_members__target_user_id__reset_password_post",
+        "parameters": [
+          {
+            "name": "target_user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Target User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantMemberResetPasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Reset Tenant Member Password Api V1 Governance Tenant Members  Target User Id  Reset Password Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/governance/credentials": {
+      "get": {
+        "tags": [
+          "governance"
+        ],
+        "summary": "List Ingest Credentials",
+        "description": "列出当前空间外部推送凭据（仅返回前缀与权限范围，绝不返回哈希或明文）。",
+        "operationId": "list_ingest_credentials_api_v1_governance_credentials_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response List Ingest Credentials Api V1 Governance Credentials Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "governance"
+        ],
+        "summary": "Create Ingest Credential",
+        "description": "生成外部推送 M2M API Key（仅本次响应返回一次明文，数据库只存 SHA-256 哈希）。",
+        "operationId": "create_ingest_credential_api_v1_governance_credentials_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestCredentialCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Create Ingest Credential Api V1 Governance Credentials Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/governance/credentials/{cred_id}": {
+      "delete": {
+        "tags": [
+          "governance"
+        ],
+        "summary": "Revoke Ingest Credential",
+        "description": "吊销外部推送凭据（逻辑置为 revoked 并写审计）。",
+        "operationId": "revoke_ingest_credential_api_v1_governance_credentials__cred_id__delete",
+        "parameters": [
+          {
+            "name": "cred_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cred Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Revoke Ingest Credential Api V1 Governance Credentials  Cred Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/config": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Get Model Configs",
+        "description": "读取当前租户的 LLM / Embedding / Rerank 生效配置与向量索引分布统计（仅租户管理员）。",
+        "operationId": "get_model_configs_api_v1_models_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Model Configs Api V1 Models Config Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/config/{model_type}": {
+      "put": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Update Model Config",
+        "description": "保存租户模型配置并立即热生效（仅租户管理员可执行，留空 api_key 时保留旧值，记录审计日志）。",
+        "operationId": "update_model_config_api_v1_models_config__model_type__put",
+        "parameters": [
+          {
+            "name": "model_type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "llm",
+                "embedding",
+                "rerank",
+                "ocr"
+              ],
+              "type": "string",
+              "title": "Model Type"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelConfigUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Update Model Config Api V1 Models Config  Model Type  Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/test": {
+      "post": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Test Model Endpoint",
+        "description": "实时探测表单中填写的模型服务连通性（仅租户管理员可执行，且仅当地址一致时复用已存 Key）。",
+        "operationId": "test_model_endpoint_api_v1_models_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Test Model Endpoint Api V1 Models Test Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/discover": {
+      "post": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Discover Model List",
+        "description": "动态从上游服务拉取可选模型列表（仅租户管理员，且仅当 Base URL 一致时复用已存 Key）。",
+        "operationId": "discover_model_list_api_v1_models_discover_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelDiscoverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Discover Model List Api V1 Models Discover Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/reindex": {
+      "post": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Reindex Tenant Embeddings",
+        "description": "使用当前租户生效的 Embedding 模型全量重建活跃 Chunk 向量索引（仅租户管理员可执行）。",
+        "operationId": "reindex_tenant_embeddings_api_v1_models_reindex_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Reindex Tenant Embeddings Api V1 Models Reindex Post"
                 }
               }
             }
@@ -1120,6 +2771,26 @@
         }
       }
     },
+    "/mcp": {
+      "post": {
+        "tags": [
+          "mcp-discovery"
+        ],
+        "summary": "Mcp Jsonrpc Endpoint",
+        "description": "标准 MCP Streamable HTTP JSON-RPC 2.0 入口（initialize / ping / tools/list / tools/call）。",
+        "operationId": "mcp_jsonrpc_endpoint_mcp_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "summary": "Health",
@@ -1156,6 +2827,17 @@
             ],
             "title": "Metric",
             "default": "by_product"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           }
         },
         "additionalProperties": false,
@@ -1184,7 +2866,7 @@
               "auto"
             ],
             "title": "Ingest Mode",
-            "default": "raw"
+            "default": "auto"
           }
         },
         "type": "object",
@@ -1193,6 +2875,185 @@
           "file"
         ],
         "title": "Body_workspace_ingest_file_api_v1_workspace_ingest_file_post"
+      },
+      "ChatMessageCreateRequest": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "pattern": "^(user|assistant)$",
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Content"
+          },
+          "citations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "ChatMessageCreateRequest"
+      },
+      "ChatSessionCreateRequest": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "default": "新对话"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ChatSessionCreateRequest"
+      },
+      "CreateProjectRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "is_public": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Public"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "request_id"
+        ],
+        "title": "CreateProjectRequest"
+      },
+      "DocumentMoveRequest": {
+        "properties": {
+          "target_project_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Target Project Id"
+          },
+          "target_folder_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Folder Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "target_project_id"
+        ],
+        "title": "DocumentMoveRequest"
+      },
+      "DocumentUpdateRequest": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Content"
+          },
+          "authority_tier": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "reference",
+                  "curated",
+                  "official"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authority Tier"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "content"
+        ],
+        "title": "DocumentUpdateRequest"
       },
       "FeedbackRequest": {
         "properties": {
@@ -1224,6 +3085,50 @@
           "vote"
         ],
         "title": "FeedbackRequest"
+      },
+      "FolderCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "FolderCreateRequest"
+      },
+      "FolderRenameRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "FolderRenameRequest"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1284,6 +3189,46 @@
           "items"
         ],
         "title": "IngestBatchRequest"
+      },
+      "IngestCredentialCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "allowed_source_systems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Source Systems"
+          },
+          "allowed_project_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Project Ids"
+          },
+          "max_authority_tier": {
+            "type": "string",
+            "enum": [
+              "reference",
+              "curated",
+              "official"
+            ],
+            "title": "Max Authority Tier",
+            "default": "reference"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "IngestCredentialCreateRequest"
       },
       "IngestItemRequest": {
         "properties": {
@@ -1401,7 +3346,12 @@
         "properties": {
           "tool": {
             "type": "string",
-            "const": "search_knowledge",
+            "enum": [
+              "search_knowledge",
+              "list_projects",
+              "get_document",
+              "query_analytics"
+            ],
             "title": "Tool"
           },
           "arguments": {
@@ -1444,6 +3394,220 @@
         ],
         "title": "MemberGrantRequest"
       },
+      "ModelConfigUpdateRequest": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "openai_compatible",
+              "openai_responses",
+              "ollama",
+              "anthropic",
+              "rerank_http",
+              "huggingface_tei",
+              "mineru_http"
+            ],
+            "title": "Provider",
+            "default": "openai_compatible"
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Base Url",
+            "default": ""
+          },
+          "model_name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Model Name",
+            "default": ""
+          },
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "clear_api_key": {
+            "type": "boolean",
+            "title": "Clear Api Key",
+            "default": false
+          },
+          "dimensions": {
+            "type": "integer",
+            "maximum": 4096.0,
+            "minimum": 64.0,
+            "title": "Dimensions",
+            "default": 768
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ModelConfigUpdateRequest"
+      },
+      "ModelDiscoverRequest": {
+        "properties": {
+          "model_type": {
+            "type": "string",
+            "enum": [
+              "llm",
+              "embedding",
+              "rerank",
+              "ocr"
+            ],
+            "title": "Model Type"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "openai_compatible",
+              "openai_responses",
+              "ollama",
+              "anthropic",
+              "rerank_http",
+              "huggingface_tei",
+              "mineru_http"
+            ],
+            "title": "Provider",
+            "default": "openai_compatible"
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Base Url"
+          },
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model_type",
+          "base_url"
+        ],
+        "title": "ModelDiscoverRequest"
+      },
+      "ModelTestRequest": {
+        "properties": {
+          "model_type": {
+            "type": "string",
+            "enum": [
+              "llm",
+              "embedding",
+              "rerank",
+              "ocr"
+            ],
+            "title": "Model Type"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "openai_compatible",
+              "openai_responses",
+              "ollama",
+              "anthropic",
+              "rerank_http",
+              "huggingface_tei",
+              "mineru_http"
+            ],
+            "title": "Provider",
+            "default": "openai_compatible"
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Base Url"
+          },
+          "model_name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model Name"
+          },
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model_type",
+          "base_url",
+          "model_name"
+        ],
+        "title": "ModelTestRequest"
+      },
+      "ProjectNameRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "is_public": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Public"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "ProjectNameRequest"
+      },
       "QAQueryRequest": {
         "properties": {
           "question": {
@@ -1466,6 +3630,17 @@
             "title": "Confidence Threshold",
             "default": 0.25
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
           "history": {
             "items": {
               "additionalProperties": {
@@ -1484,6 +3659,147 @@
           "question"
         ],
         "title": "QAQueryRequest"
+      },
+      "TenantMemberCreateRequest": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "User Id"
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Display Name",
+            "default": ""
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Email",
+            "default": ""
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "member"
+            ],
+            "title": "Role",
+            "default": "member"
+          },
+          "create_login_account": {
+            "type": "boolean",
+            "title": "Create Login Account",
+            "default": false
+          },
+          "initial_password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Password"
+          },
+          "temporary_password": {
+            "type": "boolean",
+            "title": "Temporary Password",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "user_id"
+        ],
+        "title": "TenantMemberCreateRequest"
+      },
+      "TenantMemberResetPasswordRequest": {
+        "properties": {
+          "new_password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "New Password"
+          },
+          "temporary": {
+            "type": "boolean",
+            "title": "Temporary",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "new_password"
+        ],
+        "title": "TenantMemberResetPasswordRequest"
+      },
+      "TenantMemberUpdateRequest": {
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "admin",
+                  "member"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "disabled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TenantMemberUpdateRequest"
       },
       "ValidationError": {
         "properties": {
@@ -1534,9 +3850,15 @@
             "title": "Project Id"
           },
           "title": {
-            "type": "string",
-            "maxLength": 500,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Title"
           },
           "content": {
@@ -1552,7 +3874,7 @@
               "auto"
             ],
             "title": "Ingest Mode",
-            "default": "distill"
+            "default": "auto"
           },
           "ticket_status": {
             "type": "string",
@@ -1583,7 +3905,6 @@
         "type": "object",
         "required": [
           "project_id",
-          "title",
           "content"
         ],
         "title": "WorkspaceIngestRequest"

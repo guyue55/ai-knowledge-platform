@@ -1,7 +1,34 @@
 # 生产全容器化切流覆盖编排（与 infra/docker-compose.yml 叠加使用，消除 host.docker.internal 依赖）
-# 用法：APP_VERSION=0.1.1 docker compose --env-file infra/.env --profile gateway -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d
+# 用法：APP_VERSION=0.1.3 docker compose --env-file infra/.env --profile gateway -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d
 # 说明：启用 --profile gateway 后，Caddyfile.prod 中的 /mcp* 与 OAuth 发现路由才能正常转发至 agentgateway:3000。
 # 约定：PUBLIC_DOMAIN 统一填写完整 Origin（本地 http://localhost，生产 https://kb.example.com），避免重复拼接协议头。
+
+x-api-common-env: &api-common-env
+  DATABASE_URL: postgresql+asyncpg://app_runtime:${APP_RUNTIME_PASSWORD}@pgbouncer:5432/app_db
+  OPENFGA_API_URL: http://openfga:8080
+  OPENFGA_PRESHARED_KEYS: ${OPENFGA_PRESHARED_KEYS}
+  OPENFGA_STORE_ID: ${OPENFGA_STORE_ID}
+  OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID}
+  VALKEY_URL: redis://valkey:6379/0
+  RUSTFS_ENDPOINT: http://rustfs:9000
+  RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+  RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+  # 强校验 Fernet 密钥，防止 Web 保存的模型/OCR API Key 明文落库
+  MODEL_CONFIG_ENCRYPTION_KEY: ${MODEL_CONFIG_ENCRYPTION_KEY:?请显式配置 MODEL_CONFIG_ENCRYPTION_KEY（可运行 scripts/gen-prod-env.sh 生成）}
+  # 可选环境变量兜底（Web「模型配置」保存后会优先读取租户数据库配置）
+  LLM_BASE_URL: ${LLM_BASE_URL:-}
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+  EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+  RERANK_BASE_URL: ${RERANK_BASE_URL:-}
+  RERANK_MODEL: ${RERANK_MODEL:-BAAI/bge-reranker-base}
+  RERANK_API_KEY: ${RERANK_API_KEY:-}
+  RERANK_TOP_N: ${RERANK_TOP_N:-10}
+  MINERU_API_URL: ${MINERU_API_URL:-}
+  MINERU_API_TOKEN: ${MINERU_API_TOKEN:-}
+  MINERU_TIMEOUT_SEC: ${MINERU_TIMEOUT_SEC:-60}
 
 services:
   caddy:
@@ -15,26 +42,31 @@ services:
       keycloak:
         condition: service_healthy
       api:
-        condition: service_started
+        condition: service_healthy
       web:
-        condition: service_started
+        condition: service_healthy
+
+  agentgateway:
+    volumes:
+      - ./agentgateway/config.prod.yaml:/etc/agentgateway/config.yaml:ro
+    environment:
+      APP_PUBLIC_ORIGIN: ${APP_PUBLIC_ORIGIN:-${PUBLIC_DOMAIN}}
 
   api:
-    image: ghcr.io/guyue55/ai-knowledge-platform/api:${APP_VERSION:?请显式指定固定发布版本号如 0.1.1}
+    image: ghcr.io/guyue55/ai-knowledge-platform/api:${APP_VERSION:?请显式指定固定发布版本号如 0.1.3}
     build:
       context: ..
       dockerfile: services/api/Dockerfile
     environment:
-      DATABASE_URL: postgresql+asyncpg://app_runtime:${APP_RUNTIME_PASSWORD}@pgbouncer:5432/app_db
-      OPENFGA_API_URL: http://openfga:8080
-      OPENFGA_PRESHARED_KEYS: ${OPENFGA_PRESHARED_KEYS}
-      OPENFGA_STORE_ID: ${OPENFGA_STORE_ID}
-      OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID}
-      INGEST_M2M_KEYS: ${INGEST_M2M_KEYS}
+      <<: *api-common-env
+      INGEST_M2M_KEYS: ${INGEST_M2M_KEYS:-}
       OIDC_JWKS_URL: http://keycloak:8080/auth/realms/ai-kb/protocol/openid-connect/certs
       OIDC_ISSUER: ${PUBLIC_DOMAIN}/auth/realms/ai-kb
       OIDC_CLIENT_ID: ai-kb-web
-      VALKEY_URL: redis://valkey:6379/0
+      KEYCLOAK_URL: http://keycloak:8080/auth
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-ai-kb}
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -42,21 +74,18 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
+      rustfs:
+        condition: service_healthy
     restart: unless-stopped
 
   taskiq-worker:
-    image: ghcr.io/guyue55/ai-knowledge-platform/api:${APP_VERSION:?请显式指定固定发布版本号如 0.1.1}
+    image: ghcr.io/guyue55/ai-knowledge-platform/api:${APP_VERSION:?请显式指定固定发布版本号如 0.1.3}
     build:
       context: ..
       dockerfile: services/api/Dockerfile
     command: ["taskiq", "worker", "api.tasks.ingest_worker:broker", "--workers", "2"]
     environment:
-      DATABASE_URL: postgresql+asyncpg://app_runtime:${APP_RUNTIME_PASSWORD}@pgbouncer:5432/app_db
-      OPENFGA_API_URL: http://openfga:8080
-      OPENFGA_PRESHARED_KEYS: ${OPENFGA_PRESHARED_KEYS}
-      OPENFGA_STORE_ID: ${OPENFGA_STORE_ID}
-      OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID}
-      VALKEY_URL: redis://valkey:6379/0
+      <<: *api-common-env
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -64,10 +93,12 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
+      rustfs:
+        condition: service_healthy
     restart: unless-stopped
 
   web:
-    image: ghcr.io/guyue55/ai-knowledge-platform/web:${APP_VERSION:?请显式指定固定发布版本号如 0.1.1}
+    image: ghcr.io/guyue55/ai-knowledge-platform/web:${APP_VERSION:?请显式指定固定发布版本号如 0.1.3}
     build:
       context: ..
       dockerfile: apps/web/Dockerfile

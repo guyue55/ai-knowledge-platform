@@ -34,13 +34,21 @@ def get_admin_token(client: httpx.Client) -> str:
 
 
 def ensure_realm(client: httpx.Client, headers: dict[str, str]) -> None:
+    realm_settings = {
+        "realm": REALM,
+        "enabled": True,
+        "displayName": "AI知识库",
+        "loginTheme": "ai-kb",
+        "internationalizationEnabled": True,
+        "supportedLocales": ["zh-CN", "en"],
+        "defaultLocale": "zh-CN",
+    }
     r = client.get(f"/admin/realms/{REALM}", headers=headers)
     if r.status_code == 404:
-        client.post(
-            "/admin/realms",
-            headers=headers,
-            json={"realm": REALM, "enabled": True, "displayName": "AI知识库"},
-        ).raise_for_status()
+        client.post("/admin/realms", headers=headers, json=realm_settings).raise_for_status()
+        return
+    r.raise_for_status()
+    client.put(f"/admin/realms/{REALM}", headers=headers, json=realm_settings).raise_for_status()
 
 
 def ensure_spa_client(client: httpx.Client, headers: dict[str, str]) -> str:

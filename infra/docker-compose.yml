@@ -158,6 +158,8 @@ services:
       KC_HEALTH_ENABLED: "true"
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+    volumes:
+      - ./keycloak/themes/ai-kb:/opt/keycloak/themes/ai-kb:ro
     depends_on:
       postgres:
         condition: service_healthy

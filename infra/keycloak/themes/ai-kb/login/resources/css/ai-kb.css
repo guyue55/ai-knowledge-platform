@@ -1,0 +1,228 @@
+/* AI知识库 — Keycloak 26 (keycloak.v2 / PatternFly 5) 轻量品牌子主题
+ * 仅覆盖视觉变量、卡片与表单样式，不修改 FreeMarker (.ftl) 模板以保障升级兼容。
+ */
+
+:root,
+:root.pf-v5-theme-dark {
+  --ai-kb-bg: #f8fafc;
+  --ai-kb-surface: #ffffff;
+  --ai-kb-border: #e2e8f0;
+  --ai-kb-input-border: #cbd5e1;
+  --ai-kb-text: #0f172a;
+  --ai-kb-muted: #64748b;
+  --ai-kb-primary: #4f46e5;
+  --ai-kb-primary-hover: #4338ca;
+  --ai-kb-focus-ring: rgba(79, 70, 229, 0.16);
+}
+
+html,
+body,
+.login-pf body {
+  background-color: var(--ai-kb-bg) !important;
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(79, 70, 229, 0.08), transparent 42%),
+    radial-gradient(circle at 85% 88%, rgba(15, 23, 42, 0.05), transparent 45%) !important;
+  color: var(--ai-kb-text) !important;
+  font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+#keycloak-bg,
+.pf-v5-c-login {
+  background: transparent !important;
+}
+
+.pf-v5-c-login {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.pf-v5-c-login__container {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  width: 100% !important;
+  max-width: 440px !important;
+  padding: 0 !important;
+  grid-template-areas: none !important;
+  grid-template-columns: none !important;
+}
+
+.pf-v5-c-login__header {
+  margin-bottom: 20px !important;
+  text-align: center !important;
+  width: 100%;
+}
+
+#kc-header-wrapper {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  font-size: 20px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em !important;
+  color: var(--ai-kb-text) !important;
+  text-transform: none !important;
+  padding: 0 !important;
+}
+
+#kc-header-wrapper::before {
+  content: 'KB';
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background-color: #0f172a;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+}
+
+.pf-v5-c-login__main {
+  width: 100% !important;
+  background-color: var(--ai-kb-surface) !important;
+  border: 1px solid var(--ai-kb-border) !important;
+  border-radius: 16px !important;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 12px 32px -12px rgba(15, 23, 42, 0.12) !important;
+  overflow: hidden;
+}
+
+.pf-v5-c-login__main-header {
+  padding: 28px 28px 8px !important;
+  border: none !important;
+  background: transparent !important;
+}
+
+#kc-page-title {
+  font-size: 18px !important;
+  font-weight: 600 !important;
+  color: var(--ai-kb-text) !important;
+  margin: 0 !important;
+  text-align: center;
+}
+
+.pf-v5-c-login__main-body {
+  padding: 16px 28px 28px !important;
+  background: transparent !important;
+}
+
+.pf-v5-c-form__label-text {
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  color: #334155 !important;
+}
+
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--BorderTopColor: var(--ai-kb-input-border);
+  --pf-v5-c-form-control--BorderRightColor: var(--ai-kb-input-border);
+  --pf-v5-c-form-control--BorderBottomColor: var(--ai-kb-input-border);
+  --pf-v5-c-form-control--BorderLeftColor: var(--ai-kb-input-border);
+  --pf-v5-c-form-control--BackgroundColor: #ffffff;
+  --pf-v5-c-form-control--Color: var(--ai-kb-text);
+  border-radius: 10px !important;
+  min-height: 40px !important;
+  font-size: 14px !important;
+  background-color: #ffffff !important;
+  color: var(--ai-kb-text) !important;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.pf-v5-c-form-control::before,
+.pf-v5-c-form-control::after {
+  display: none !important;
+}
+
+.pf-v5-c-form-control:focus-within,
+.pf-v5-c-form-control > input:focus {
+  border-color: var(--ai-kb-primary) !important;
+  box-shadow: 0 0 0 3px var(--ai-kb-focus-ring) !important;
+  outline: none !important;
+}
+
+.pf-v5-c-input-group {
+  gap: 0;
+}
+
+.pf-v5-c-input-group .pf-v5-c-form-control {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+
+#password-show-password {
+  min-height: 40px !important;
+  border: 1px solid var(--ai-kb-input-border) !important;
+  border-left: none !important;
+  border-radius: 0 10px 10px 0 !important;
+  background-color: #f8fafc !important;
+  color: var(--ai-kb-muted) !important;
+}
+
+#password-show-password::after {
+  display: none !important;
+}
+
+#password-show-password:hover {
+  background-color: #f1f5f9 !important;
+  color: var(--ai-kb-text) !important;
+}
+
+.pf-v5-c-form__actions {
+  margin-top: 8px !important;
+}
+
+#kc-login,
+.pf-v5-c-button.pf-m-primary {
+  width: 100% !important;
+  min-height: 42px !important;
+  border-radius: 10px !important;
+  background-color: var(--ai-kb-primary) !important;
+  color: #ffffff !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  border: none !important;
+  box-shadow: 0 1px 2px rgba(79, 70, 229, 0.25) !important;
+  transition: background-color 150ms ease, transform 100ms ease !important;
+}
+
+#kc-login:hover,
+.pf-v5-c-button.pf-m-primary:hover {
+  background-color: var(--ai-kb-primary-hover) !important;
+}
+
+#kc-login:focus-visible,
+.pf-v5-c-button.pf-m-primary:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 3px var(--ai-kb-focus-ring) !important;
+}
+
+.pf-v5-c-login__main-footer {
+  padding: 0 28px 20px !important;
+  background: transparent !important;
+  border: none !important;
+}
+
+.pf-v5-c-login__main-footer:empty {
+  display: none !important;
+}
+
+.pf-v5-c-alert {
+  border-radius: 10px !important;
+}
+
+@media (max-width: 480px) {
+  .pf-v5-c-login__main-header {
+    padding: 22px 20px 6px !important;
+  }
+  .pf-v5-c-login__main-body {
+    padding: 14px 20px 22px !important;
+  }
+}

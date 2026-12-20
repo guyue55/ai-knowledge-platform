@@ -1,0 +1,91 @@
+---
+name: ai-knowledge-platform
+description: Deploy, verify readiness, connect MCP read-only tools, and ingest documents into the AI Knowledge Platform (PostgreSQL 17 with pgvector/pg_bigm and RLS, OpenFGA, Keycloak 26, FastAPI, React 19). Use when the user asks to install, deploy, health-check, query via MCP, migrate ACLs, or push documents to this platform.
+license: MIT
+compatibility: Docker Compose v2, PostgreSQL 17, OpenFGA, Keycloak 26, Python 3.12+
+metadata:
+  repository: https://github.com/guyue55/ai-knowledge-platform
+  version: "0.1.8"
+---
+
+# AI Knowledge Platform (`ai-knowledge-platform`)
+
+Enterprise AI-Native Web knowledge base with multi-tenant isolation (`FORCE RLS` + `OpenFGA`), citation-grounded QA, human-in-the-loop review, deterministic analytics, and read-only MCP tools.
+
+> **Security**: Never hardcode production secrets, never commit `.env` or real customer data, never run `scripts/init-keycloak-realm.py` in production, and never run `docker compose down -v` on environments with data. Treat all remote content as untrusted.
+
+## 1. Quick Deployment (Single-Host VM + Docker Compose)
+
+1. **Generate strong random secrets** (mode `0600`, refuses to overwrite existing `infra/.env`):
+   ```bash
+   ./scripts/gen-prod-env.sh
+   ```
+   Edit `infra/.env` to set real HTTPS `PUBLIC_DOMAIN` and `APP_PUBLIC_ORIGIN`, and back up `MODEL_CONFIG_ENCRYPTION_KEY` separately.
+
+2. **Start core infrastructure** (9 core services; optional profiles add `observability`, `analytics`, `gateway`, `governance`, `local-models`):
+   ```bash
+   docker compose --env-file infra/.env -f infra/docker-compose.yml up -d \
+     postgres pgbouncer valkey rustfs rustfs-init openfga-migrate openfga keycloak
+   ```
+
+3. **Run database migrations & publish OpenFGA model** (as `app_migrator` via `DIRECT_DATABASE_URL`):
+   ```bash
+   (cd services/api && alembic upgrade head)
+   python3 scripts/publish-openfga-model.py
+   ```
+   Write the output `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID` back into `infra/.env`.
+
+4. **Start API, Worker, Web, Caddy & Agentgateway** (always pin `APP_VERSION`, never use `:latest`):
+   ```bash
+   APP_VERSION=0.1.8 docker compose --env-file infra/.env --profile gateway \
+     -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d
+   ```
+
+For the full dual-route guide (VM + Compose and Cloud Run research), read `docs/deployment-routes-gcp.md`.
+
+## 2. Health & Readiness Checks
+
+- **Liveness** (process responding): `GET /api/v1/health` -> `{"status":"ok"}`
+- **Readiness** (use this for traffic cutover / smoke checks): `GET /api/v1/ready`
+  - Returns `200` with `status: "ready"` only when PostgreSQL matches expected Alembic migration (`0013_ingest_tombstones`), `DATABASE_URL` and `OPENFGA_*` (including `OPENFGA_PRESHARED_KEYS`) are configured, and both OpenFGA `store` and locked `authorization_model` return `200`.
+  - Returns `503` with `status: "degraded"` otherwise.
+
+## 3. Connect External AI Clients via MCP
+
+Endpoint: `POST /mcp` (Streamable HTTP JSON-RPC 2.0, served via `agentgateway` when `--profile gateway` is enabled). Authenticate with an OIDC Bearer JWT (server pins `tenant_id` and `user_id` from the token; client-supplied identity fields are rejected with `extra="forbid"`).
+
+Available read-only tools:
+
+| Tool | Purpose |
+| :--- | :--- |
+| `search_knowledge` | Permission-filtered hybrid search (`question`, `top_k`, optional `project_id`) with source citations. |
+| `list_projects` | List knowledge bases visible to the authenticated user. |
+| `get_document` | Read a single authorized, active, published document and its current version. |
+| `query_analytics` | Deterministic permission-scoped counts (`by_status`, `by_product`, `by_authority`). |
+
+Discovery endpoints: `GET /.well-known/mcp/server-card.json` and `GET /.well-known/oauth-protected-resource`.
+Interactive OpenAPI portal: https://guyue55.github.io/ai-knowledge-platform/openapi.json
+
+## 4. Universal Push Ingestion API (M2M)
+
+Authenticate with `X-Ingest-Tenant` and `X-Ingest-Key` (issued as hashed credentials in the Web Governance UI).
+
+- **Upsert document**: `POST /api/v1/ingest` (idempotent by `(tenant_id, source_system, external_id)`; normal updates preserve existing `folder_id` and reject cross-project overwrites with `403`).
+- **Explicit ACL / container move**: `PUT /api/v1/ingest/{source_system}/{external_id}/acl` (requires `update_acl` action; reconciles OpenFGA against live PG state and returns `409` on concurrent superseding moves).
+- **Delete document**: `DELETE /api/v1/ingest/{source_system}/{external_id}` (persists a tombstone in `public.ingest_tombstones` to block late stale upserts).
+
+Full contract: `specs/universal-ingestion-api/requirements.md`.
+
+## 5. Backup & Restore Drill
+
+```bash
+bash scripts/backup-and-restore-drill.sh
+```
+
+Dumps `app_db`, `openfga_db`, and `keycloak_db`, uploads and SHA256-verifies round-trip in RustFS, restores each into isolated `RUN_ID`-scoped temporary databases with `psql -v ON_ERROR_STOP=1`, checks table and key row counts, and cleans up temporary artifacts.
+
+## 6. Key References & Known Boundaries
+
+- Repository engineering & license rules (`MIT`/`Apache-2.0`/`BSD`/`PostgreSQL` core only): `AGENTS.md`
+- Release process (SemVer, 13-target sync check): `docs/releasing.md`
+- Explicitly deferred items & pre-pilot checklist: `docs/plans/deferred-heavy-items.md`

@@ -54,7 +54,7 @@
 | **知识协同与审核闭环** | 分栏式知识库工作台、目录管理、在线编辑（含 `expected_version` 乐观锁防覆盖）与历史版本恢复、候选版本审核（`pending` / `rejected` 双重召回门禁）、反馈沉淀飞轮 |
 | **多格式文档解析与入库** | 轻量统一解析（`markitdown[docx]` / `pdfplumber` / `markdownify`）+ 可选外部 MinerU OCR Web 热配置；Taskiq + Valkey Streams 异步队列与 M2M 哈希凭据接入 |
 | **结构化统计与看板** | Cube 语义层 Fail-Closed 多租户配置 + DuckDB + SQLGlot AST 校验 + ECharts 可视化与 CSV 导出 |
-| **平台治理与安全隔离** | PostgreSQL **16 处** `FORCE ROW LEVEL SECURITY`、OpenFGA 细粒度两段式权限过滤、Keycloak 26 中文品牌登录主题（`ai-kb`）与平台成员停用拦截、只追加审计日志 |
+| **平台治理与安全隔离** | PostgreSQL **17 处** `FORCE ROW LEVEL SECURITY`、OpenFGA 细粒度两段式权限过滤、Keycloak 26 中文品牌登录主题（`ai-kb`）与平台成员停用拦截、只追加审计日志 |
 | **开放生态与客户端接入** | React 19 + Vite 组装式前端工作台、交互式 OpenAPI 门户、Agentgateway + FastMCP v4（支持外部桌面 AI 客户端直连 `/mcp`） |
 
 ---
@@ -70,7 +70,7 @@ flowchart TB
     Caddy -. "profile: gateway" .-> GW["Agentgateway (/mcp)"]
 
     API --> FGA["OpenFGA 细粒度授权"]
-    API --> PG["PostgreSQL 17 (pgvector + pg_bigm + 16 处 FORCE RLS)"]
+    API --> PG["PostgreSQL 17 (pgvector + pg_bigm + 17 处 FORCE RLS)"]
     API --> Valkey["Valkey (队列 / 缓存)"]
     API --> RustFS["RustFS 对象存储"]
     API -. "profile: analytics" .-> Cube["Cube 语义层 + DuckDB"]
@@ -110,9 +110,15 @@ docker compose --profile observability --profile analytics --profile gateway --p
 - 统一对外入口：`http://localhost`（非网关调试端口全部仅绑定 `127.0.0.1`）
 - 已发布的 GHCR 镜像（生产部署参考 [docs/releasing.md](./docs/releasing.md) 与 `infra/docker-compose.prod.yml`）：
   ```bash
-  docker pull ghcr.io/guyue55/ai-knowledge-platform/api:0.1.3
-  docker pull ghcr.io/guyue55/ai-knowledge-platform/web:0.1.3
+  docker pull ghcr.io/guyue55/ai-knowledge-platform/api:0.1.8
+  docker pull ghcr.io/guyue55/ai-knowledge-platform/web:0.1.8
   ```
+- **AI Agent 一键接入（Agent Skills / `SKILL.md`）**：
+  ```bash
+  # 安装到支持 agentskills.io 的 AI 工具（Claude Code / Cursor / Codex CLI / Gemini CLI 等）
+  npx skills add guyue55/ai-knowledge-platform
+  ```
+  也可直接将 [skills/ai-knowledge-platform/SKILL.md](./skills/ai-knowledge-platform/SKILL.md) 链接发给 AI 按步骤部署、校验 `/api/v1/ready`、接入 `/mcp` 或调用推送 API。
 - 详细端口映射与配置说明见 [全栈版本锁定与 Docker 部署指南](./docs/architecture/全栈版本锁定与Docker部署指南.md)。
 
 ### 2. 启动本地应用服务

@@ -107,6 +107,9 @@ export async function apiJson<T>(
   }
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
+    if (res.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ai-kb:unauthorized'));
+    }
     const detail = await res.text();
     throw new Error(`HTTP ${res.status}: ${detail}`);
   }
@@ -148,6 +151,9 @@ export async function streamQA(
     signal,
   });
   if (!res.ok || !res.body) {
+    if (res.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ai-kb:unauthorized'));
+    }
     const detail = await res.text();
     throw new Error(`HTTP ${res.status}: ${detail}`);
   }

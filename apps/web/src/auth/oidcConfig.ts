@@ -11,6 +11,7 @@ export const oidcConfig: AuthProviderProps = {
   post_logout_redirect_uri: `${origin}/`,
   response_type: 'code',
   scope: 'openid profile email',
+  automaticSilentRenew: true,
   onSigninCallback: (user) => {
     window.history.replaceState({}, document.title, workspaceSigninTarget(user?.state));
     window.dispatchEvent(new PopStateEvent('popstate'));

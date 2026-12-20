@@ -35,7 +35,7 @@ class IngestCredential:
     tenant_id: str
     allowed_source_systems: frozenset[str]
     allowed_project_ids: frozenset[str]
-    allowed_actions: frozenset[str] = frozenset({"upsert", "delete", "acl"})
+    allowed_actions: frozenset[str] = frozenset({"upsert", "delete", "update_acl"})
     max_authority_tier: AuthorityTier = AuthorityTier.REFERENCE
     allowed_storage_prefixes: tuple[str, ...] = ()
     is_tenant_admin: bool = False

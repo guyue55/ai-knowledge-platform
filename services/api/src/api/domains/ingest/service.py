@@ -225,7 +225,7 @@ class UniversalIngestService:
         folder_id: str | None,
     ) -> dict[str, Any]:
         authorize_ingest_action(
-            credential, action="acl", source_system=source_system, project_id=project_id
+            credential, action="update_acl", source_system=source_system, project_id=project_id
         )
         self._validate_folder_ownership(credential.tenant_id, project_id, folder_id)
         key = (credential.tenant_id, source_system, external_id)

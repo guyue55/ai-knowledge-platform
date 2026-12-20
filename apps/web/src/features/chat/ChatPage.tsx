@@ -43,6 +43,7 @@ interface ChatTurn {
   retrievalMs?: number;
   elapsedMs?: number;
   redacted?: boolean;
+  truncated?: boolean;
 }
 
 const STARTER_PROMPTS: { text: string; tag?: string }[] = [
@@ -345,6 +346,7 @@ export function ChatPage({
                   ? {
                       ...t,
                       elapsedMs,
+                      truncated: Boolean(done.truncated),
                       ...(typeof done.retrieval_ms === 'number' ? { retrievalMs: done.retrieval_ms } : {}),
                       qa: { ...t.qa, model_used: done.model_used, refused: done.refused },
                     }
@@ -638,6 +640,12 @@ export function ChatPage({
                     </div>
                   )}
 
+                  {t.truncated && (
+                    <div className="mb-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      回答达到输出长度上限，可能未完整结束
+                    </div>
+                  )}
                   <div className="leading-relaxed">
                     <SimpleMarkdown
                       content={t.content}

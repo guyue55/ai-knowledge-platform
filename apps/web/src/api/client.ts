@@ -138,6 +138,7 @@ export interface QAStreamCallbacks {
     trace_id: string;
     refused: boolean;
     model_used: string;
+    truncated?: boolean;
     retrieval_ms?: number;
     total_ms?: number;
   }) => void;

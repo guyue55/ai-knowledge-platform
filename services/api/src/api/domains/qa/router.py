@@ -204,26 +204,23 @@ def _is_citation_valid(
     valid_doc_versions: dict[str, int],
     chunk_versions: dict[str, tuple[str, int]] | None = None,
 ) -> bool:
-    """校验引用文档仍可读、仍发布且未被替代；新旧引用统一核对 chunk_id 归属与版本号，无法确定则 fail-closed。"""
+    """校验引用文档仍可读、仍发布且未被替代；段落级引用必须具备 chunk_id 并核对归属与版本，否则 fail-closed。"""
     doc_id = str(citation.get("document_id", ""))
     if doc_id not in valid_doc_versions:
         return False
     expected_ver = valid_doc_versions[doc_id]
-    cit_ver = citation.get("document_version")
     chunk_id = citation.get("chunk_id")
-    if not chunk_id and cit_ver is None:
+    if not chunk_id or chunk_versions is None:
         return False
+    resolved = chunk_versions.get(str(chunk_id))
+    if resolved is None or resolved != (doc_id, expected_ver):
+        return False
+    cit_ver = citation.get("document_version")
     if cit_ver is not None:
         try:
             if int(cit_ver) != expected_ver:
                 return False
         except (TypeError, ValueError):
-            return False
-    if chunk_id:
-        if chunk_versions is None:
-            return False
-        resolved = chunk_versions.get(str(chunk_id))
-        if resolved is None or resolved != (doc_id, expected_ver):
             return False
     return True
 
@@ -491,6 +488,7 @@ async def stream_knowledge(
             if body.session_id
             else [h for h in body.history if h.get("role") == "user"]
         )
+        truncated = False
         try:
             async for event_type, text_chunk, model_used in stream_grounded_events(
                 question=body.question,
@@ -501,6 +499,8 @@ async def stream_knowledge(
                 final_model = model_used
                 if event_type == "reasoning":
                     yield _sse("reasoning", {"content": text_chunk})
+                elif event_type == "truncated":
+                    truncated = True
                 else:
                     yield _sse("delta", {"content": text_chunk})
         except httpx.HTTPError:
@@ -512,6 +512,7 @@ async def stream_knowledge(
                 "trace_id": trace_id,
                 "refused": False,
                 "model_used": final_model,
+                "truncated": truncated,
                 "retrieval_ms": retrieval_ms,
                 "total_ms": round((time.perf_counter() - t0) * 1000),
             },

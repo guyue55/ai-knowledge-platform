@@ -356,6 +356,26 @@ class PgKnowledgeRepository:
             )
         return job_id
 
+    async def get_document_location(
+        self,
+        *,
+        tenant_id: str,
+        document_id: str,
+    ) -> tuple[str, str | None] | None:
+        """读取文档当前已提交的 (project_id, folder_id)，用于在 OpenFGA 同步前后拦截并发迁移覆盖。"""
+        async with tenant_transaction(self._session_factory, tenant_id) as session:
+            row = (
+                await session.execute(
+                    select(Document.project_id, Document.folder_id).where(
+                        Document.tenant_id == tenant_id,
+                        Document.id == document_id,
+                    )
+                )
+            ).first()
+            if row is None:
+                return None
+            return (str(row[0]), str(row[1]) if row[1] is not None else None)
+
     async def get_job(
         self,
         *,

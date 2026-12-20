@@ -288,7 +288,7 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                         "role": "assistant",
                         "content": "混合引用正文",
                         "citations": [
-                            {"document_id": "doc_ok", "document_version": 2, "snippet": "ok"},
+                            {"document_id": "doc_ok", "document_version": 2, "chunk_id": "chk_v2", "snippet": "ok"},
                             {"document_id": "doc_secret", "snippet": "secret"},
                         ],
                         "trace_id": "tr_2",
@@ -298,7 +298,7 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                         "id": "m3",
                         "role": "assistant",
                         "content": "全授权正文",
-                        "citations": [{"document_id": "doc_ok", "document_version": 2, "snippet": "ok"}],
+                        "citations": [{"document_id": "doc_ok", "document_version": 2, "chunk_id": "chk_v2", "snippet": "ok"}],
                         "trace_id": "tr_3",
                         "created_at": now,
                     },
@@ -325,7 +325,7 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                         "role": "assistant",
                         "content": "当前版本匹配正文",
                         "citations": [
-                            {"document_id": "doc_ok", "document_version": 2, "snippet": "v2"}
+                            {"document_id": "doc_ok", "document_version": 2, "chunk_id": "chk_v2", "snippet": "v2"}
                         ],
                         "trace_id": "tr_6",
                         "created_at": now,
@@ -367,6 +367,14 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                             }
                         ],
                         "trace_id": "tr_10",
+                        "created_at": now,
+                    },
+                    {
+                        "id": "m11",
+                        "role": "assistant",
+                        "content": "缺切片 ID 的正文",
+                        "citations": [{"document_id": "doc_ok", "document_version": 2, "snippet": "no-chunk"}],
+                        "trace_id": "tr_11",
                         "created_at": now,
                     },
                 ]
@@ -420,6 +428,9 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
     # 即使同时携带匹配的 document_version，只要 chunk_id 归属不符也必须遮蔽
     assert msgs[9]["redacted"] is True
     assert "带当前版本但跨文档伪造切片正文" not in msgs[9]["content"]
+    # 缺少 chunk_id 时即使带当前版本号也必须 fail-closed 遮蔽
+    assert msgs[10]["redacted"] is True
+    assert "缺切片 ID 的正文" not in msgs[10]["content"]
 
 
 def test_ready_endpoint_distinguishes_ok_and_degraded(monkeypatch: Any) -> None:
@@ -531,3 +542,56 @@ def test_openfga_sync_document_tuples_reconciles_stale_folder() -> None:
         {"user": "folder:fld_new", "relation": "folder", "object": "document:doc_1"}
     ]
     assert write_body["writes"]["on_duplicate"] == "ignore"
+
+
+def test_acl_migration_rejects_stale_concurrent_caller_and_syncs_latest() -> None:
+    from api.auth.credentials import IngestCredential
+    from api.domains.ingest.router import (
+        get_ingest_credential,
+        get_optional_live_fga,
+        get_optional_live_repo,
+    )
+    from api.domains.ingest.router import router as ingest_router
+
+    synced: list[tuple[str, str, str | None]] = []
+
+    class _FakeAclRepo:
+        async def update_document_acl(self, **kwargs: Any) -> dict[str, Any]:
+            return {
+                "document_id": "doc_1",
+                "old_project_id": "proj_1",
+                "old_folder_id": "fld_init",
+                "project_id": kwargs["project_id"],
+                "folder_id": kwargs["folder_id"],
+            }
+
+        async def get_document_location(self, *, tenant_id: str, document_id: str) -> tuple[str, str | None]:
+            # 模拟并发迁移 B 已在 PG 提交到 fld_b
+            return ("proj_1", "fld_b")
+
+    class _FakeAclFga:
+        async def sync_document_tuples(
+            self, *, document_id: str, project_id: str, folder_id: str | None
+        ) -> None:
+            synced.append((document_id, project_id, folder_id))
+
+    app = FastAPI()
+    app.include_router(ingest_router)
+    app.dependency_overrides[get_ingest_credential] = lambda: IngestCredential(
+        credential_id="cred_1",
+        tenant_id="tenant_demo",
+        allowed_source_systems=frozenset({"src"}),
+        allowed_project_ids=frozenset({"proj_1"}),
+        allowed_actions=frozenset({"upsert", "delete", "update_acl"}),
+    )
+    app.dependency_overrides[get_optional_live_repo] = lambda: _FakeAclRepo()
+    app.dependency_overrides[get_optional_live_fga] = lambda: _FakeAclFga()
+
+    client = TestClient(app)
+    resp = client.put(
+        "/api/v1/ingest/src/ext_1/acl",
+        json={"project_id": "proj_1", "folder_id": "fld_a"},
+    )
+    assert resp.status_code == 409
+    # FGA 必须按 PG 最新已提交的 fld_b 收敛，绝不能写入旧请求的 fld_a
+    assert synced == [("doc_1", "proj_1", "fld_b")]

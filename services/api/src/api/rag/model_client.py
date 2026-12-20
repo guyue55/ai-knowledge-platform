@@ -148,7 +148,7 @@ async def synthesize_grounded_answer(
                             "model": cfg.model_name,
                             "instructions": messages[0]["content"],
                             "input": messages[-1]["content"],
-                            "max_output_tokens": 800,
+                            "max_output_tokens": 2048,
                         },
                     )
                     resp.raise_for_status()
@@ -291,7 +291,8 @@ async def stream_grounded_events(
                         break
                     try:
                         chunk = json.loads(payload)
-                        delta_obj = chunk["choices"][0].get("delta", {})
+                        choice = chunk["choices"][0]
+                        delta_obj = choice.get("delta", {})
                     except (ValueError, KeyError, IndexError):
                         continue
                     # 仅透传底层模型真实返回的 reasoning_content，绝不伪造思考过程
@@ -303,6 +304,8 @@ async def stream_grounded_events(
                     if delta:
                         emitted = True
                         yield "delta", delta, cfg.model_name
+                    if choice.get("finish_reason") == "length":
+                        yield "truncated", "length", cfg.model_name
             if emitted:
                 return
         except httpx.HTTPError:

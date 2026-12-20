@@ -1,0 +1,25 @@
+# AI知识库 (ai-knowledge-platform)
+
+> Enterprise AI-Native Web knowledge base, collaborative wiki, deterministic analytics, and multi-tenant RAG platform built with PostgreSQL 17 (pgvector + pg_bigm + 17 FORCE RLS), OpenFGA, Keycloak 26, FastAPI, FastMCP v4, and React 19.
+
+## Agent Skills & Integration
+
+- [Agent Skill (Deploy, Ready, MCP, Ingest)](https://raw.githubusercontent.com/guyue55/ai-knowledge-platform/main/skills/ai-knowledge-platform/SKILL.md): Standard agentskills.io skill (`npx skills add guyue55/ai-knowledge-platform`)
+- [Interactive API Portal](https://guyue55.github.io/ai-knowledge-platform/api.html): Scalar/OpenAPI documentation UI
+- [OpenAPI 3.1 Spec](https://guyue55.github.io/ai-knowledge-platform/openapi.json): Machine-readable HTTP API contract (50 paths)
+
+## Documentation
+
+- [README](https://github.com/guyue55/ai-knowledge-platform/blob/main/README.md): Overview, architecture diagram, and quick start
+- [AGENTS.md](https://github.com/guyue55/ai-knowledge-platform/blob/main/AGENTS.md): Single source of truth for repository engineering and security rules
+- [Dual-Route Deployment Guide](https://github.com/guyue55/ai-knowledge-platform/blob/main/docs/deployment-routes-gcp.md): Single-host VM + Docker Compose and Cloud Run research
+- [Release Guide](https://github.com/guyue55/ai-knowledge-platform/blob/main/docs/releasing.md): SemVer release process and 15-target sync gate
+- [AI-Native GitHub Repo Standard](https://github.com/guyue55/ai-knowledge-platform/blob/main/docs/standards/ai-native-github-repo-standard.md): Reusable 6-layer specification for AI-ready repositories
+- [Universal Ingestion API Spec](https://github.com/guyue55/ai-knowledge-platform/blob/main/specs/universal-ingestion-api/requirements.md): M2M push ingestion and ACL migration contract
+- [Changelog](https://github.com/guyue55/ai-knowledge-platform/blob/main/CHANGELOG.md): Release history
+
+## Optional
+
+- [Deferred Items & Pre-Pilot Checklist](https://github.com/guyue55/ai-knowledge-platform/blob/main/docs/plans/deferred-heavy-items.md): Explicitly deferred heavy items and pending production verifications
+- [3-Phase AI-Native Blueprint](https://github.com/guyue55/ai-knowledge-platform/blob/main/docs/plans/ai-native-3-phase-blueprint.md): Phased roadmap for ecosystem and product extensions
+- [Security Policy](https://github.com/guyue55/ai-knowledge-platform/blob/main/SECURITY.md): Vulnerability reporting and security boundaries

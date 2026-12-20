@@ -110,11 +110,13 @@ export function AnalyticsPage({ token }: { token: string | undefined }) {
       xAxis: { type: 'value', splitLine: { lineStyle: { color: '#f1f5f9' } } },
       yAxis: {
         type: 'category',
-        data: items.map((s) => {
-          const text = formatAnalyticsLabel(data.metric, s.label);
-          return text.length > 28 ? `${text.slice(0, 14)}…${text.slice(-12)}` : text;
-        }),
-        axisLabel: { color: '#334155', fontSize: 12 },
+        data: items.map((s) => formatAnalyticsLabel(data.metric, s.label)),
+        axisLabel: {
+          color: '#334155',
+          fontSize: 12,
+          formatter: (text: string) =>
+            text.length > 28 ? `${text.slice(0, 14)}…${text.slice(-12)}` : text,
+        },
       },
       series: [
         {

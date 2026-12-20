@@ -35,6 +35,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'ingest:failed': '文档入库失败',
   'model:config_update': '更新模型配置',
   'model:reindex': '重建向量索引',
+  'review:approve': '审核通过',
+  'review:reject': '审核驳回',
 };
 
 const RESOURCE_TYPE_LABELS: Record<string, string> = {

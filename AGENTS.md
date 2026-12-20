@@ -45,7 +45,7 @@
 - **Keycloak 主题静态资源缓存**：`keycloak` 在 `start` 生产模式下对 CSS 下发 `max-age=2592000`（30 天强缓存），修改 `infra/keycloak/themes/ai-kb/` CSS 后须版本化文件名（如 `ai-kb-v3.css`）并重启 `keycloak` 容器生效。
 
 ## 5. 单机生产部署步骤与注意事项
-详细双路线（单机 GCE VM + Compose / GCP Cloud Run + Cloud SQL PG17）实施手册见 [docs/deployment-routes.md](docs/deployment-routes.md)，底层端口与镜像说明见 [docs/architecture/全栈版本锁定与Docker部署指南.md](docs/architecture/全栈版本锁定与Docker部署指南.md)。
+详细双路线（单机 GCE VM + Compose / GCP Cloud Run + Cloud SQL PG17）实施手册见 [docs/deployment-routes-gcp.md](docs/deployment-routes-gcp.md)，底层端口与镜像说明见 [docs/architecture/全栈版本锁定与Docker部署指南.md](docs/architecture/全栈版本锁定与Docker部署指南.md)。
 
 1. **生成随机密钥（禁止保留默认值）**：运行 `./scripts/gen-prod-env.sh` 生成 `infra/.env`（`chmod 600`，拒绝覆盖已有文件）；填写真实 HTTPS `PUBLIC_DOMAIN` / `APP_PUBLIC_ORIGIN`，并**单独安全备份 `MODEL_CONFIG_ENCRYPTION_KEY`**（丢失将无法解密库内已存模型 API Key）。
 2. **启动底座与初始化**：先起 `postgres`、`pgbouncer`、`valkey`、`rustfs`、`rustfs-init`、`openfga-migrate`、`openfga`、`keycloak`；再以 `app_migrator` + `DIRECT_DATABASE_URL` 执行 `alembic upgrade head`，运行 `scripts/publish-openfga-model.py` 回填 `OPENFGA_STORE_ID` / `OPENFGA_MODEL_ID`。

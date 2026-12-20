@@ -9,4 +9,6 @@ RUN pnpm typecheck && pnpm build
 FROM caddy:2.9.1-alpine
 COPY --from=builder /app/dist /srv/web
 EXPOSE 80
+HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=10s \
+  CMD wget -q --spider http://127.0.0.1:80/ || exit 1
 CMD ["caddy", "file-server", "--root", "/srv/web", "--listen", ":80"]

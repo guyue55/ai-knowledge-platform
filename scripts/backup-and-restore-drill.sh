@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PG17 全量导出 -> AWS SigV4 上传至 RustFS backups 桶 -> 从 RustFS 拉回校验 SHA256 -> 独立临时库回档对账（零污染主库）
 set -euo pipefail
+umask 077
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$ROOT_DIR/infra/docker-compose.yml"
@@ -11,26 +12,41 @@ DUMP_FILE="/tmp/app_db_backup_${TS}.sql.gz"
 RESTORED_DUMP="/tmp/app_db_restored_${TS}.sql.gz"
 OBJECT_KEY="drills/app_db_backup_${TS}.sql.gz"
 
+# 从 infra/.env 安全读取 POSTGRES_USER 与 RUSTFS_ENDPOINT（避免硬编码开发默认值）
+PG_USER="$(grep -E '^POSTGRES_USER=' "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d '\r' || true)"
+PG_USER="${PG_USER:-postgres}"
+
 START_EPOCH="$(date +%s)"
 
 cleanup() {
   docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
-    psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+    psql -U "$PG_USER" -d postgres -v ON_ERROR_STOP=1 \
     -c "DROP DATABASE IF EXISTS ${DRILL_DB} WITH (FORCE);" >/dev/null 2>&1 || true
   rm -f "$DUMP_FILE" "$RESTORED_DUMP"
+  rm -f "/tmp/openfga_db_backup_${TS}.sql.gz" "/tmp/keycloak_db_backup_${TS}.sql.gz"
 }
 trap cleanup EXIT
 
-echo "=== 1. 导出 app_db 压缩快照 ==="
+echo "=== 1. 导出 app_db 压缩快照（及可选附属库 openfga_db / keycloak_db） ==="
 docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
-  pg_dump -U postgres -d app_db --no-owner --format=plain | gzip -c > "$DUMP_FILE"
+  pg_dump -U "$PG_USER" -d app_db --no-owner --format=plain | gzip -c > "$DUMP_FILE"
 SHA="$(shasum -a 256 "$DUMP_FILE" | awk '{print $1}')"
 SIZE_BYTES="$(wc -c < "$DUMP_FILE" | tr -d ' ')"
 echo "BACKUP_ARTIFACT=${DUMP_FILE} SIZE_BYTES=${SIZE_BYTES} SHA256=${SHA}"
 
+for aux_db in openfga_db keycloak_db; do
+  if docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
+    psql -U "$PG_USER" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${aux_db}';" | grep -q 1; then
+    aux_dump="/tmp/${aux_db}_backup_${TS}.sql.gz"
+    docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
+      pg_dump -U "$PG_USER" -d "$aux_db" --no-owner --format=plain | gzip -c > "$aux_dump"
+    echo "AUX_BACKUP_ARTIFACT=${aux_dump} SIZE_BYTES=$(wc -c < "$aux_dump" | tr -d ' ')"
+  fi
+done
+
 echo "=== 2. 上传快照至 RustFS backups 桶并拉回校验 SHA256 ==="
 python3 - "$ENV_FILE" "$DUMP_FILE" "$RESTORED_DUMP" "$OBJECT_KEY" <<'PY'
-import datetime, hashlib, hmac, pathlib, sys, urllib.request
+import datetime, hashlib, hmac, pathlib, sys, urllib.parse, urllib.request
 
 env_file, src_path, dst_path, key = sys.argv[1:5]
 kv = {}
@@ -42,8 +58,8 @@ for line in pathlib.Path(env_file).read_text(encoding="utf-8").splitlines():
 
 ak = kv["RUSTFS_ACCESS_KEY"]
 sk = kv["RUSTFS_SECRET_KEY"]
-endpoint = "http://127.0.0.1:9000"
-host = "127.0.0.1:9000"
+endpoint = kv.get("RUSTFS_ENDPOINT", "http://127.0.0.1:9000").rstrip("/")
+host = urllib.parse.urlparse(endpoint).netloc
 bucket = "backups"
 region = "us-east-1"
 
@@ -90,18 +106,18 @@ PY
 
 echo "=== 3. 使用 RustFS 拉回快照在独立临时库 ${DRILL_DB} 执行真实回档 ==="
 docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
-  psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+  psql -U "$PG_USER" -d postgres -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS ${DRILL_DB} WITH (FORCE);" \
   -c "CREATE DATABASE ${DRILL_DB};" >/dev/null
 
 gunzip -c "$RESTORED_DUMP" | docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
-  psql -U postgres -d "${DRILL_DB}" -v ON_ERROR_STOP=1 >/dev/null
+  psql -U "$PG_USER" -d "${DRILL_DB}" -v ON_ERROR_STOP=1 >/dev/null
 
 echo "=== 4. 核对源库与回档库核心表/视图行数 ==="
 SRC_COUNTS="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
-  psql -U postgres -d app_db -tAc "SELECT (SELECT count(*) FROM public.documents), (SELECT count(*) FROM public.document_chunks), (SELECT count(*) FROM public.document_state), (SELECT count(*) FROM analytics.knowledge_metrics);")"
+  psql -U "$PG_USER" -d app_db -tAc "SELECT (SELECT count(*) FROM public.documents), (SELECT count(*) FROM public.document_chunks), (SELECT count(*) FROM public.document_state), (SELECT count(*) FROM analytics.knowledge_metrics);")"
 DST_COUNTS="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
-  psql -U postgres -d "${DRILL_DB}" -tAc "SELECT (SELECT count(*) FROM public.documents), (SELECT count(*) FROM public.document_chunks), (SELECT count(*) FROM public.document_state), (SELECT count(*) FROM analytics.knowledge_metrics);")"
+  psql -U "$PG_USER" -d "${DRILL_DB}" -tAc "SELECT (SELECT count(*) FROM public.documents), (SELECT count(*) FROM public.document_chunks), (SELECT count(*) FROM public.document_state), (SELECT count(*) FROM analytics.knowledge_metrics);")"
 
 echo "SOURCE_COUNTS=${SRC_COUNTS}"
 echo "RESTORED_COUNTS=${DST_COUNTS}"

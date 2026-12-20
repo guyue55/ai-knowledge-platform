@@ -18,4 +18,6 @@ COPY --from=builder /app/services/api/alembic.ini ./alembic.ini
 COPY --from=builder /app/services/api/migrations ./migrations
 ENV PATH="/app/services/api/.venv/bin:$PATH"
 EXPOSE 8000
+HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=15s \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)" || exit 1
 CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]

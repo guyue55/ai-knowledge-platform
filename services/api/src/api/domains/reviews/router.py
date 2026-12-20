@@ -78,14 +78,22 @@ async def approve_review(
     fga: ReviewFgaDep,
 ) -> dict[str, Any]:
     async with tenant_transaction(sf, user.tenant_id) as session:
-        rev = await session.get(KnowledgeReview, review_id)
+        rev_meta = await session.get(KnowledgeReview, review_id)
+        if rev_meta is None or rev_meta.tenant_id != user.tenant_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+        target_doc_id = rev_meta.document_id
+    # 鉴权 HTTP 调用置于行锁事务之外，避免在持有数据库行锁期间等待外部服务
+    can_edit = await fga.check_relation(
+        user_id=user.user_id, relation="editor", object_ref=f"document:{target_doc_id}"
+    )
+    if not can_edit:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only editor or admin can approve review")
+
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        # 使用 FOR UPDATE 行锁严格串行化并发批准/驳回，避免同一审核单出现双终态
+        rev = await session.get(KnowledgeReview, review_id, with_for_update=True)
         if rev is None or rev.tenant_id != user.tenant_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
-        can_edit = await fga.check_relation(
-            user_id=user.user_id, relation="editor", object_ref=f"document:{rev.document_id}"
-        )
-        if not can_edit:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only editor or admin can approve review")
         # 幂等保护：已批准条目重复回调不重复发布；已驳回条目禁止反向改为已批准
         if rev.status == "approved":
             return {"status": "approved", "id": rev.id, "idempotent": True}
@@ -150,14 +158,20 @@ async def reject_review(
     fga: ReviewFgaDep,
 ) -> dict[str, Any]:
     async with tenant_transaction(sf, user.tenant_id) as session:
-        rev = await session.get(KnowledgeReview, review_id)
+        rev_meta = await session.get(KnowledgeReview, review_id)
+        if rev_meta is None or rev_meta.tenant_id != user.tenant_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+        target_doc_id = rev_meta.document_id
+    can_edit = await fga.check_relation(
+        user_id=user.user_id, relation="editor", object_ref=f"document:{target_doc_id}"
+    )
+    if not can_edit:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only editor or admin can reject review")
+
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        rev = await session.get(KnowledgeReview, review_id, with_for_update=True)
         if rev is None or rev.tenant_id != user.tenant_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
-        can_edit = await fga.check_relation(
-            user_id=user.user_id, relation="editor", object_ref=f"document:{rev.document_id}"
-        )
-        if not can_edit:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only editor or admin can reject review")
         if rev.status == "rejected":
             return {
                 "status": "rejected",

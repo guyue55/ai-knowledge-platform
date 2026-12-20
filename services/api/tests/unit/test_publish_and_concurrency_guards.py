@@ -73,7 +73,7 @@ class _FakeReviewSession:
     async def execute(self, *args: object, **kwargs: object) -> None:
         return None
 
-    async def get(self, model: Any, key: str) -> Any:
+    async def get(self, model: Any, key: str, with_for_update: bool = False) -> Any:
         return self.rev if key == self.rev.id else None
 
     def add(self, obj: Any) -> None:

@@ -1089,6 +1089,27 @@ async def get_authorized_document(
         ).mappings().first()
         if not doc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        blocked_review = (
+            await session.execute(
+                text(
+                    "SELECT 1 FROM public.knowledge_reviews "
+                    "WHERE tenant_id = :t AND document_id = :id "
+                    "  AND status IN ('pending', 'rejected') "
+                    "  AND candidate_generation = :ver "
+                    "LIMIT 1"
+                ),
+                {"t": user.tenant_id, "id": document_id, "ver": int(doc["current_version"])},
+            )
+        ).first()
+    if blocked_review is not None:
+        # 待审/驳回候选版本仅允许文档编辑者预览，普通只读者与 RAG/MCP 保持一致不可见
+        can_edit = await fga.check_relation(
+            user_id=user.user_id, relation="editor", object_ref=f"document:{document_id}"
+        )
+        if not can_edit:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    async with tenant_transaction(sf, user.tenant_id) as session:
         chunks = (
             await session.execute(
                 text(

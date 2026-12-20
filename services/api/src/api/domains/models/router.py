@@ -355,6 +355,8 @@ async def reindex_tenant_embeddings(
                     "FROM public.document_chunks c "
                     "JOIN public.documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id "
                     "WHERE d.status = 'active' "
+                    "  AND c.status = 'active' "
+                    "  AND c.document_version = d.current_version "
                     "ORDER BY c.created_at ASC"
                 )
             )

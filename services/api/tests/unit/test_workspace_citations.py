@@ -22,6 +22,8 @@ async def test_workspace_citation_only_reads_current_document_version(monkeypatc
         assert params["id"] == doc["id"]
         if "FROM public.documents" in query:
             return SimpleNamespace(mappings=lambda: SimpleNamespace(first=lambda: doc))
+        if "FROM public.knowledge_reviews" in query:
+            return SimpleNamespace(first=lambda: None)
         assert "document_id = :id AND document_version = :version AND status = 'active'" in query
         assert params["version"] == doc["current_version"]
         return SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: [chunk]))

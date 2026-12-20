@@ -66,6 +66,6 @@ PY
 
 chmod 600 "$OUT_FILE"
 echo "NEXT STEPS:"
-echo "  1. 编辑 $OUT_FILE：设置 PUBLIC_DOMAIN / APP_PUBLIC_ORIGIN 为真实 HTTPS 域名"
+echo "  1. 编辑 ${OUT_FILE}：设置 PUBLIC_DOMAIN / APP_PUBLIC_ORIGIN 为真实 HTTPS 域名"
 echo "  2. 单独安全备份 MODEL_CONFIG_ENCRYPTION_KEY（丢失后无法解密库内已存模型 API Key）"
 echo "  3. 初始化 OpenFGA 后填入 OPENFGA_STORE_ID 与 OPENFGA_MODEL_ID"

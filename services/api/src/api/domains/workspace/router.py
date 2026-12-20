@@ -657,17 +657,6 @@ async def move_authorized_document(
                 "project_id": old_project_id,
                 "folder_id": old_folder_id,
             }
-        try:
-            await fga.replace_document_tuples(
-                document_id=document_id,
-                old_project_id=old_project_id,
-                old_folder_id=old_folder_id,
-                new_project_id=body.target_project_id,
-                new_folder_id=target_folder_id,
-            )
-        except httpx.HTTPError as exc:
-            raise HTTPException(status_code=503, detail="授权关系同步失败，请稍后重试") from exc
-
         await session.execute(
             text(
                 "UPDATE public.documents "
@@ -695,6 +684,17 @@ async def move_authorized_document(
                 "fid": target_folder_id,
             },
         )
+        # 先完成 DB 写入再同步 OpenFGA；若 OpenFGA 失败抛 503，外层事务自动回滚 DB
+        try:
+            await fga.replace_document_tuples(
+                document_id=document_id,
+                old_project_id=old_project_id,
+                old_folder_id=old_folder_id,
+                new_project_id=body.target_project_id,
+                new_folder_id=target_folder_id,
+            )
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=503, detail="授权关系同步失败，已回滚移动操作，请稍后重试") from exc
         session.add(
             AuditEvent(
                 tenant_id=user.tenant_id,

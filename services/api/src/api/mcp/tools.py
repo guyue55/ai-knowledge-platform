@@ -218,5 +218,19 @@ async def execute_mcp_analytics(
                 {"pids": proj_ids, "fids": folder_ids},
             )
         ).mappings().all()
+        total_records = int(
+            (
+                await session.execute(
+                    text(
+                        "SELECT COUNT(*) FROM public.documents d "
+                        "WHERE d.status = 'active' AND ("
+                        "  (cardinality(CAST(:pids AS text[])) > 0 AND d.project_id = ANY(CAST(:pids AS text[]))) "
+                        "  OR (cardinality(CAST(:fids AS text[])) > 0 AND d.folder_id = ANY(CAST(:fids AS text[]))) "
+                        ")"
+                    ),
+                    {"pids": proj_ids, "fids": folder_ids},
+                )
+            ).scalar_one()
+        )
     series = [{"label": str(r["label"]), "count": int(r["cnt"])} for r in rows]
-    return {"metric": args.metric, "total_records": sum(x["count"] for x in series), "series": series}
+    return {"metric": args.metric, "total_records": total_records, "series": series}

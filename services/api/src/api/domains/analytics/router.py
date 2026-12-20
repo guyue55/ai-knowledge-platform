@@ -59,11 +59,13 @@ async def run_deterministic_analytics(
     if not proj_ids and not folder_ids:
         return {"metric": body.metric, "total_records": 0, "sql_validated": True, "series": []}
 
+    # by_product / by_authority 仅统计活跃文档，与 MCP 统计口径保持一致；by_status 保留全状态分布
+    active_filter = "" if body.metric == "by_status" else "AND d.status = 'active'"
     async with tenant_transaction(sf, user.tenant_id) as session:
         rows = (
             await session.execute(
                 text(
-                    """
+                    f"""
                     SELECT
                         ds.tenant_id,
                         ds.status,
@@ -75,7 +77,7 @@ async def run_deterministic_analytics(
                     WHERE (
                         (cardinality(CAST(:project_ids AS text[])) > 0 AND d.project_id = ANY(CAST(:project_ids AS text[])))
                      OR (cardinality(CAST(:folder_ids AS text[])) > 0 AND d.folder_id = ANY(CAST(:folder_ids AS text[])))
-                    )
+                    ) {active_filter}
                     """
                 ),
                 {"project_ids": proj_ids, "folder_ids": folder_ids},

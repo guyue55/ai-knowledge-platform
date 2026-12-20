@@ -593,6 +593,9 @@ async def remove_tenant_member(
         proj_ids = [
             str(r[0]) for r in (await session.execute(text("SELECT id FROM public.projects"))).all()
         ]
+        folder_ids = [
+            str(r[0]) for r in (await session.execute(text("SELECT id FROM public.folders"))).all()
+        ]
     for pid in proj_ids:
         for rel in ("admin", "editor", "viewer"):
             try:
@@ -600,6 +603,13 @@ async def remove_tenant_member(
             except httpx.HTTPStatusError as exc:
                 if not _is_idempotent_fga_write_error(exc, is_grant=False):
                     raise HTTPException(status_code=502, detail="OpenFGA project revoke failed") from exc
+    for fid in folder_ids:
+        for rel in ("editor", "viewer"):
+            try:
+                await fga.revoke_relation(user_id=target_user_id, relation=rel, object_ref=f"folder:{fid}")
+            except httpx.HTTPStatusError as exc:
+                if not _is_idempotent_fga_write_error(exc, is_grant=False):
+                    raise HTTPException(status_code=502, detail="OpenFGA folder revoke failed") from exc
     async with tenant_transaction(sf, user.tenant_id) as session:
         await session.execute(text("DELETE FROM public.tenant_members WHERE user_id = :u"), {"u": target_user_id})
         await session.execute(
@@ -611,7 +621,9 @@ async def remove_tenant_member(
                 "t": user.tenant_id,
                 "a": f"user:{user.user_id}",
                 "uid": target_user_id,
-                "detail": json.dumps({"revoked_projects_count": len(proj_ids)}),
+                "detail": json.dumps(
+                    {"revoked_projects_count": len(proj_ids), "revoked_folders_count": len(folder_ids)}
+                ),
             },
         )
     return {"status": "removed", "user_id": target_user_id, "revoked_projects_count": len(proj_ids)}

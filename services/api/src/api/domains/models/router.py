@@ -372,8 +372,7 @@ async def reindex_tenant_embeddings(
                 detail="Embedding 服务异常发生降级，已中止向量重建以避免写入混合索引",
             )
         actual_model = model_used
-        if str(row["embedding_model"]) == model_used and str(row["embedding_version"]) == "v1":
-            continue
+        # 已显式调用向量计算，重建接口须真实覆盖写入（避免同名模型切换端点后误报 updated_chunks=0）
         computed.append((str(row["id"]), format_pgvector(vec), model_used))
 
     if computed:

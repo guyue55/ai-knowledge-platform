@@ -19,7 +19,13 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useAuth } from 'react-oidc-context';
+import { hasAuthParams, useAuth } from 'react-oidc-context';
+import {
+  clearExplicitLogout,
+  markAutoSigninAttempt,
+  markExplicitLogout,
+  shouldAutoRedirectToLogin,
+} from '../auth/autoSigninGuard';
 import { apiJson, type DocumentItem } from '../api/client';
 import { AnalyticsPage } from '../features/analytics/AnalyticsPage';
 import { ChatPage } from '../features/chat/ChatPage';
@@ -90,7 +96,11 @@ export function AppShell() {
     setLocation(target);
   }
 
-  const signIn = () => void auth.signinRedirect({ state: window.location.search });
+  const hasTriedAutoSignin = useRef(false);
+  const signIn = () => {
+    clearExplicitLogout(window.sessionStorage);
+    void auth.signinRedirect({ state: window.location.search });
+  };
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
@@ -131,8 +141,30 @@ export function AppShell() {
   const displayName = auth.user?.profile?.name || auth.user?.profile?.preferred_username || '已登录用户';
 
   useEffect(() => {
-    setSessionExpired(false);
-  }, [token]);
+    if (auth.isAuthenticated) {
+      hasTriedAutoSignin.current = false;
+      clearExplicitLogout(window.sessionStorage);
+      return;
+    }
+    if (
+      shouldAutoRedirectToLogin(
+        {
+          isProtectedRoute: activeTab !== 'chat',
+          hasAuthCallbackParams: hasAuthParams(),
+          isAuthenticated: auth.isAuthenticated,
+          isLoading: auth.isLoading,
+          hasActiveNavigator: Boolean(auth.activeNavigator),
+          hasError: Boolean(auth.error),
+          hasAttemptedInMount: hasTriedAutoSignin.current,
+        },
+        window.sessionStorage,
+      )
+    ) {
+      hasTriedAutoSignin.current = true;
+      markAutoSigninAttempt(window.sessionStorage);
+      void auth.signinRedirect({ state: window.location.search });
+    }
+  }, [auth, activeTab]);
 
   useEffect(() => {
     const onUnauthorized = () => setSessionExpired(true);
@@ -145,6 +177,10 @@ export function AppShell() {
       offRenewErr();
     };
   }, [auth.events]);
+
+  useEffect(() => {
+    setSessionExpired(false);
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -323,6 +359,7 @@ export function AppShell() {
                       type="button"
                       onClick={() => {
                         setUserMenuOpen(false);
+                        markExplicitLogout(window.sessionStorage);
                         try {
                           Object.keys(sessionStorage)
                             .filter((k) => k.startsWith('ai_kb_chat_turns_v1'))

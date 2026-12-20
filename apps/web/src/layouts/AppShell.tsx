@@ -514,6 +514,22 @@ export function AppShell() {
                 登录状态提示：{auth.error.message}
               </div>
             )}
+            {token && sessionExpired && (
+              <div
+                role="alert"
+                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
+              >
+                <span>登录状态已过期或校验失败（接口返回 401），请重新登录以恢复文档与知识库加载。</span>
+                <button
+                  type="button"
+                  onClick={signIn}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-amber-600 px-3 text-xs font-medium text-white hover:bg-amber-700"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  重新登录
+                </button>
+              </div>
+            )}
             {activeTab === 'chat' && (
               <ChatPage
                 token={token}
@@ -541,22 +557,6 @@ export function AppShell() {
                     className="mt-3 rounded-lg bg-slate-900 px-3 py-2 text-sm text-white">立即登录</button>
                 )}
               </section>
-            )}
-            {token && sessionExpired && (
-              <div
-                role="alert"
-                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
-              >
-                <span>登录状态已过期（接口返回 401），请重新登录以恢复文档与知识库加载。</span>
-                <button
-                  type="button"
-                  onClick={signIn}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-amber-600 px-3 text-xs font-medium text-white hover:bg-amber-700"
-                >
-                  <LogIn className="h-3.5 w-3.5" />
-                  重新登录
-                </button>
-              </div>
             )}
             {token && (activeTab === 'knowledge' || activeTab === 'wiki') && (
               <div className="mb-4 inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-xs">

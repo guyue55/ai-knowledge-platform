@@ -351,7 +351,7 @@ async def reindex_tenant_embeddings(
         rows = (
             await session.execute(
                 text(
-                    "SELECT c.id, c.content, c.embedding_model, c.embedding_version "
+                    "SELECT c.id, c.document_version, c.content, c.embedding_model, c.embedding_version "
                     "FROM public.document_chunks c "
                     "JOIN public.documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id "
                     "WHERE d.status = 'active' "
@@ -365,7 +365,7 @@ async def reindex_tenant_embeddings(
     updated = 0
     expect_real_model = bool(embed_cfg.enabled and embed_cfg.base_url and embed_cfg.model_name)
     actual_model = embed_cfg.model_name if expect_real_model else "local-bigram-hash-768"
-    computed: list[tuple[str, str, str]] = []
+    computed: list[tuple[str, int, str, str]] = []
     for row in rows:
         vec, model_used = await embed_text(str(row["content"]), config=embed_cfg)
         if expect_real_model and model_used == "local-bigram-hash-768":
@@ -375,20 +375,26 @@ async def reindex_tenant_embeddings(
             )
         actual_model = model_used
         # 已显式调用向量计算，重建接口须真实覆盖写入（避免同名模型切换端点后误报 updated_chunks=0）
-        computed.append((str(row["id"]), format_pgvector(vec), model_used))
+        computed.append((str(row["id"]), int(row["document_version"]), format_pgvector(vec), model_used))
 
     if computed:
         async with tenant_transaction(sf, user.tenant_id) as session:
-            for chunk_id, vec_lit, model_used in computed:
-                await session.execute(
+            for chunk_id, doc_version, vec_lit, model_used in computed:
+                res = await session.execute(
                     text(
                         "UPDATE public.document_chunks "
                         "SET embedding = CAST(:vec AS vector), embedding_model = :model, embedding_version = 'v1' "
-                        "WHERE id = :id AND tenant_id = :t"
+                        "WHERE id = :id AND tenant_id = :t AND status = 'active' AND document_version = :ver"
                     ),
-                    {"vec": vec_lit, "model": model_used, "id": chunk_id, "t": user.tenant_id},
+                    {
+                        "vec": vec_lit,
+                        "model": model_used,
+                        "id": chunk_id,
+                        "t": user.tenant_id,
+                        "ver": doc_version,
+                    },
                 )
-                updated += 1
+                updated += int(res.rowcount or 0)
             await session.execute(
                 text(
                     "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "

@@ -38,18 +38,34 @@ async def list_reviews(
     user: ReviewUserDep,
     sf: SessionFactoryDep,
     fga: ReviewFgaDep,
+    review_status: str | None = None,
 ) -> dict[str, Any]:
     visible = await fga.list_visible_containers(user.user_id)
-    if not visible.project_ids and not visible.folder_ids:
+    proj_ids = sorted(visible.project_ids)
+    folder_ids = sorted(visible.folder_ids)
+    if not proj_ids and not folder_ids:
         return {"items": []}
     async with tenant_transaction(sf, user.tenant_id) as session:
-        rows = (
-            await session.execute(
-                select(KnowledgeReview)
-                .where(KnowledgeReview.tenant_id == user.tenant_id)
-                .order_by(KnowledgeReview.created_at.desc())
-                .limit(50)
+        # 先按可见容器与可选状态粗筛再 LIMIT，避免较早的可见待审项被 50 条不可见记录挤出
+        stmt = (
+            select(KnowledgeReview)
+            .join(
+                Document,
+                (Document.tenant_id == KnowledgeReview.tenant_id)
+                & (Document.id == KnowledgeReview.document_id),
             )
+            .where(
+                KnowledgeReview.tenant_id == user.tenant_id,
+                (
+                    (Document.project_id.in_(proj_ids) if proj_ids else False)
+                    | (Document.folder_id.in_(folder_ids) if folder_ids else False)
+                ),
+            )
+        )
+        if review_status:
+            stmt = stmt.where(KnowledgeReview.status == review_status)
+        rows = (
+            await session.execute(stmt.order_by(KnowledgeReview.created_at.desc()).limit(50))
         ).scalars().all()
         candidate_doc_ids = list({r.document_id for r in rows})
         allowed_docs = await fga.batch_check_documents(user.user_id, candidate_doc_ids)
@@ -102,7 +118,7 @@ async def approve_review(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Rejected review cannot be approved; submit a new candidate version",
             )
-        doc = await session.get(Document, rev.document_id)
+        doc = await session.get(Document, rev.document_id, with_for_update=True)
         if doc is not None and doc.tenant_id == user.tenant_id:
             if rev.candidate_generation != doc.current_version:
                 raise HTTPException(
@@ -115,7 +131,11 @@ async def approve_review(
         rev.reviewed_at = datetime.now(UTC)
         await session.execute(
             update(DocumentState)
-            .where(DocumentState.tenant_id == user.tenant_id, DocumentState.document_id == rev.document_id)
+            .where(
+                DocumentState.tenant_id == user.tenant_id,
+                DocumentState.document_id == rev.document_id,
+                DocumentState.generation == rev.candidate_generation,
+            )
             .values(authority_tier="curated")
         )
 

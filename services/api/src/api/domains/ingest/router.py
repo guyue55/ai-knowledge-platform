@@ -6,7 +6,11 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field
-from shared_py.ingestion.distill import process_ingestion_record
+from shared_py.ingestion.distill import (
+    process_ingestion_record,
+    redact_payload,
+    redact_text_local,
+)
 
 from api.auth.credentials import (
     AuthorizationError,
@@ -163,6 +167,8 @@ async def ingest_single(
                 provenance=body.provenance,
                 metadata=body.metadata,
             )
+            safe_title = redact_text_local(body.title) if dec.resolved_mode == "distill" else body.title
+            safe_provenance = redact_payload(body.provenance) if dec.resolved_mode == "distill" else body.provenance
             res = await live_repo.upsert_and_index(
                 tenant_id=credential.tenant_id,
                 credential_id=credential.credential_id,
@@ -171,10 +177,10 @@ async def ingest_single(
                 source_system=body.source_system,
                 external_id=body.external_id,
                 source_updated_at=body.source_updated_at,
-                title=body.title,
+                title=safe_title,
                 ingest_mode=dec.resolved_mode,
                 authority_tier=body.authority_tier,
-                provenance=body.provenance,
+                provenance=safe_provenance,
                 metadata=dec.redacted_metadata,
                 prepared_status=dec.status,
                 prepared_chunks=[(c.chunk_id, c.heading_path, c.content) for c in dec.chunks],

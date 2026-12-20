@@ -15,7 +15,7 @@ jobs:
         working-directory: services/api
         run: |
           uv sync --frozen --group dev
-          uv run ruff check src tests ../../packages/shared-py ../../services/ingestion/src ../../services/ingestion/tests ../../scripts/check-rls-isolation.py ../../scripts/publish-openfga-model.py ../../scripts/init-keycloak-realm.py
+          uv run ruff check src tests ../../packages/shared-py ../../services/ingestion/src ../../services/ingestion/tests ../../scripts/check-rls-isolation.py ../../scripts/publish-openfga-model.py ../../scripts/init-keycloak-realm.py ../../scripts/check-version-sync.py
           PYTHONPATH=../../services/ingestion/src uv run pytest tests ../../packages/shared-py/tests ../../services/ingestion/tests -v
           RLS_CNT=$(uv run alembic upgrade head --sql | grep -c "FORCE ROW LEVEL SECURITY")
           test "$RLS_CNT" -eq 16
@@ -26,6 +26,10 @@ jobs:
           bash -n infra/postgres/02-harden-grants.sh
           bash -n scripts/backup-and-restore-drill.sh
           bash -n scripts/run-taskiq-worker.sh
+          bash -n scripts/gen-prod-env.sh
+          ./scripts/gen-prod-env.sh /tmp/ci_prod.env
+          docker compose --env-file /tmp/ci_prod.env --profile gateway -f infra/docker-compose.yml -f infra/docker-compose.prod.yml config > /dev/null
+          rm -f /tmp/ci_prod.env
           node - <<'JS'
           const assert = require('assert');
           const cube = require('./semantic/cube/cube.js');

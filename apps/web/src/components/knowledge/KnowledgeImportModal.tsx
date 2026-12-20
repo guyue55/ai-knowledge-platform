@@ -78,6 +78,7 @@ export function KnowledgeImportModal({
   const [feedback, setFeedback] = useState<{ kind: 'error' | 'info' | 'success'; text: string } | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const wasOpenRef = useRef(false);
   const [hydratedKey, setHydratedKey] = useState<string | null>(null);
   const storageKey = draftStorageKey(userScope);
 
@@ -112,11 +113,17 @@ export function KnowledgeImportModal({
     }
   }, [storageKey]);
 
+  // 弹窗打开时优先跟随左侧当前选中的知识库（仅在无正文草稿时覆盖，防止误导或破坏已填草稿）
   useEffect(() => {
-    if (hydratedKey === storageKey && !projectId && initialProjectId) {
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (hydratedKey !== storageKey) return;
+    if (justOpened && initialProjectId && !title.trim() && !content.trim()) {
+      setProjectId(initialProjectId);
+    } else if (!projectId && initialProjectId) {
       setProjectId(initialProjectId);
     }
-  }, [hydratedKey, storageKey, initialProjectId, projectId]);
+  }, [open, hydratedKey, storageKey, initialProjectId, projectId, title, content]);
 
   useEffect(() => {
     if (!draft) return;
@@ -131,7 +138,7 @@ export function KnowledgeImportModal({
   useEffect(() => {
     if (hydratedKey !== storageKey) return;
     try {
-      const hasContent = Boolean(title.trim() || content.trim() || projectId);
+      const hasContent = Boolean(title.trim() || content.trim());
       if (!hasContent) {
         sessionStorage.removeItem(storageKey);
         setDraftRestored(false);

@@ -17,7 +17,7 @@ from api.authz.openfga_client import OpenFGAAuthzClient, VisibleContainers
 from api.domains.ingest.pg_repository import PgKnowledgeRepository
 from api.rag.model_client import (
     rerank_documents,
-    stream_grounded_answer,
+    stream_grounded_events,
     synthesize_grounded_answer,
 )
 from api.rag.model_config import load_tenant_model_configs
@@ -211,11 +211,15 @@ async def stream_knowledge(
     trace_id = f"tr_{uuid.uuid4().hex[:12]}"
 
     async def event_generator() -> AsyncIterator[str]:
+        import time
+
+        t0 = time.perf_counter()
         yield _sse(
             "status",
             {"stage": "retrieving", "label": "正在检索授权知识库并执行权限校验…"},
         )
         outcome = await _retrieve_authorized(body=body, user=user, repo=repo, fga=fga)
+        retrieval_ms = round((time.perf_counter() - t0) * 1000)
         if outcome.should_refuse or not outcome.chunks:
             refusal_msg = "未检索到您有权限访问的充分依据，已拒绝编造回答。请确认权限或补充关键词后重试。"
             yield _sse(
@@ -225,6 +229,7 @@ async def stream_knowledge(
                     "label": f"未命中充分依据（最高相关度 {outcome.top_score:.2f}），已安全拒答",
                     "citation_count": 0,
                     "top_score": outcome.top_score,
+                    "duration_ms": retrieval_ms,
                 },
             )
             yield _sse(
@@ -238,7 +243,16 @@ async def stream_knowledge(
                 },
             )
             yield _sse("delta", {"content": refusal_msg})
-            yield _sse("done", {"trace_id": trace_id, "refused": True, "model_used": "policy-refusal"})
+            yield _sse(
+                "done",
+                {
+                    "trace_id": trace_id,
+                    "refused": True,
+                    "model_used": "policy-refusal",
+                    "retrieval_ms": retrieval_ms,
+                    "total_ms": round((time.perf_counter() - t0) * 1000),
+                },
+            )
             return
 
         citations = [
@@ -251,6 +265,12 @@ async def stream_knowledge(
             }
             for c in outcome.chunks
         ]
+        seen_docs: set[str] = set()
+        sources: list[dict[str, str]] = []
+        for c in outcome.chunks:
+            if c.document_id not in seen_docs:
+                seen_docs.add(c.document_id)
+                sources.append({"document_id": c.document_id, "authority_tier": c.authority_tier})
         yield _sse(
             "status",
             {
@@ -258,6 +278,8 @@ async def stream_knowledge(
                 "label": f"已命中 {len(citations)} 条授权依据（最高相关度 {outcome.top_score:.2f}），正在生成回答…",
                 "citation_count": len(citations),
                 "top_score": outcome.top_score,
+                "duration_ms": retrieval_ms,
+                "sources": sources,
             },
         )
         from api.domains.feedback.router import record_qa_trace
@@ -284,18 +306,30 @@ async def stream_knowledge(
         )
         final_model = "grounded-excerpt-fallback"
         try:
-            async for delta, model_used in stream_grounded_answer(
+            async for event_type, text_chunk, model_used in stream_grounded_events(
                 question=body.question,
                 citations=citations,
                 history=body.history,
                 config=model_cfgs["llm"],
             ):
                 final_model = model_used
-                yield _sse("delta", {"content": delta})
+                if event_type == "reasoning":
+                    yield _sse("reasoning", {"content": text_chunk})
+                else:
+                    yield _sse("delta", {"content": text_chunk})
         except httpx.HTTPError:
             yield _sse("error", {"trace_id": trace_id, "message": "模型流式输出中断，请重试"})
             return
-        yield _sse("done", {"trace_id": trace_id, "refused": False, "model_used": final_model})
+        yield _sse(
+            "done",
+            {
+                "trace_id": trace_id,
+                "refused": False,
+                "model_used": final_model,
+                "retrieval_ms": retrieval_ms,
+                "total_ms": round((time.perf_counter() - t0) * 1000),
+            },
+        )
 
     return StreamingResponse(
         event_generator(),

@@ -221,14 +221,14 @@ async def synthesize_grounded_answer(
     )
 
 
-async def stream_grounded_answer(
+async def stream_grounded_events(
     *,
     question: str,
     citations: list[dict[str, str]],
     history: list[dict[str, str]] | None = None,
     config: ResolvedModelConfig | None = None,
-) -> AsyncIterator[tuple[str, str]]:
-    """逐分片流式生成中文回答，yield (delta_text, model_used)；无网关或异常时自动降级。"""
+) -> AsyncIterator[tuple[str, str, str]]:
+    """流式输出回答事件，yield (event_type, text, model_used)；event_type 为 reasoning 或 delta。"""
     cfg = config or env_model_config("llm")
     if cfg.enabled and cfg.base_url and citations:
         context_block = "\n\n".join(
@@ -260,7 +260,7 @@ async def stream_grounded_answer(
             text_out, used_model = await synthesize_grounded_answer(
                 question=question, citations=citations, history=history, config=cfg
             )
-            yield text_out, used_model
+            yield "delta", text_out, used_model
             return
         headers: dict[str, str] = {"Content-Type": "application/json"}
         if cfg.api_key:
@@ -291,12 +291,18 @@ async def stream_grounded_answer(
                         break
                     try:
                         chunk = json.loads(payload)
-                        delta = chunk["choices"][0].get("delta", {}).get("content")
+                        delta_obj = chunk["choices"][0].get("delta", {})
                     except (ValueError, KeyError, IndexError):
                         continue
+                    # 仅透传底层模型真实返回的 reasoning_content，绝不伪造思考过程
+                    reasoning = delta_obj.get("reasoning_content")
+                    if reasoning:
+                        emitted = True
+                        yield "reasoning", reasoning, cfg.model_name
+                    delta = delta_obj.get("content")
                     if delta:
                         emitted = True
-                        yield delta, cfg.model_name
+                        yield "delta", delta, cfg.model_name
             if emitted:
                 return
         except httpx.HTTPError:
@@ -305,7 +311,22 @@ async def stream_grounded_answer(
 
     top = citations[0]
     fallback = f"依据您有权访问的知识库记录（{top.get('authority_tier', 'reference')}）：\n{top.get('snippet', '')}"
-    yield fallback, "grounded-excerpt-fallback"
+    yield "delta", fallback, "grounded-excerpt-fallback"
+
+
+async def stream_grounded_answer(
+    *,
+    question: str,
+    citations: list[dict[str, str]],
+    history: list[dict[str, str]] | None = None,
+    config: ResolvedModelConfig | None = None,
+) -> AsyncIterator[tuple[str, str]]:
+    """逐分片流式生成中文回答，yield (delta_text, model_used)；无网关或异常时自动降级。"""
+    async for event_type, text, model_used in stream_grounded_events(
+        question=question, citations=citations, history=history, config=config
+    ):
+        if event_type == "delta":
+            yield text, model_used
 
 
 async def rerank_documents(

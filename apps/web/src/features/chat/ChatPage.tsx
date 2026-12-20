@@ -7,25 +7,29 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Database,
   ExternalLink,
   Loader2,
+  Plus,
   RefreshCw,
-  RotateCcw,
   Send,
+  ShieldAlert,
   Sparkles,
   Square,
   ThumbsDown,
   ThumbsUp,
-  Trash2,
   X,
 } from 'lucide-react';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
 import { apiJson, streamQA, type Citation, type ProjectItem, type QAResponse } from '../../api/client';
 import { SimpleMarkdown } from '../../components/ui/SimpleMarkdown';
+import { SessionHistoryPopover, type ChatSessionItem } from './SessionHistoryPopover';
 
 interface ChatStep {
   stage: string;
   label: string;
+  duration_ms?: number;
+  sources?: { document_id: string; authority_tier: string }[];
 }
 
 interface ChatTurn {
@@ -35,6 +39,8 @@ interface ChatTurn {
   qa?: QAResponse;
   feedback?: string;
   steps?: ChatStep[];
+  reasoning?: string;
+  retrievalMs?: number;
   elapsedMs?: number;
 }
 
@@ -77,7 +83,7 @@ export function ChatPage({
   const [input, setInput] = useState('');
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [projectId, setProjectId] = useState('');
-  const [sessions, setSessions] = useState<{ id: string; title: string }[]>([]);
+  const [sessions, setSessions] = useState<ChatSessionItem[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -113,7 +119,7 @@ export function ChatPage({
       return;
     }
     const controller = new AbortController();
-    void apiJson<{ sessions: { id: string; title: string }[] }>('/api/v1/qa/sessions?limit=20', token, {
+    void apiJson<{ sessions: ChatSessionItem[] }>('/api/v1/qa/sessions?limit=30', token, {
       signal: controller.signal,
     })
       .then((res) => {
@@ -255,8 +261,27 @@ export function ChatPage({
                 if (existing.some((s) => s.stage === status.stage && s.label === status.label)) {
                   return t;
                 }
-                return { ...t, steps: [...existing, { stage: status.stage, label: status.label }] };
+                return {
+                  ...t,
+                  ...(typeof status.duration_ms === 'number' ? { retrievalMs: status.duration_ms } : {}),
+                  steps: [
+                    ...existing,
+                    {
+                      stage: status.stage,
+                      label: status.label,
+                      duration_ms: status.duration_ms,
+                      sources: status.sources,
+                    },
+                  ],
+                };
               }),
+            );
+          },
+          onReasoning: (delta) => {
+            setTurns((prev) =>
+              prev.map((t) =>
+                t.id === assistantId ? { ...t, reasoning: `${t.reasoning ?? ''}${delta}` } : t,
+              ),
             );
           },
           onMeta: (meta) => {
@@ -287,13 +312,14 @@ export function ChatPage({
             );
           },
           onDone: (done) => {
-            const elapsedMs = Date.now() - startedAt;
+            const elapsedMs = done.total_ms ?? (Date.now() - startedAt);
             setTurns((prev) =>
               prev.map((t) =>
                 t.id === assistantId && t.qa
                   ? {
                       ...t,
                       elapsedMs,
+                      ...(typeof done.retrieval_ms === 'number' ? { retrievalMs: done.retrieval_ms } : {}),
                       qa: { ...t.qa, model_used: done.model_used, refused: done.refused },
                     }
                   : t
@@ -353,23 +379,6 @@ export function ChatPage({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {token && sessions.length > 0 && (
-              <div className="inline-flex items-center gap-1">
-                <select
-                  aria-label="切换历史会话"
-                  value={activeSessionId}
-                  onChange={(e) => void selectSession(e.target.value)}
-                  className="h-8 w-[184px] truncate whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
-                >
-                  <option value="">新对话</option>
-                  {sessions.map((s) => (
-                    <option key={s.id} value={s.id} title={s.title}>
-                      {s.title.length > 14 ? `${s.title.slice(0, 14)}…` : s.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
             {token && projects.length > 0 && (
               <select
                 aria-label="问答知识库范围"
@@ -383,9 +392,44 @@ export function ChatPage({
                 ))}
               </select>
             )}
-            {turns.length > 0 && (
+            {token && (
+              <SessionHistoryPopover
+                sessions={sessions}
+                activeSessionId={activeSessionId}
+                disabled={loading}
+                onSelect={(sid) => void selectSession(sid)}
+                onRename={async (sid, title) => {
+                  try {
+                    await apiJson(`/api/v1/qa/sessions/${encodeURIComponent(sid)}`, token, {
+                      method: 'PATCH',
+                      body: JSON.stringify({ title }),
+                    });
+                    setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, title } : s)));
+                  } catch {
+                    setError('重命名会话失败。');
+                  }
+                }}
+                onDelete={async (targetId) => {
+                  try {
+                    await apiJson(`/api/v1/qa/sessions/${encodeURIComponent(targetId)}`, token, {
+                      method: 'DELETE',
+                    });
+                    setSessions((prev) => prev.filter((s) => s.id !== targetId));
+                    if (activeSessionId === targetId) {
+                      setActiveSessionId('');
+                      setTurns([]);
+                      setActiveCitation(null);
+                    }
+                  } catch {
+                    setError('删除会话失败。');
+                  }
+                }}
+              />
+            )}
+            {(turns.length > 0 || activeSessionId) && (
               <button
                 type="button"
+                disabled={loading}
                 onClick={() => {
                   setTurns([]);
                   setActiveSessionId('');
@@ -397,33 +441,10 @@ export function ChatPage({
                     // ignore
                   }
                 }}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-600 hover:bg-slate-50"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-slate-900 px-2.5 text-xs font-medium text-white transition hover:bg-slate-800 disabled:opacity-50"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
-                清空对话
-              </button>
-            )}
-            {token && activeSessionId && (
-              <button
-                type="button"
-                aria-label="删除当前会话"
-                title="删除当前会话"
-                disabled={loading}
-                onClick={() => {
-                  const targetId = activeSessionId;
-                  if (!window.confirm('确认删除当前历史会话及其全部消息吗？')) return;
-                  void apiJson(`/api/v1/qa/sessions/${encodeURIComponent(targetId)}`, token, {
-                    method: 'DELETE',
-                  }).then(() => {
-                    setSessions((prev) => prev.filter((s) => s.id !== targetId));
-                    setActiveSessionId('');
-                    setTurns([]);
-                    setActiveCitation(null);
-                  }).catch(() => setError('删除会话失败。'));
-                }}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Plus className="h-3.5 w-3.5" />
+                新对话
               </button>
             )}
           </div>
@@ -497,13 +518,20 @@ export function ChatPage({
                     const isStreamingTurn = loading && !t.elapsedMs && !t.qa?.model_used?.startsWith('policy') && t.id === turns[turns.length - 1]?.id;
                     const isOpen = expandedSteps[t.id] ?? isStreamingTurn;
                     const lastStep = t.steps[t.steps.length - 1];
+                    const sources = t.steps.flatMap((s) => s.sources ?? []);
+                    const timingLabel =
+                      typeof t.retrievalMs === 'number' && typeof t.elapsedMs === 'number'
+                        ? `检索 ${(t.retrievalMs / 1000).toFixed(1)}s · 总计 ${(t.elapsedMs / 1000).toFixed(1)}s`
+                        : typeof t.elapsedMs === 'number'
+                          ? `${(t.elapsedMs / 1000).toFixed(1)}s`
+                          : '';
                     const summaryText = isStreamingTurn
                       ? lastStep.label
                       : `${t.qa?.refused ? '已完成检索 · 安全拒答' : `已完成检索 · 命中 ${t.qa?.citations.length ?? 0} 条依据`}${
-                          typeof t.elapsedMs === 'number' ? ` · ${(t.elapsedMs / 1000).toFixed(1)}s` : ''
+                          timingLabel ? ` · ${timingLabel}` : ''
                         }`;
                     return (
-                      <div className="mb-2.5 rounded-lg border border-slate-200/70 bg-white/70 px-2.5 py-1.5 text-[11px] text-slate-600">
+                      <div className="mb-2.5 rounded-xl border border-slate-200/80 bg-white/80 px-3 py-2 text-[11px] text-slate-600">
                         <button
                           type="button"
                           onClick={() => setExpandedSteps((prev) => ({ ...prev, [t.id]: !isOpen }))}
@@ -511,20 +539,60 @@ export function ChatPage({
                         >
                           <span className="inline-flex min-w-0 items-center gap-1.5">
                             {isStreamingTurn ? (
-                              <Loader2 className="h-3 w-3 shrink-0 animate-spin text-indigo-500" />
+                              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-indigo-500" />
+                            ) : t.qa?.refused ? (
+                              <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-600" />
                             ) : (
-                              <Check className="h-3 w-3 shrink-0 text-emerald-600" />
+                              <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
                             )}
-                            <span className="truncate font-medium">{summaryText}</span>
+                            <span className="truncate font-medium tabular-nums">{summaryText}</span>
                           </span>
-                          <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                          <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                         </button>
                         {isOpen && (
-                          <ol className="mt-1.5 space-y-1 border-t border-slate-100 pt-1.5 pl-4 list-decimal text-[11px] text-slate-500">
-                            {t.steps.map((step, i) => (
-                              <li key={`${step.stage}-${i}`}>{step.label}</li>
-                            ))}
-                          </ol>
+                          <div className="mt-2 space-y-2 border-t border-slate-100 pt-2">
+                            <ul className="space-y-1.5 text-[11px] text-slate-500">
+                              {t.steps.map((step, i) => (
+                                <li key={`${step.stage}-${i}`} className="flex items-start gap-1.5">
+                                  {step.stage === 'retrieving' || step.stage === 'preparing' ? (
+                                    <Database className="mt-0.5 h-3 w-3 shrink-0 text-indigo-500" />
+                                  ) : step.stage === 'refused' ? (
+                                    <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0 text-amber-600" />
+                                  ) : (
+                                    <Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600" />
+                                  )}
+                                  <span className="flex-1">{step.label}</span>
+                                  {typeof step.duration_ms === 'number' && (
+                                    <span className="shrink-0 font-mono text-[10px] tabular-nums text-slate-400">
+                                      {(step.duration_ms / 1000).toFixed(2)}s
+                                    </span>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                            {sources.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                <span className="text-[10px] text-slate-400">命中文档：</span>
+                                {sources.map((src) => (
+                                  <WorkspaceDocumentLink
+                                    key={src.document_id}
+                                    documentId={src.document_id}
+                                    onOpen={onOpenDocument}
+                                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 hover:border-indigo-300 hover:text-indigo-700"
+                                  >
+                                    <span>{src.document_id}</span>
+                                    <span className="font-sans text-slate-400">· {formatAuthorityTier(src.authority_tier)}</span>
+                                  </WorkspaceDocumentLink>
+                                ))}
+                              </div>
+                            )}
+                            {t.reasoning && (
+                              <div className="rounded-lg border border-slate-200/70 bg-slate-50 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-slate-600 whitespace-pre-wrap">
+                                <div className="mb-1 font-sans text-[10px] font-medium text-slate-500">深度思考</div>
+                                {t.reasoning}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
                     );

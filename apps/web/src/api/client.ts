@@ -122,7 +122,10 @@ export interface QAStreamCallbacks {
     label: string;
     citation_count?: number;
     top_score?: number;
+    duration_ms?: number;
+    sources?: { document_id: string; authority_tier: string }[];
   }) => void;
+  onReasoning?: (delta: string) => void;
   onMeta: (meta: {
     trace_id: string;
     refused: boolean;
@@ -131,7 +134,13 @@ export interface QAStreamCallbacks {
     citations: Citation[];
   }) => void;
   onDelta: (delta: string) => void;
-  onDone: (done: { trace_id: string; refused: boolean; model_used: string }) => void;
+  onDone: (done: {
+    trace_id: string;
+    refused: boolean;
+    model_used: string;
+    retrieval_ms?: number;
+    total_ms?: number;
+  }) => void;
 }
 
 /** 消费 /api/v1/qa/stream 的 SSE 增量流，支持 AbortSignal 随时中断。 */
@@ -182,6 +191,7 @@ export async function streamQA(
       if (dataLines.length === 0) continue;
       const parsed = JSON.parse(dataLines.join('\n'));
       if (eventName === 'status') callbacks.onStatus?.(parsed);
+      else if (eventName === 'reasoning') callbacks.onReasoning?.(parsed.content || '');
       else if (eventName === 'meta') callbacks.onMeta(parsed);
       else if (eventName === 'delta') callbacks.onDelta(parsed.content || '');
       else if (eventName === 'done') callbacks.onDone(parsed);

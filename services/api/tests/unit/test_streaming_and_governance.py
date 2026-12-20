@@ -104,6 +104,10 @@ def test_qa_sse_stream_emits_meta_delta_done_and_refusal(monkeypatch) -> None:
     assert "event: status" in body
     assert '"stage": "retrieving"' in body
     assert '"stage": "generating"' in body
+    assert '"duration_ms"' in body
+    assert '"sources"' in body
+    assert "doc_1" in body
+    assert '"retrieval_ms"' in body
     assert "event: meta" in body
     assert "event: delta" in body
     assert "event: done" in body

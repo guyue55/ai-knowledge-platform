@@ -19,6 +19,7 @@
 - 暂缓重型项待办与资源评估：[docs/plans/deferred-heavy-items.md](docs/plans/deferred-heavy-items.md)
 - 对外分发 Agent Skill（`agentskills.io`）：[skills/ai-knowledge-platform/SKILL.md](skills/ai-knowledge-platform/SKILL.md)
 - AI 原生 GitHub 项目建设与复用规范：[docs/standards/ai-native-github-repo-standard.md](docs/standards/ai-native-github-repo-standard.md)
+- AI 时代 3 阶段探索与落地蓝图：[docs/plans/ai-native-3-phase-blueprint.md](docs/plans/ai-native-3-phase-blueprint.md)
 
 ## 2. 不可违反的架构红线
 1. **开源协议红线**：核心服务端代码与闭源分发链路仅允许集成 **MIT / Apache-2.0 / BSD / PostgreSQL License** 依赖；严禁混编 `AGPL-3.0` / `GPL-3.0`（如 `OpenViking` 服务端核心、`ParadeDB`、`Permify`、`Docmost`、`Garage`、`Unleash v8+`、`NocoBase`），严禁将 `ELv2`/`BSL 1.1` 组件转售为托管服务。

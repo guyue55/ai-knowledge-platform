@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-20
+
+### 一致性与灾备加固
+- **首次删除墓碑表（`0013_ingest_tombstones`）**：新增强制 RLS 的 `public.ingest_tombstones` 表（`FORCE RLS` 总数升至 **17**），首次删除时持久化墓碑并在首次 `upsert` 前拦截晚到的旧入库事件（返回 `skipped_stale_deleted`）。
+- **分离本地编辑与上游事件时钟**：Wiki 编辑与历史版本恢复传入 `preserve_source_clock=True`，避免覆盖 `source_updated_at` 导致合法上游事件被误判过时。
+- **审核列表游标分页**：`GET /api/v1/reviews` 新增向后兼容的 `cursor` 与 `limit`（返回 `next_cursor`、`has_more`，非法游标返 `400`），同步更新 `OpenAPI` 契约。
+- **列表发布可见性与三库备份校验**：Web 文档列表补齐 `pending`/`rejected` 当前候选版本过滤；`backup-and-restore-drill.sh` 修复 `TS` 顺序并将 `app_db`、`openfga_db`、`keycloak_db` 全部上传 RustFS 通过 SHA256 回拉校验。
+
 ## [0.1.4] - 2026-12-20
 
 ### 安全与一致性加固

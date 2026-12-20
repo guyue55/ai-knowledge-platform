@@ -13,6 +13,8 @@
   --ai-kb-primary: #4f46e5;
   --ai-kb-primary-hover: #4338ca;
   --ai-kb-focus-ring: rgba(79, 70, 229, 0.16);
+  --ai-kb-error: #e11d48;
+  --ai-kb-error-ring: rgba(225, 29, 72, 0.14);
 }
 
 html,
@@ -96,18 +98,68 @@ body,
   overflow: hidden;
 }
 
+/* 顶部标题区：将语言切换独立排布在右上角且强制单行，避免挤偏主标题 */
 .pf-v5-c-login__main-header {
-  padding: 28px 28px 8px !important;
+  position: relative !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 24px 28px 8px !important;
   border: none !important;
   background: transparent !important;
+  grid-template-columns: none !important;
+}
+
+.pf-v5-c-login__main-header-utilities {
+  position: static !important;
+  align-self: flex-end !important;
+  margin: 0 !important;
+}
+
+#kc-locale-dropdown,
+.pf-v5-c-login__main-header-utilities .pf-v5-c-menu-toggle,
+.pf-v5-c-login__main-header-utilities select {
+  white-space: nowrap !important;
+  font-size: 12px !important;
+  color: var(--ai-kb-muted) !important;
+  border-radius: 8px !important;
+}
+
+#kc-locale-dropdown .pf-v5-c-menu-toggle {
+  padding: 4px 10px !important;
+  border: 1px solid var(--ai-kb-border) !important;
+  background-color: #f8fafc !important;
+}
+
+#kc-locale-dropdown .pf-v5-c-menu-toggle::before,
+#kc-locale-dropdown .pf-v5-c-menu-toggle::after {
+  display: none !important;
+}
+
+#kc-locale-wrapper .pf-v5-c-form-control {
+  height: 30px !important;
+  min-height: 30px !important;
+  border: 1px solid var(--ai-kb-border) !important;
+  border-radius: 8px !important;
+  background-color: #f8fafc !important;
+  font-size: 12px !important;
+}
+
+#kc-locale-wrapper select {
+  padding: 0 24px 0 10px !important;
+  height: 28px !important;
+  line-height: 28px !important;
+  white-space: nowrap !important;
 }
 
 #kc-page-title {
-  font-size: 18px !important;
+  font-size: 19px !important;
   font-weight: 600 !important;
   color: var(--ai-kb-text) !important;
   margin: 0 !important;
-  text-align: center;
+  text-align: center !important;
+  width: 100%;
 }
 
 .pf-v5-c-login__main-body {
@@ -121,35 +173,72 @@ body,
   color: #334155 !important;
 }
 
+/* 显式绘制单层输入框边框，并统一外容器与内层 input 高度为 40px */
 .pf-v5-c-form-control {
-  --pf-v5-c-form-control--BorderTopColor: var(--ai-kb-input-border);
-  --pf-v5-c-form-control--BorderRightColor: var(--ai-kb-input-border);
-  --pf-v5-c-form-control--BorderBottomColor: var(--ai-kb-input-border);
-  --pf-v5-c-form-control--BorderLeftColor: var(--ai-kb-input-border);
-  --pf-v5-c-form-control--BackgroundColor: #ffffff;
-  --pf-v5-c-form-control--Color: var(--ai-kb-text);
-  border-radius: 10px !important;
+  display: flex !important;
+  align-items: center !important;
+  width: 100%;
+  height: 40px !important;
   min-height: 40px !important;
-  font-size: 14px !important;
+  border: 1px solid var(--ai-kb-input-border) !important;
+  border-radius: 10px !important;
   background-color: #ffffff !important;
   color: var(--ai-kb-text) !important;
+  font-size: 14px !important;
+  box-shadow: none !important;
+  overflow: hidden;
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .pf-v5-c-form-control::before,
 .pf-v5-c-form-control::after {
   display: none !important;
+  content: none !important;
 }
 
-.pf-v5-c-form-control:focus-within,
-.pf-v5-c-form-control > input:focus {
+.pf-v5-c-form-control > input,
+.pf-v5-c-form-control > select,
+.pf-v5-c-form-control > textarea {
+  width: 100% !important;
+  height: 100% !important;
+  padding: 0 12px !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  color: var(--ai-kb-text) !important;
+  font-size: 14px !important;
+}
+
+/* 单层聚焦光晕（避免双层边框） */
+.pf-v5-c-form-control:focus-within {
   border-color: var(--ai-kb-primary) !important;
   box-shadow: 0 0 0 3px var(--ai-kb-focus-ring) !important;
   outline: none !important;
 }
 
+/* 校验错误态优先保持红色边框与光晕 */
+.pf-v5-c-form-control.pf-m-error,
+.pf-v5-c-form-control:has([aria-invalid="true"]) {
+  border-color: var(--ai-kb-error) !important;
+}
+
+.pf-v5-c-form-control.pf-m-error:focus-within,
+.pf-v5-c-form-control:has([aria-invalid="true"]):focus-within {
+  border-color: var(--ai-kb-error) !important;
+  box-shadow: 0 0 0 3px var(--ai-kb-error-ring) !important;
+}
+
+/* 密码输入组：确保 input 容器与右侧眼睛切换按钮严格等高（40px）与圆角无缝衔接 */
 .pf-v5-c-input-group {
-  gap: 0;
+  display: flex !important;
+  align-items: stretch !important;
+  width: 100% !important;
+}
+
+.pf-v5-c-input-group .pf-v5-c-input-group__item {
+  display: flex !important;
+  align-items: stretch !important;
 }
 
 .pf-v5-c-input-group .pf-v5-c-form-control {
@@ -158,19 +247,67 @@ body,
 }
 
 #password-show-password {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 42px !important;
+  height: 40px !important;
   min-height: 40px !important;
+  padding: 0 !important;
   border: 1px solid var(--ai-kb-input-border) !important;
   border-left: none !important;
   border-radius: 0 10px 10px 0 !important;
   background-color: #f8fafc !important;
   color: var(--ai-kb-muted) !important;
+  box-shadow: none !important;
 }
 
+#password-show-password::before,
 #password-show-password::after {
   display: none !important;
 }
 
 #password-show-password:hover {
+  background-color: #f1f5f9 !important;
+  color: var(--ai-kb-text) !important;
+}
+
+/* 重新授权提示框与“重新开始登录”按钮风格统一 */
+.pf-v5-c-alert {
+  border-radius: 10px !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: none !important;
+  padding: 10px 14px !important;
+}
+
+.pf-v5-c-alert::before {
+  display: none !important;
+}
+
+.pf-v5-c-alert.pf-m-info {
+  background-color: #eff6ff !important;
+  border-color: #bfdbfe !important;
+}
+
+.pf-v5-c-alert.pf-m-danger {
+  background-color: #fff1f2 !important;
+  border-color: #fecdd3 !important;
+}
+
+#reset-login,
+#kc-attempted-username-wrapper .pf-v5-c-button {
+  border-radius: 8px !important;
+  border: 1px solid var(--ai-kb-border) !important;
+  background-color: #f8fafc !important;
+  color: var(--ai-kb-muted) !important;
+}
+
+#reset-login::before,
+#reset-login::after {
+  display: none !important;
+}
+
+#reset-login:hover {
   background-color: #f1f5f9 !important;
   color: var(--ai-kb-text) !important;
 }
@@ -182,6 +319,7 @@ body,
 #kc-login,
 .pf-v5-c-button.pf-m-primary {
   width: 100% !important;
+  height: 42px !important;
   min-height: 42px !important;
   border-radius: 10px !important;
   background-color: var(--ai-kb-primary) !important;
@@ -214,13 +352,9 @@ body,
   display: none !important;
 }
 
-.pf-v5-c-alert {
-  border-radius: 10px !important;
-}
-
 @media (max-width: 480px) {
   .pf-v5-c-login__main-header {
-    padding: 22px 20px 6px !important;
+    padding: 20px 20px 6px !important;
   }
   .pf-v5-c-login__main-body {
     padding: 14px 20px 22px !important;

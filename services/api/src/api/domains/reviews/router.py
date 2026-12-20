@@ -154,7 +154,12 @@ async def reject_review(
         if not can_edit:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only editor or admin can reject review")
         if rev.status == "rejected":
-            return {"status": "rejected", "id": rev.id, "idempotent": True}
+            return {
+                "status": "rejected",
+                "id": rev.id,
+                "idempotent": True,
+                "blocked_version": rev.candidate_generation,
+            }
         rev.status = "rejected"
         rev.reviewer_id = user.user_id
         rev.reviewed_at = datetime.now(UTC)
@@ -165,7 +170,15 @@ async def reject_review(
                 action="review:reject",
                 resource_type="knowledge_review",
                 resource_id=rev.id,
-                detail={"document_id": rev.document_id},
+                detail={
+                    "document_id": rev.document_id,
+                    "candidate_generation": rev.candidate_generation,
+                },
             )
         )
-        return {"status": "rejected", "id": rev.id, "idempotent": False}
+        return {
+            "status": "rejected",
+            "id": rev.id,
+            "idempotent": False,
+            "blocked_version": rev.candidate_generation,
+        }

@@ -1183,6 +1183,20 @@ async def update_authorized_document(
         if not existing:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
 
+    current_tier = str(existing["authority_tier"])
+    next_tier = body.authority_tier or current_tier
+    tier_rank = {"reference": 0, "curated": 1, "official": 2}
+    if tier_rank.get(next_tier, 0) > tier_rank.get(current_tier, 0):
+        # 禁止普通编辑者绕过审核直接升格权威层级（需租户管理员或审核批准流程）
+        is_tenant_admin = await fga.check_relation(
+            user_id=user.user_id, relation="admin", object_ref=f"tenant:{user.tenant_id}"
+        )
+        if not is_tenant_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="普通编辑者不能直接升格权威层级，请通过审核批准流程或联系空间管理员。",
+            )
+
     next_ver = int(existing["current_version"]) + 1
     dec = process_ingestion_record(
         tenant_id=user.tenant_id,
@@ -1204,13 +1218,13 @@ async def update_authorized_document(
         source_updated_at=datetime.now(UTC),
         title=body.title,
         ingest_mode="raw",
-        authority_tier=body.authority_tier or str(existing["authority_tier"]),
+        authority_tier=next_tier,
         provenance=dict(existing["provenance"] or {}),
         metadata=dec.redacted_metadata,
         prepared_status=dec.status,
         prepared_chunks=[(c.chunk_id, c.heading_path, c.content) for c in dec.chunks],
     )
-    return {**res, "title": body.title, "authority_tier": body.authority_tier or str(existing["authority_tier"])}
+    return {**res, "title": body.title, "authority_tier": next_tier}
 
 
 @router.post("/documents/{document_id}/versions/{version}/restore")

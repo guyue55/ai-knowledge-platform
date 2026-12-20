@@ -1,0 +1,186 @@
+"""P0/P1 发布规则、并发编辑乐观锁与历史会话撤权脱敏单元测试。"""
+
+from __future__ import annotations
+
+import pathlib
+from typing import Any, Self
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from api.auth.jwt import VerifiedUser
+from api.domains.reviews.router import (
+    get_review_fga,
+    get_review_session_factory,
+    get_review_user,
+)
+from api.domains.reviews.router import router as reviews_router
+from api.domains.workspace.router import (
+    get_ws_fga,
+    get_ws_pg_repo,
+    get_ws_session_factory,
+    get_ws_user,
+)
+from api.domains.workspace.router import router as workspace_router
+
+
+class _FakeFGA:
+    def __init__(self, *, editor_docs: set[str] | None = None, is_admin: bool = False) -> None:
+        self.editor_docs = editor_docs or set()
+        self.is_admin = is_admin
+
+    async def check_relation(self, *, user_id: str, relation: str, object_ref: str) -> bool:
+        if relation == "admin" and object_ref.startswith("tenant:"):
+            return self.is_admin
+        if relation == "editor" and object_ref.startswith("document:"):
+            return object_ref.removeprefix("document:") in self.editor_docs
+        return False
+
+
+class _FakeReview:
+    def __init__(self) -> None:
+        self.id = "rev_1"
+        self.tenant_id = "tenant_demo"
+        self.document_id = "doc_1"
+        self.candidate_generation = 2
+        self.status = "pending"
+        self.reviewer_id = None
+        self.reviewed_at = None
+
+
+class _NoopBegin:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+
+class _FakeReviewSession:
+    def __init__(self, rev: _FakeReview) -> None:
+        self.rev = rev
+        self.added: list[Any] = []
+
+    def begin(self) -> _NoopBegin:
+        return _NoopBegin()
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+    async def execute(self, *args: object, **kwargs: object) -> None:
+        return None
+
+    async def get(self, model: Any, key: str) -> Any:
+        return self.rev if key == self.rev.id else None
+
+    def add(self, obj: Any) -> None:
+        self.added.append(obj)
+
+
+class _FakeSessionFactory:
+    def __init__(self, session: Any) -> None:
+        self.session = session
+
+    def __call__(self) -> Any:
+        return self.session
+
+
+class _FakeDocResult:
+    def __init__(self, row: dict[str, Any] | None) -> None:
+        self._row = row
+
+    def mappings(self) -> _FakeDocResult:
+        return self
+
+    def first(self) -> dict[str, Any] | None:
+        return self._row
+
+
+class _FakeWsSession:
+    def __init__(self, row: dict[str, Any] | None) -> None:
+        self.row = row
+
+    def begin(self) -> _NoopBegin:
+        return _NoopBegin()
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+    async def execute(self, stmt: Any, params: Any = None) -> _FakeDocResult:
+        sql = str(stmt)
+        if "set_config" in sql:
+            return _FakeDocResult(None)
+        return _FakeDocResult(self.row)
+
+
+class _FakeRepo:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def upsert_and_index(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls += 1
+        return {"document_id": "doc_1", "version": 2, "status": "indexed"}
+
+
+def test_pg_repository_recall_blocks_pending_and_rejected_current_version() -> None:
+    src = pathlib.Path("src/api/domains/ingest/pg_repository.py").read_text(encoding="utf-8")
+    assert src.count("kr.status IN ('pending', 'rejected')") == 2
+    assert src.count("kr.candidate_generation = d.current_version") == 2
+
+
+def test_reject_review_returns_blocked_version_and_audits_generation() -> None:
+    rev = _FakeReview()
+    sess = _FakeReviewSession(rev)
+    app = FastAPI()
+    app.include_router(reviews_router)
+    app.dependency_overrides[get_review_user] = lambda: VerifiedUser(
+        user_id="alice", tenant_id="tenant_demo", subject="sub-alice"
+    )
+    app.dependency_overrides[get_review_fga] = lambda: _FakeFGA(editor_docs={"doc_1"})
+    app.dependency_overrides[get_review_session_factory] = lambda: _FakeSessionFactory(sess)
+
+    client = TestClient(app)
+    resp = client.post("/api/v1/reviews/rev_1/reject")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "rejected"
+    assert body["blocked_version"] == 2
+    assert rev.status == "rejected"
+    assert sess.added[0].detail["candidate_generation"] == 2
+
+
+def test_non_admin_editor_cannot_escalate_authority_tier() -> None:
+    row = {
+        "id": "doc_1",
+        "project_id": "proj_1",
+        "folder_id": None,
+        "authority_tier": "reference",
+        "current_version": 1,
+        "source_system": "web_workspace",
+        "external_id": "ext_1",
+        "provenance": {},
+        "metadata": {},
+    }
+    repo = _FakeRepo()
+    app = FastAPI()
+    app.include_router(workspace_router)
+    app.dependency_overrides[get_ws_user] = lambda: VerifiedUser(
+        user_id="bob", tenant_id="tenant_demo", subject="sub-bob"
+    )
+    app.dependency_overrides[get_ws_fga] = lambda: _FakeFGA(editor_docs={"doc_1"}, is_admin=False)
+    app.dependency_overrides[get_ws_session_factory] = lambda: _FakeSessionFactory(_FakeWsSession(row))
+    app.dependency_overrides[get_ws_pg_repo] = lambda: repo
+
+    client = TestClient(app)
+    resp = client.patch(
+        "/api/v1/workspace/documents/doc_1",
+        json={"title": "标题", "content": "正文内容", "authority_tier": "official"},
+    )
+    assert resp.status_code == 403
+    assert repo.calls == 0

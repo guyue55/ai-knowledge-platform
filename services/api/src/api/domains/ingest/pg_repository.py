@@ -556,7 +556,10 @@ class PgKnowledgeRepository:
                   AND d.superseded_by IS NULL
                   AND NOT EXISTS (
                         SELECT 1 FROM public.knowledge_reviews kr
-                        WHERE kr.tenant_id = d.tenant_id AND kr.document_id = d.id AND kr.status = 'pending'
+                        WHERE kr.tenant_id = d.tenant_id
+                          AND kr.document_id = d.id
+                          AND kr.status IN ('pending', 'rejected')
+                          AND kr.candidate_generation = d.current_version
                   )
                   AND (
                         (cardinality(CAST(:project_ids AS text[])) > 0 AND c.project_id = ANY(CAST(:project_ids AS text[])))
@@ -603,7 +606,10 @@ class PgKnowledgeRepository:
                   AND d.superseded_by IS NULL
                   AND NOT EXISTS (
                         SELECT 1 FROM public.knowledge_reviews kr
-                        WHERE kr.tenant_id = d.tenant_id AND kr.document_id = d.id AND kr.status = 'pending'
+                        WHERE kr.tenant_id = d.tenant_id
+                          AND kr.document_id = d.id
+                          AND kr.status IN ('pending', 'rejected')
+                          AND kr.candidate_generation = d.current_version
                   )
                   AND c.embedding IS NOT NULL
                   AND c.embedding_model = :qmodel

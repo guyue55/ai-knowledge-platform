@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-21
+
+### Fixed
+- **操作审计日志中文映射补全**：在 `GovernancePage.tsx` 补齐 `model:reindex`、`review:approve`、`review:reject`、`ingest:worker_failed`、`ingest:update_acl`、`ingest:delete` 审计动作与 `embedding_index`、`ingest_job` 资源类型中文标签，消除全量审核中发现的英文原码。
+- **统计看板口径与悬停名称修正**：在 `AnalyticsPage.tsx` 按维度区分首张 KPI 卡片文案（`by_status` 明确提示含已忽略/已删除记录），并将长名称省略移至 `yAxis.axisLabel.formatter`，确保鼠标悬停 Tooltip 展示完整名称。
+- **证据抽屉无障碍与版本标识**：在 `ChatPage.tsx` 与 `api/client.ts` 补齐关闭按钮 `aria-label="关闭证据抽屉"`、`Citation.document_version?: number` 类型声明及抽屉头部 `vN` 版本徽章。
+
 ## [0.1.10] - 2026-12-21
 
 ### AI 原生生态与供应链信任加固

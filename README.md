@@ -1,77 +1,163 @@
-# AI知识库 — 企业级 AI-Native Web 知识与数据分析平台
+<div align="center">
 
-[![CI](https://github.com/guyue55/ai-knowledge-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/guyue55/ai-knowledge-platform/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/guyue55/ai-knowledge-platform)](https://github.com/guyue55/ai-knowledge-platform/releases)
-[![Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-6366f1)](https://guyue55.github.io/ai-knowledge-platform/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+# AI知识库
 
-本项目旨在构建一套**商业协议安全（核心 MIT / Apache-2.0 / BSD / PG License）、100% Dev/Prod 同构、高精防幻觉、知识可持续自进化**的企业级 AI-Native Web 平台，同时覆盖：
-- **非结构化知识高精问答与协同沉淀**（轻量统一文档解析 `markitdown[docx]` / `pdfplumber` / `markdownify` + 可选外部 MinerU OCR 热配置 + Contextual Retrieval + `pgvector/pg_bigm` + OpenFGA 两段式权限过滤 + 分栏式知识库工作台 + 审核台与反馈降权飞轮）
-- **结构化多年统计与趋势分析**（Cube 语义层 + DuckDB + SQLGlot AST 校验 + ECharts 可视化）
-- **平台治理与安全隔离**（PostgreSQL 16 处 `FORCE ROW LEVEL SECURITY`、Keycloak 平台成员管理与停用即拦截、M2M 哈希凭据接入、操作审计与全空间反馈看板）
-- **统一 Web 与外部 AI 客户端接入**（React 19 组装式 UI + Agentgateway + FastMCP v4）
+**企业级 AI-Native Web 知识问答、协同沉淀与数据分析平台**
+
+商业协议安全 · Dev/Prod 同构 · 引用溯源防幻觉 · 细粒度权限隔离（RLS + OpenFGA）
+
+<p>
+  <a href="https://github.com/guyue55/ai-knowledge-platform/actions/workflows/ci.yml"><img src="https://github.com/guyue55/ai-knowledge-platform/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/guyue55/ai-knowledge-platform/releases"><img src="https://img.shields.io/github/v/release/guyue55/ai-knowledge-platform" alt="Release"></a>
+  <a href="https://guyue55.github.io/ai-knowledge-platform/"><img src="https://img.shields.io/badge/Docs-GitHub%20Pages-6366f1" alt="Docs"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/FastAPI-API%20%26%20MCP-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
+  <img src="https://img.shields.io/badge/PostgreSQL-17%20%2B%20pgvector-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL 17">
+  <img src="https://img.shields.io/badge/Keycloak-26-4D4D4D?logo=keycloak&logoColor=white" alt="Keycloak 26">
+  <img src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" alt="Docker Compose">
+</p>
+
+<p>
+  <a href="#界面预览">界面预览</a> ·
+  <a href="#核心能力">核心能力</a> ·
+  <a href="#系统架构">系统架构</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#目录结构">目录结构</a> ·
+  <a href="#质量与评测">质量与评测</a> ·
+  <a href="./docs/releasing.md">发布指南</a>
+</p>
+
+</div>
 
 ---
 
-## 快速入口
+## 界面预览
 
-- **开发前必读契约**：[AGENTS.md](./AGENTS.md)
-- **唯一拍板技术栈与拓扑**：[docs/architecture/唯一拍板实施蓝图.md](./docs/architecture/唯一拍板实施蓝图.md)
-- **分阶段开发实施计划**：[docs/plans/2026-12-17-mvp-implementation-plan.md](./docs/plans/2026-12-17-mvp-implementation-plan.md)
-- **暂缓的重型依赖与资源评估**：[docs/plans/deferred-heavy-items.md](./docs/plans/deferred-heavy-items.md)
-- **完整目录与模块边界**：[docs/architecture/项目目录结构与模块边界规范.md](./docs/architecture/项目目录结构与模块边界规范.md)
-- **架构全套文档索引**：[docs/architecture/README.md](./docs/architecture/README.md)
-- **贡献与安全**：[CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [LICENSE](./LICENSE)
-- **版本与发布**：[CHANGELOG.md](./CHANGELOG.md) · [发布指南](./docs/releasing.md)
+> 以下截图均来自本地演示环境（`1440×900`，脱敏演示数据），展示真实检索、分栏工作台、统计看板与操作审计链路。
+
+### AI 知识问答台（引用溯源 + PII 脱敏证据）
+
+基于已授权文档进行混合检索与带引用生成，点击任意引用角标即可在右侧同步展开原文溯源证据与脱敏结果（如 `[REDACTED_EMAIL]`），证据不足时严格拒答、绝不编造。
+
+![AI 知识问答台与原文溯源证据](./docs/assets/chat-grounded.png)
+
+### 知识库分栏工作台（空间目录 + 响应式文档管理）
+
+左侧管理知识库空间与目录层级并保持稳定计数，右侧支持筛选、导入、移动、编辑版本与审核流转，宽窄屏自适应隐藏次要列避免操作列裁切。
+
+![知识库分栏工作台](./docs/assets/knowledge-workspace.png)
+
+| 统计看板（只读范围校验 + 可视化分布） | 安全治理（不可篡改操作审计日志） |
+| :---: | :---: |
+| ![统计看板](./docs/assets/analytics-dashboard.png) | ![操作审计日志](./docs/assets/audit-governance.png) |
 
 ---
 
-## 基础设施一键启动（100% Dev/Prod 同构底座，按 Profile 分阶段启用）
+## 核心能力
+
+| 维度 | 当前实现 |
+| :--- | :--- |
+| **高精防幻觉问答** | `pgvector` + `pg_bigm` 混合召回、Contextual Retrieval、流式 SSE 状态与引用溯源侧栏、证据不足安全拒答、历史会话读回按当前权限二次校验（撤权即遮蔽） |
+| **知识协同与审核闭环** | 分栏式知识库工作台、目录管理、在线编辑（含 `expected_version` 乐观锁防覆盖）与历史版本恢复、候选版本审核（`pending` / `rejected` 双重召回门禁）、反馈沉淀飞轮 |
+| **多格式文档解析与入库** | 轻量统一解析（`markitdown[docx]` / `pdfplumber` / `markdownify`）+ 可选外部 MinerU OCR Web 热配置；Taskiq + Valkey Streams 异步队列与 M2M 哈希凭据接入 |
+| **结构化统计与看板** | Cube 语义层 Fail-Closed 多租户配置 + DuckDB + SQLGlot AST 校验 + ECharts 可视化与 CSV 导出 |
+| **平台治理与安全隔离** | PostgreSQL **16 处** `FORCE ROW LEVEL SECURITY`、OpenFGA 细粒度两段式权限过滤、Keycloak 26 中文品牌登录主题（`ai-kb`）与平台成员停用拦截、只追加审计日志 |
+| **开放生态与客户端接入** | React 19 + Vite 组装式前端工作台、交互式 OpenAPI 门户、Agentgateway + FastMCP v4（支持外部桌面 AI 客户端直连 `/mcp`） |
+
+---
+
+## 系统架构
+
+```mermaid
+flowchart TB
+    User["Web 浏览器 / 外部 MCP 客户端"] --> Caddy["Caddy 统一入口"]
+    Caddy --> Web["React 19 + Vite SPA"]
+    Caddy --> KC["Keycloak 26 (OIDC / 中文主题 ai-kb)"]
+    Caddy --> API["FastAPI 主服务 + FastMCP v4"]
+    Caddy -. "profile: gateway" .-> GW["Agentgateway (/mcp)"]
+
+    API --> FGA["OpenFGA 细粒度授权"]
+    API --> PG["PostgreSQL 17 (pgvector + pg_bigm + 16 处 FORCE RLS)"]
+    API --> Valkey["Valkey (队列 / 缓存)"]
+    API --> RustFS["RustFS 对象存储"]
+    API -. "profile: analytics" .-> Cube["Cube 语义层 + DuckDB"]
+
+    Valkey --> Worker["Taskiq 异步入库 Worker"]
+    Worker --> PG
+    Worker --> RustFS
+    API -. "profile: observability" .-> LF["Langfuse + ClickHouse"]
+```
+
+- **基础设施同构底座**：`infra/docker-compose.yml` 定义共 **20 个服务**，默认仅启动 **9 个核心服务**即可跑通完整权限问答闭环；观测（`observability`）、分析（`analytics`）、MCP 网关（`gateway`）、治理（`governance`）与本地模型（`local-models`）均按 Profile 按需启用。
+- **核心协议安全**：核心组件采用 MIT / Apache-2.0 / BSD / PostgreSQL License。
+
+---
+
+## 快速开始
 
 > **安全提醒**：`infra/.env.example` 与 `scripts/init-keycloak-realm.py` 中的示例密码、密钥仅用于**本地开发**，任何非本地部署前必须全部替换。
+
+### 1. 启动基础设施底座
 
 ```bash
 cd infra
 cp .env.example .env
 # 按需修改 .env 中的密钥与各独立服务数据库密码
 
-# 1. 首期默认启动核心 9 服务（跑通完整权限问答闭环）
+# 默认启动 9 个核心服务（Caddy / PG17 / PgBouncer / Valkey / RustFS / Keycloak / OpenFGA）
 docker compose up -d
 
-# 2. 按阶段启用观测、分析、MCP 网关与治理服务
+# 按需启用扩展能力
 docker compose --profile observability --profile analytics --profile gateway --profile governance up -d
 ```
 
 - 统一对外入口：`http://localhost`（非网关调试端口全部仅绑定 `127.0.0.1`）
-- 详细端口映射与配置说明见 [docs/architecture/全栈版本锁定与Docker部署指南.md](./docs/architecture/全栈版本锁定与Docker部署指南.md)
+- 已发布的 GHCR 镜像（生产部署参考 [docs/releasing.md](./docs/releasing.md) 与 `infra/docker-compose.prod.yml`）：
+  ```bash
+  docker pull ghcr.io/guyue55/ai-knowledge-platform/api:0.1.3
+  docker pull ghcr.io/guyue55/ai-knowledge-platform/web:0.1.3
+  ```
+- 详细端口映射与配置说明见 [全栈版本锁定与 Docker 部署指南](./docs/architecture/全栈版本锁定与Docker部署指南.md)。
 
----
-
-## 本地应用运行与全量验收
+### 2. 启动本地应用服务
 
 ```bash
 # 1. 启动独立 Taskiq 异步入库 Worker（连接 Valkey Streams）
 ./scripts/run-taskiq-worker.sh
 
-# 2. 启动主业务 FastAPI（启用本地/外部 OpenAI 兼容 LLM 与 Valkey 异步队列）
+# 2. 启动主业务 FastAPI（连接本地/外部 OpenAI 兼容 LLM）
 cd services/api && uv run uvicorn api.main:app --host 0.0.0.0 --port 8000
 
 # 3. 启动 React 19 + Vite 前端工作台（通过 Caddy http://localhost 统一访问）
 cd apps/web && pnpm dev
+```
 
-# 4. 全量一键回归（静态检查 + Cube 自检 + Alembic 16 处 RLS + 全量单测 + 前端构建 + 评测集门禁）
+---
+
+## 质量与评测
+
+```bash
+# 全量一键回归（静态检查 + Cube 自检 + Alembic 16 处 RLS + 全量单测 + 前端 test/typecheck/build）
 ./scripts/verify-all.sh
 
-# 5. RustFS 对象存储备份 + 独立临时库回档对账演练（零污染主库）
+# 版本声明、uv.lock 本地包、site/index.html 与 CHANGELOG 一致性校验（13 处目标）
+python3 scripts/check-version-sync.py --tag v0.1.3
+
+# RustFS 对象存储备份 + 独立临时库回档对账演练（零污染主库）
 ./scripts/backup-and-restore-drill.sh
 
-# 6. 100 题四桶在线安全与召回评测
+# 100 题四桶在线安全与召回评测
 cd services/api && EVAL_BASE_URL=http://localhost uv run python ../../evals/runners/run_seed_evals.py
 ```
 
 ---
 
-## 核心目录结构
+## 目录结构
 
 | 目录 | 说明 |
 | :--- | :--- |
@@ -81,9 +167,19 @@ cd services/api && EVAL_BASE_URL=http://localhost uv run python ../../evals/runn
 | `services/ingestion/` | 独立文档解析、脱敏与增量入库 Worker（独立 `uv.lock`） |
 | `semantic/cube/` | Cube 语义层模型与 Fail-Closed 多租户配置（挂载至 `cube` 容器 `/cube/conf`） |
 | `evals/` | 黄金问答集与多轮轨迹仿真评测门禁 |
-| `infra/` | 20 个服务定义（默认 9 个核心服务）的 Docker Compose 底座、PG 定制镜像与 OpenFGA 权限模型 DSL |
+| `infra/` | 20 个服务定义的 Docker Compose 底座、PG 定制镜像、OpenFGA 模型与 Keycloak 中文主题 |
+| `site/` | GitHub Pages 文档门户与交互式 OpenAPI 契约（`api.html`） |
 | `specs/` | Spec-Driven Development 功能规格、计划与验收标准 |
-| `docs/` | 架构基准文档（`architecture/`）、架构决策记录（`adr/`）与实施计划（`plans/`） |
+| `docs/` | 架构基准（`architecture/`）、ADR（`adr/`）、实施计划（`plans/`）、展示素材（`assets/`）与发版指南（`releasing.md`） |
+
+---
+
+## 文档导航
+
+- **开发与发版契约**：[AGENTS.md](./AGENTS.md) · [发布指南](./docs/releasing.md) · [CHANGELOG.md](./CHANGELOG.md)
+- **架构与实施蓝图**：[唯一拍板实施蓝图](./docs/architecture/唯一拍板实施蓝图.md) · [架构文档索引](./docs/architecture/README.md) · [目录结构与模块边界](./docs/architecture/项目目录结构与模块边界规范.md)
+- **计划与演进**：[MVP 实施计划](./docs/plans/2026-12-17-mvp-implementation-plan.md) · [暂缓的重型依赖评估](./docs/plans/deferred-heavy-items.md)
+- **协作与安全**：[CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [LICENSE](./LICENSE)
 
 ---
 

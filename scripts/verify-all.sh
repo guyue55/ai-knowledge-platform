@@ -49,7 +49,7 @@ echo "=== 3. Backend Lint, Alembic RLS SQL & Pytest ==="
 )
 
 echo "=== 4. Frontend Typecheck & Production Build ==="
-(cd apps/web && pnpm typecheck && pnpm build)
+(cd apps/web && pnpm test && pnpm typecheck && pnpm build)
 
 echo "=== 5. Eval Datasets & Trajectories Integrity ==="
 python3 evals/runners/run_trajectory_evals.py

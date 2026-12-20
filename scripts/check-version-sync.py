@@ -97,6 +97,10 @@ def collect_versions() -> dict[str, str]:
         )
     versions[f"{query_skill_rel}:metadata-version"] = next(iter(q_matches))
 
+    server_json_rel = "server.json"
+    server_data = json.loads((ROOT / server_json_rel).read_text(encoding="utf-8"))
+    versions[server_json_rel] = str(server_data["version"])
+
     return versions
 
 

@@ -4,7 +4,7 @@
 
 ## 一、需要保持版本一致的目标（脚本自动强校验）
 
-`scripts/check-version-sync.py` 已作为 CI 与 Release 的统一门禁，自动校验以下 **16 处**版本目标及 `CHANGELOG.md` 章节：
+`scripts/check-version-sync.py` 已作为 CI 与 Release 的统一门禁，自动校验以下 **17 处**版本目标及 `CHANGELOG.md` 章节：
 
 1. **5 处核心声明**：
    - `services/api/pyproject.toml`（`[project].version`）

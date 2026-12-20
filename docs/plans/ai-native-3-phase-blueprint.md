@@ -24,25 +24,23 @@
 
 > 目标：不改后端核心逻辑、不增运行时依赖，立即把仓库对「人类访客 + 全部主流 AI 工具」的转化率与可读性拉满。
 
-| # | 任务 | 具体产出 | 验收标准 | 风险 / 成本 |
-| :--- | :--- | :--- | :--- | :--- |
-| 1.1 | **AI 上下文薄壳对齐** | 新增 `CLAUDE.md` 与 `.github/copilot-instructions.md`（内容仅 `@AGENTS.md` / 指向单一权威源，禁止复制粘贴） | 文件存在且 ≤ 5 行，零内容漂移 | 极低（2 分钟） |
-| 1.2 | **LLM 文档索引 `site/llms.txt`** | 按 [llmstxt.org](https://llmstxt.org) 格式索引 `README`、`SKILL.md`、`api.html`、`openapi.json`、`deployment-routes-gcp.md`、`releasing.md`、`ai-native-github-repo-standard.md` | 随 GitHub Pages 发布，实测 `https://guyue55.github.io/ai-knowledge-platform/llms.txt` 返回 `HTTP 200`；所有链接均可达 | 极低（15 分钟） |
-| 1.3 | **补齐 2 张纯虚构脱敏演示截图** | 使用**纯虚构演示库**（严禁真实工单/客户数据）在浏览器截取 `AI 问答台`（含流式状态与右侧渲染 Markdown 的引用面板）与 `知识库分栏工作台`，更新回 `README.md` | 截图人工复核零敏感信息、分辨率清晰、README 预览正常 | 低（30 分钟） |
-| 1.4 | **把 `site/llms.txt` 链接补进 `site/index.html`** | 在门户 footer 增加 `llms.txt` 链接 | `Pages` 部署成功且点击返回 `200` | 极低（5 分钟） |
+| # | 任务 | 状态 | 具体产出 |
+| :--- | :--- | :--- | :--- |
+| 1.1 | **AI 上下文薄壳对齐** | ✅ 已完成 | `CLAUDE.md`、`.github/copilot-instructions.md`（提交 `6ae827d`） |
+| 1.2 | **LLM 文档索引 `site/llms.txt`** | ✅ 已完成 | `site/llms.txt` 线上 `HTTP 200`，已含双 Skill 入口（提交 `6ae827d`/`2985880`） |
+| 1.4 | **门户增加 `llms.txt` 链接** | ✅ 已完成 | `site/index.html` footer 入口已上线 |
+| 1.3 | **补齐 2 张纯虚构脱敏演示截图** | ⏳ 待办 | 使用纯虚构演示库截取 `AI 问答台` 与 `知识库分栏` 回填 `README.md` |
 
----
+## 三、阶段 2：生态破圈与企业信任（进展更新）
 
-## 三、阶段 2：生态破圈与企业信任（预计 1–2 天，按需启动）
+| # | 任务 | 状态 | 具体产出 |
+| :--- | :--- | :--- | :--- |
+| 2.1 | **MCP Registry `server.json`** | ✅ 文件已就绪 | `server.json`（基于 `2025-12-11` 官方 schema，`streamable-http`），待按需手动提交外部 Registry |
+| 2.2 | **Release SBOM + 无密钥 Attestation** | ✅ 流水线已接入 | `.github/workflows/release.yml` 已接入 `anchore/sbom-action` + `actions/attest-build-provenance` + `actions/attest`（下一次发版 `v0.1.10+` 自动生效） |
+| 2.3 | **查询专用 `skills/ai-kb-query/SKILL.md`** | ✅ 已完成 | `npx skills add --list` 实测识别双 Skill，已纳入 `check-version-sync.py`（提交 `2985880`） |
+| 2.4 | **极简 `aikb_cli.py`（`--json` 输出）** | ✅ 已完成 | `ready` / `projects` / `search` 实测全部 `HTTP 200`（提交 `2985880`） |
 
-> 目标：让全世界主流 MCP 目录自动收录，让企业安全团队敢直接拉取你的 GHCR 镜像，让终端 Agent 零 MCP 配置也能调用。
-
-| # | 任务 | 具体产出 | 验收标准 | 启动前提 / 注意事项 |
-| :--- | :--- | :--- | :--- | :--- |
-| 2.1 | **MCP Registry `server.json`** | 按提交时最新官方 MCP Registry schema 编写 `server.json`，声明远程 Streamable HTTP `/mcp` 与 OIDC 认证方式 | 通过官方 schema 校验工具，并在 Registry / Glama / Smithery 之一实测收录 | **动工前须二次核查** MCP Registry 最新 schema 字段与认证要求 |
-| 2.2 | **Release 接入 SBOM + Cosign 无密钥签名** | 在 `.github/workflows/release.yml` 为 `api:X.Y.Z` / `web:X.Y.Z` 生成 CycloneDX/SPDX SBOM（Syft）并经 GitHub OIDC (`id-token: write`) 用 Sigstore Cosign 签名；README 补充校验命令 | 实测 `cosign verify` 对新发版镜像摘要验签通过，且 Rekor 可查 | **动工前须二次核查** Syft / Cosign Action 最新主版本与权限最小化 |
-| 2.3 | **拆出面向普通用户的 `skills/ai-kb-query/SKILL.md`** | 纯面向使用者/终端 Agent 的轻量 Skill（只教 AI 调用 `search_knowledge` / `get_document` / `list_projects` / `query_analytics`、引用溯源、证据不足拒答，不含运维部署步骤） | `npx -y skills@latest add guyue55/ai-knowledge-platform --list` 准确识别 2 个 Skill（`ai-knowledge-platform` + `ai-kb-query`） | 同步纳入 `check-version-sync.py` 门禁 |
-| 2.4 | **极简 `aikb` CLI（`--json` 输出）** | ~100–150 行纯标准库/httpx 薄客户端：`aikb ready`、`aikb search`、`aikb ingest`、`aikb projects`（全部支持 `--json` 机器可读输出） | 零重依赖、通过单元校验、实测对本机 `v0.1.9+` API 返回合法 JSON | 先定义 `specs/` 契约再实现 |
+> 原阶段 2/3 详细验收与阶段 3 规划（一键导出 `SKILL.md` 知识胶囊、A2A `agent-card.json`、固定 digest `.devcontainer`）维持下文不变。
 
 ---
 

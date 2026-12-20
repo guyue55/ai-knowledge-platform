@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.guyue55/ai-knowledge-platform",
+  "title": "AI Knowledge Platform (ai-knowledge-platform)",
+  "description": "Multi-tenant enterprise knowledge base with OpenFGA + PG17 RLS permission isolation, read-only hybrid RAG search, document lookup, and deterministic analytics.",
+  "version": "0.1.9",
+  "repository": {
+    "url": "https://github.com/guyue55/ai-knowledge-platform",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://{domain}/mcp",
+      "variables": {
+        "domain": {
+          "description": "Your self-hosted AI Knowledge Platform hostname (e.g., kb.example.com)",
+          "isRequired": true
+        }
+      },
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "OIDC Bearer JWT token (e.g., Bearer <token>)",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

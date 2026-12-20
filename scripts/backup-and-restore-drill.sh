@@ -7,10 +7,11 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$ROOT_DIR/infra/docker-compose.yml"
 ENV_FILE="$ROOT_DIR/infra/.env"
 TS="$(date +%Y%m%d_%H%M%S)"
-DRILL_DB="app_db_drill_${TS}_$$"
-DUMP_FILE="/tmp/app_db_backup_${TS}.sql.gz"
-RESTORED_DUMP="/tmp/app_db_restored_${TS}.sql.gz"
-OBJECT_KEY="drills/app_db_backup_${TS}.sql.gz"
+RUN_ID="${TS}_$$"
+DRILL_DB="app_db_drill_${RUN_ID}"
+DUMP_FILE="/tmp/app_db_backup_${RUN_ID}.sql.gz"
+RESTORED_DUMP="/tmp/app_db_restored_${RUN_ID}.sql.gz"
+OBJECT_KEY="drills/${RUN_ID}/app_db_backup.sql.gz"
 
 # 从 infra/.env 安全读取 POSTGRES_USER 与 RUSTFS_ENDPOINT（避免硬编码开发默认值）
 PG_USER="$(grep -E '^POSTGRES_USER=' "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d '\r' || true)"
@@ -23,7 +24,7 @@ cleanup() {
     psql -U "$PG_USER" -d postgres -v ON_ERROR_STOP=1 \
     -c "DROP DATABASE IF EXISTS ${DRILL_DB} WITH (FORCE);" >/dev/null 2>&1 || true
   rm -f "$DUMP_FILE" "$RESTORED_DUMP"
-  rm -f "/tmp/openfga_db_backup_${TS}.sql.gz" "/tmp/keycloak_db_backup_${TS}.sql.gz"
+  rm -f "/tmp/openfga_db_backup_${RUN_ID}.sql.gz" "/tmp/keycloak_db_backup_${RUN_ID}.sql.gz"
 }
 trap cleanup EXIT
 
@@ -37,7 +38,7 @@ echo "BACKUP_ARTIFACT=${DUMP_FILE} SIZE_BYTES=${SIZE_BYTES} SHA256=${SHA}"
 for aux_db in openfga_db keycloak_db; do
   if docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
     psql -U "$PG_USER" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${aux_db}';" | grep -q 1; then
-    aux_dump="/tmp/${aux_db}_backup_${TS}.sql.gz"
+    aux_dump="/tmp/${aux_db}_backup_${RUN_ID}.sql.gz"
     docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
       pg_dump -U "$PG_USER" -d "$aux_db" --no-owner --format=plain | gzip -c > "$aux_dump"
     echo "AUX_BACKUP_ARTIFACT=${aux_dump} SIZE_BYTES=$(wc -c < "$aux_dump" | tr -d ' ')"
@@ -45,7 +46,7 @@ for aux_db in openfga_db keycloak_db; do
 done
 
 echo "=== 2. 上传快照至 RustFS backups 桶并拉回校验 SHA256（含附属库） ==="
-python3 - "$ENV_FILE" "$DUMP_FILE" "$RESTORED_DUMP" "$OBJECT_KEY" "$TS" <<'PY'
+python3 - "$ENV_FILE" "$DUMP_FILE" "$RESTORED_DUMP" "$OBJECT_KEY" "$RUN_ID" <<'PY'
 import datetime, hashlib, hmac, pathlib, sys, urllib.parse, urllib.request
 
 env_file, src_path, dst_path, key, ts = sys.argv[1:6]
@@ -113,7 +114,7 @@ pathlib.Path(dst_path).write_bytes(fetched_main)
 for aux_db in ("openfga_db", "keycloak_db"):
     aux_file = pathlib.Path(f"/tmp/{aux_db}_backup_{ts}.sql.gz")
     if aux_file.exists():
-        upload_and_verify(aux_file, f"drills/{aux_db}_backup_{ts}.sql.gz")
+        upload_and_verify(aux_file, f"drills/{ts}/{aux_db}_backup.sql.gz")
 PY
 
 echo "=== 3. 使用 RustFS 拉回快照在独立临时库 ${DRILL_DB} 执行真实回档 ==="

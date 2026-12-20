@@ -229,10 +229,20 @@ async def query_knowledge(
         tenant_id=user.tenant_id,
         session_factory=getattr(repo, "_session_factory", None),
     )
+    effective_history = (
+        await _load_authorized_history(
+            getattr(repo, "_session_factory", None),
+            user,
+            fga,
+            body.session_id,
+        )
+        if body.session_id
+        else [h for h in body.history if h.get("role") == "user"]
+    )
     answer, model_used = await synthesize_grounded_answer(
         question=body.question,
         citations=citations,
-        history=body.history,
+        history=effective_history,
         config=model_cfgs["llm"],
     )
     from api.domains.feedback.router import record_qa_trace
@@ -371,7 +381,7 @@ async def stream_knowledge(
                 body.session_id,
             )
             if body.session_id
-            else body.history
+            else [h for h in body.history if h.get("role") == "user"]
         )
         try:
             async for event_type, text_chunk, model_used in stream_grounded_events(

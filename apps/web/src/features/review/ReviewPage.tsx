@@ -6,6 +6,9 @@ import { InlineNotice, StatusBadge } from '../../components/ui/Primitives';
 export function ReviewPage({ token }: { token: string | undefined }) {
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [loadStatus, setLoadStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [refresh, setRefresh] = useState(0);
@@ -16,16 +19,47 @@ export function ReviewPage({ token }: { token: string | undefined }) {
     if (!token) return;
     const controller = new AbortController();
     setLoadStatus('loading');
+    setNextCursor(null);
+    setHasMore(false);
     const query = filter === 'all' ? '' : `?review_status=${encodeURIComponent(filter)}`;
-    void apiJson<{ items: ReviewItem[] }>(`/api/v1/reviews${query}`, token, { signal: controller.signal })
+    void apiJson<{ items: ReviewItem[]; next_cursor?: string | null; has_more?: boolean }>(
+      `/api/v1/reviews${query}`,
+      token,
+      { signal: controller.signal }
+    )
       .then((res) => {
         if (controller.signal.aborted) return;
         setItems(res.items);
+        setNextCursor(res.next_cursor ?? null);
+        setHasMore(Boolean(res.has_more));
         setLoadStatus('ready');
       })
       .catch(() => { if (!controller.signal.aborted) setLoadStatus('error'); });
     return () => controller.abort();
   }, [token, refresh, filter]);
+
+  const loadMore = async () => {
+    if (!token || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const params = new URLSearchParams({ cursor: nextCursor });
+      if (filter !== 'all') params.set('review_status', filter);
+      const res = await apiJson<{ items: ReviewItem[]; next_cursor?: string | null; has_more?: boolean }>(
+        `/api/v1/reviews?${params.toString()}`,
+        token
+      );
+      setItems((prev) => {
+        const seen = new Set(prev.map((x) => x.id));
+        return [...prev, ...res.items.filter((x) => !seen.has(x.id))];
+      });
+      setNextCursor(res.next_cursor ?? null);
+      setHasMore(Boolean(res.has_more));
+    } catch {
+      setActionError('加载更多审核记录失败，请稍后重试。');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const act = async (id: string, action: 'approve' | 'reject') => {
     if (busy || !token) return;
@@ -149,6 +183,18 @@ export function ReviewPage({ token }: { token: string | undefined }) {
               )}
             </div>
           ))}
+          {hasMore && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={() => void loadMore()}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {loadingMore ? '加载中…' : '加载更多'}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

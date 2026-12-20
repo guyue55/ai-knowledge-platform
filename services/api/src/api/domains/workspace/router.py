@@ -1242,23 +1242,30 @@ async def update_authorized_document(
         provenance=dict(existing["provenance"] or {}),
         metadata=dict(existing["metadata"] or {}),
     )
-    res = await repo.upsert_and_index(
-        tenant_id=user.tenant_id,
-        credential_id=f"user:{user.user_id}",
-        project_id=str(existing["project_id"]),
-        folder_id=existing["folder_id"],
-        source_system=str(existing["source_system"]),
-        external_id=str(existing["external_id"]),
-        source_updated_at=datetime.now(UTC),
-        title=body.title,
-        ingest_mode="raw",
-        authority_tier=next_tier,
-        provenance=dict(existing["provenance"] or {}),
-        metadata=dec.redacted_metadata,
-        prepared_status=dec.status,
-        prepared_chunks=[(c.chunk_id, c.heading_path, c.content) for c in dec.chunks],
-        preserve_source_clock=True,
-    )
+    try:
+        res = await repo.upsert_and_index(
+            tenant_id=user.tenant_id,
+            credential_id=f"user:{user.user_id}",
+            project_id=str(existing["project_id"]),
+            folder_id=existing["folder_id"],
+            source_system=str(existing["source_system"]),
+            external_id=str(existing["external_id"]),
+            source_updated_at=datetime.now(UTC),
+            title=body.title,
+            ingest_mode="raw",
+            authority_tier=next_tier,
+            provenance=dict(existing["provenance"] or {}),
+            metadata=dec.redacted_metadata,
+            prepared_status=dec.status,
+            prepared_chunks=[(c.chunk_id, c.heading_path, c.content) for c in dec.chunks],
+            preserve_source_clock=True,
+            expected_version=body.expected_version,
+        )
+    except FileExistsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="文档已被他人更新，请刷新核对后再保存。",
+        ) from exc
     return {**res, "title": body.title, "authority_tier": next_tier}
 
 

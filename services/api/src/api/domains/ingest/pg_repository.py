@@ -54,12 +54,19 @@ class PgKnowledgeRepository:
         embedding_version: str = "v1",
         existing_job_id: str | None = None,
         preserve_source_clock: bool = False,
+        expected_version: int | None = None,
     ) -> dict[str, Any]:
         """在单个 RLS 事务内完成幂等/乱序检查、账本写入、按版本切片入库、Outbox 与审计记录。"""
         content_hash = sha256_text(
             title + "\n" + "\n".join(c[2] for c in prepared_chunks) + f"\n{prepared_status}"
         )
+        lock_key = f"ingest:{tenant_id}:{source_system}:{external_id}"
         async with tenant_transaction(self._session_factory, tenant_id) as session:
+            # 按 (tenant, source_system, external_id) 加事务级顾问锁，严格串行化并发首次删除与晚到入库
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:lk, 0))"),
+                {"lk": lock_key},
+            )
             existing = (
                 await session.execute(
                     select(DocumentState).where(
@@ -147,7 +154,13 @@ class PgKnowledgeRepository:
                         f"Cross-project overwrite denied for {source_system}/{external_id}: "
                         f"existing={doc.project_id}, requested={project_id}"
                     )
-                doc.folder_id = folder_id
+                if expected_version is not None and doc.current_version != expected_version:
+                    raise FileExistsError(
+                        f"Version conflict for {doc.id}: expected={expected_version}, current={doc.current_version}"
+                    )
+                # 外部普通 upsert 保留既有目录归属（目录变更须走显式 ACL 迁移）
+                if preserve_source_clock:
+                    doc.folder_id = folder_id
                 doc.title = title
                 doc.status = doc_status
                 doc.authority_tier = authority_tier
@@ -475,8 +488,13 @@ class PgKnowledgeRepository:
         source_updated_at: datetime,
         allowed_project_ids: frozenset[str] | None = None,
     ) -> dict[str, Any]:
-        """两段式墓碑删除：事务内即时逻辑致盲文档与切片，并写 Outbox 与审计日志。"""
+        """两段式墓碑删除：事务内按来源键串行加锁，即时逻辑致盲文档与切片，并持久化墓碑/Outbox/审计。"""
+        lock_key = f"ingest:{tenant_id}:{source_system}:{external_id}"
         async with tenant_transaction(self._session_factory, tenant_id) as session:
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:lk, 0))"),
+                {"lk": lock_key},
+            )
             existing = (
                 await session.execute(
                     select(DocumentState).where(

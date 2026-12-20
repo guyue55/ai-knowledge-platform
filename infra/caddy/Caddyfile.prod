@@ -28,12 +28,8 @@
         reverse_proxy api:8000
     }
 
-    # 4. Centrifugo 实时消息推送
-    handle /connection/* {
-        reverse_proxy centrifugo:8000
-    }
-
-    # 5. 前端生产静态产物容器（由 apps/web/Dockerfile 提供）
+    # 4. 前端生产静态产物容器（由 apps/web/Dockerfile 提供）
+    # 注：Centrifugo 当前未纳入代码与部署（见 docs/plans/deferred-heavy-items.md），不暴露悬空 /connection/* 路由
     handle {
         reverse_proxy web:80
     }

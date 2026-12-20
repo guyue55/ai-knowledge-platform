@@ -1,8 +1,11 @@
 # 生产全容器化切流覆盖编排（与 infra/docker-compose.yml 叠加使用，消除 host.docker.internal 依赖）
-# 用法：docker compose --env-file infra/.env -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d --build
+# 用法：APP_VERSION=0.1.1 docker compose --env-file infra/.env --profile gateway -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d
+# 说明：启用 --profile gateway 后，Caddyfile.prod 中的 /mcp* 与 OAuth 发现路由才能正常转发至 agentgateway:3000。
 
 services:
   caddy:
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN}
     volumes:
       - ./caddy/Caddyfile.prod:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -16,7 +19,7 @@ services:
         condition: service_started
 
   api:
-    image: ghcr.io/guyue55/ai-knowledge-platform/api:${APP_VERSION:-latest}
+    image: ghcr.io/guyue55/ai-knowledge-platform/api:${APP_VERSION:?请显式指定固定发布版本号如 0.1.1}
     build:
       context: ..
       dockerfile: services/api/Dockerfile
@@ -41,7 +44,7 @@ services:
     restart: unless-stopped
 
   taskiq-worker:
-    image: ghcr.io/guyue55/ai-knowledge-platform/api:${APP_VERSION:-latest}
+    image: ghcr.io/guyue55/ai-knowledge-platform/api:${APP_VERSION:?请显式指定固定发布版本号如 0.1.1}
     build:
       context: ..
       dockerfile: services/api/Dockerfile
@@ -63,7 +66,7 @@ services:
     restart: unless-stopped
 
   web:
-    image: ghcr.io/guyue55/ai-knowledge-platform/web:${APP_VERSION:-latest}
+    image: ghcr.io/guyue55/ai-knowledge-platform/web:${APP_VERSION:?请显式指定固定发布版本号如 0.1.1}
     build:
       context: ..
       dockerfile: apps/web/Dockerfile

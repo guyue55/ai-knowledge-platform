@@ -152,15 +152,15 @@ async def ready() -> dict[str, Any]:
         ok = False
         checks["postgres"] = {"ok": False, "error": "unconfigured"}
 
+    from api.runtime import parse_openfga_preshared_key
+
     fga_url = os.environ.get("OPENFGA_API_URL", "").rstrip("/")
     fga_store = os.environ.get("OPENFGA_STORE_ID", "")
     fga_model = os.environ.get("OPENFGA_MODEL_ID", "")
-    if fga_url and fga_store and fga_model:
+    fga_psk = parse_openfga_preshared_key()
+    if fga_url and fga_store and fga_model and fga_psk:
         try:
-            headers: dict[str, str] = {}
-            psk = os.environ.get("OPENFGA_PRESHARED_KEYS", "").split(",")[0].strip()
-            if psk:
-                headers["Authorization"] = f"Bearer {psk}"
+            headers = {"Authorization": f"Bearer {fga_psk}"}
             async with httpx.AsyncClient(timeout=2.0) as client:
                 store_resp = await client.get(f"{fga_url}/stores/{fga_store}", headers=headers)
                 model_resp = (

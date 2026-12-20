@@ -117,6 +117,16 @@ def main() -> None:
         if st["total"] > 0 and st["passed"] != st["total"]:
             print(f"EVAL_GATE_FAILED: {hard_bucket} {st}", file=sys.stderr)
             sys.exit(1)
+    # 避免“全拒答 / 无标注 / 零依据回答”被误读为整体质量验收通过
+    hit_cases_total = sum(1 for c in cases if c.get("expected_hit"))
+    if hit_cases_total > 0 and (summary["unscorable_cases"] > 0 or grounded_answered == 0):
+        print(
+            f"SEED_EVAL_INCOMPLETE: safety_gates=passed unscorable={summary['unscorable_cases']} grounded_answers={grounded_answered}"
+        )
+        return
+    if summary["failed_ids"]:
+        print(f"EVAL_GATE_FAILED: failed_cases={len(summary['failed_ids'])}", file=sys.stderr)
+        sys.exit(1)
     print("SEED_EVAL_RUNNER_PASSED")
 
 

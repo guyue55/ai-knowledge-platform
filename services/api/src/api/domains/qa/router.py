@@ -204,22 +204,28 @@ def _is_citation_valid(
     valid_doc_versions: dict[str, int],
     chunk_versions: dict[str, tuple[str, int]] | None = None,
 ) -> bool:
-    """校验引用文档仍可读、仍发布且未被替代；优先比对 document_version，缺失时经 chunk_id 回溯并核对文档归属，无法确定则 fail-closed。"""
+    """校验引用文档仍可读、仍发布且未被替代；新旧引用统一核对 chunk_id 归属与版本号，无法确定则 fail-closed。"""
     doc_id = str(citation.get("document_id", ""))
     if doc_id not in valid_doc_versions:
         return False
     expected_ver = valid_doc_versions[doc_id]
     cit_ver = citation.get("document_version")
+    chunk_id = citation.get("chunk_id")
+    if not chunk_id and cit_ver is None:
+        return False
     if cit_ver is not None:
         try:
-            return int(cit_ver) == expected_ver
+            if int(cit_ver) != expected_ver:
+                return False
         except (TypeError, ValueError):
             return False
-    chunk_id = citation.get("chunk_id")
-    if chunk_id and chunk_versions is not None:
+    if chunk_id:
+        if chunk_versions is None:
+            return False
         resolved = chunk_versions.get(str(chunk_id))
-        return resolved is not None and resolved == (doc_id, expected_ver)
-    return False
+        if resolved is None or resolved != (doc_id, expected_ver):
+            return False
+    return True
 
 
 async def _load_authorized_history(
@@ -273,7 +279,6 @@ async def _load_authorized_history(
             if str(r["role"]) == "assistant"
             for c in (r["citations"] or [])
             if isinstance(c, dict)
-            and c.get("document_version") is None
             and c.get("chunk_id")
             and str(c.get("document_id", "")) in published_versions
         }
@@ -679,7 +684,6 @@ async def list_chat_messages(
             if str(r["role"]) == "assistant"
             for c in (r["citations"] or [])
             if isinstance(c, dict)
-            and c.get("document_version") is None
             and c.get("chunk_id")
             and str(c.get("document_id", "")) in valid_versions
         }

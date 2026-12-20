@@ -354,6 +354,21 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                         "trace_id": "tr_9",
                         "created_at": now,
                     },
+                    {
+                        "id": "m10",
+                        "role": "assistant",
+                        "content": "带当前版本但跨文档伪造切片正文",
+                        "citations": [
+                            {
+                                "document_id": "doc_ok",
+                                "document_version": 2,
+                                "chunk_id": "chk_other_v2",
+                                "snippet": "forged-with-ver",
+                            }
+                        ],
+                        "trace_id": "tr_10",
+                        "created_at": now,
+                    },
                 ]
             )
 
@@ -402,6 +417,9 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
     # chunk_id 属于其他文档时须 fail-closed 遮蔽，防止跨文档切片 ID 绕过版本校验
     assert msgs[8]["redacted"] is True
     assert "跨文档伪造切片正文" not in msgs[8]["content"]
+    # 即使同时携带匹配的 document_version，只要 chunk_id 归属不符也必须遮蔽
+    assert msgs[9]["redacted"] is True
+    assert "带当前版本但跨文档伪造切片正文" not in msgs[9]["content"]
 
 
 def test_ready_endpoint_distinguishes_ok_and_degraded(monkeypatch: Any) -> None:
@@ -419,10 +437,16 @@ def test_ready_endpoint_distinguishes_ok_and_degraded(monkeypatch: Any) -> None:
     assert r_unconf.json()["checks"]["postgres"]["error"] == "unconfigured"
     assert r_unconf.json()["checks"]["openfga"]["error"] == "unconfigured"
 
-    # 缺模型 ID 或不可达时也必须返回 503
+    # 缺模型 ID、缺 PSK 或不可达时也必须返回 503
     monkeypatch.setenv("OPENFGA_API_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("OPENFGA_STORE_ID", "store_test")
     monkeypatch.setenv("OPENFGA_MODEL_ID", "model_test")
+    monkeypatch.delenv("OPENFGA_PRESHARED_KEYS", raising=False)
+    r_no_psk = client.get("/api/v1/ready")
+    assert r_no_psk.status_code == 503
+    assert r_no_psk.json()["checks"]["openfga"]["error"] == "unconfigured"
+
+    monkeypatch.setenv("OPENFGA_PRESHARED_KEYS", "k1,k2")
     r_deg = client.get("/api/v1/ready")
     assert r_deg.status_code == 503
     assert r_deg.json()["status"] == "degraded"
@@ -458,3 +482,52 @@ def test_openfga_write_document_tuples_is_idempotent() -> None:
     assert len(captured) == 1
     assert captured[0]["writes"]["on_duplicate"] == "ignore"
     assert len(captured[0]["writes"]["tuple_keys"]) == 2
+
+
+def test_openfga_sync_document_tuples_reconciles_stale_folder() -> None:
+    import asyncio
+    import json
+
+    import httpx
+
+    from api.authz.openfga_client import OpenFGAAuthzClient
+
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        calls.append((request.url.path, body))
+        if request.url.path.endswith("/read"):
+            rel = body["tuple_key"]["relation"]
+            if rel == "project":
+                return httpx.Response(
+                    200,
+                    json={"tuples": [{"key": {"user": "project:proj_1", "relation": "project", "object": "document:doc_1"}}]},
+                )
+            return httpx.Response(
+                200,
+                json={"tuples": [{"key": {"user": "folder:fld_old", "relation": "folder", "object": "document:doc_1"}}]},
+            )
+        return httpx.Response(200, json={})
+
+    client = OpenFGAAuthzClient(
+        api_url="http://fga.test",
+        store_id="store_1",
+        authorization_model_id="model_1",
+        preshared_key="secret",
+        transport=httpx.MockTransport(handler),
+    )
+    asyncio.run(
+        client.sync_document_tuples(
+            document_id="doc_1", project_id="proj_1", folder_id="fld_new"
+        )
+    )
+    write_body = next(b for p, b in calls if p.endswith("/write"))
+    assert write_body["deletes"]["tuple_keys"] == [
+        {"user": "folder:fld_old", "relation": "folder", "object": "document:doc_1"}
+    ]
+    assert write_body["deletes"]["on_missing"] == "ignore"
+    assert write_body["writes"]["tuple_keys"] == [
+        {"user": "folder:fld_new", "relation": "folder", "object": "document:doc_1"}
+    ]
+    assert write_body["writes"]["on_duplicate"] == "ignore"

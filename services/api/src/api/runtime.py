@@ -59,12 +59,18 @@ def get_live_pg_repo() -> PgKnowledgeRepository:
     return PgKnowledgeRepository(get_live_session_factory())
 
 
+def parse_openfga_preshared_key() -> str:
+    """统一提取首个 OpenFGA 预共享密钥，支持多密钥轮换配置。"""
+    raw = os.environ.get("OPENFGA_PRESHARED_KEYS", "")
+    return raw.split(",")[0].strip() if raw else ""
+
+
 @lru_cache(maxsize=1)
 def get_live_openfga_client() -> OpenFGAAuthzClient:
     api_url = os.environ.get("OPENFGA_API_URL", "http://127.0.0.1:8082")
     store_id = os.environ.get("OPENFGA_STORE_ID", "")
     model_id = os.environ.get("OPENFGA_MODEL_ID", "")
-    preshared_key = os.environ.get("OPENFGA_PRESHARED_KEYS", "")
+    preshared_key = parse_openfga_preshared_key()
     if not (store_id and model_id and preshared_key):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -162,7 +168,10 @@ async def get_live_m2m_credential(
                 tenant_id=spec["tenant_id"],
                 allowed_source_systems=frozenset(spec["allowed_source_systems"]),
                 allowed_project_ids=frozenset(spec["allowed_project_ids"]),
-                allowed_actions=frozenset(spec.get("allowed_actions", ["upsert", "delete", "acl"])),
+                allowed_actions=frozenset(
+                    "update_acl" if a == "acl" else a
+                    for a in spec.get("allowed_actions", ["upsert", "delete", "update_acl"])
+                ),
                 max_authority_tier=AuthorityTier.from_str(spec.get("max_authority_tier", "reference")),
                 allowed_storage_prefixes=tuple(spec.get("allowed_storage_prefixes", ())),
             )
@@ -189,7 +198,7 @@ async def get_live_m2m_credential(
                     tenant_id=str(row["tenant_id"]),
                     allowed_source_systems=frozenset(row["allowed_source_systems"] or []),
                     allowed_project_ids=frozenset(row["allowed_project_ids"] or []),
-                    allowed_actions=frozenset(["upsert", "delete", "acl"]),
+                    allowed_actions=frozenset(["upsert", "delete", "update_acl"]),
                     max_authority_tier=AuthorityTier.from_str(str(row["max_authority_tier"] or "reference")),
                     allowed_storage_prefixes=(),
                 )

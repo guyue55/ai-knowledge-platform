@@ -113,17 +113,20 @@ export function KnowledgeImportModal({
     }
   }, [storageKey]);
 
-  // 弹窗打开时优先跟随左侧当前选中的知识库（仅在无正文草稿时覆盖，防止误导或破坏已填草稿）
+  // 弹窗打开时优先跟随左侧当前选中的知识库（仅在无正文草稿且无待上传/失败文件时覆盖，防止误导或破坏已选队列目标）
   useEffect(() => {
     const justOpened = open && !wasOpenRef.current;
     wasOpenRef.current = open;
     if (hydratedKey !== storageKey) return;
-    if (justOpened && initialProjectId && !title.trim() && !content.trim()) {
+    const hasActiveFiles = files.some(
+      (f) => f.status === 'pending' || f.status === 'uploading' || f.status === 'error',
+    );
+    if (justOpened && initialProjectId && !title.trim() && !content.trim() && !hasActiveFiles) {
       setProjectId(initialProjectId);
     } else if (!projectId && initialProjectId) {
       setProjectId(initialProjectId);
     }
-  }, [open, hydratedKey, storageKey, initialProjectId, projectId, title, content]);
+  }, [open, hydratedKey, storageKey, initialProjectId, projectId, title, content, files]);
 
   useEffect(() => {
     if (!draft) return;

@@ -172,6 +172,56 @@ class OpenFGAAuthzClient:
             payload["writes"] = {"tuple_keys": writes}
         await self._post(f"/stores/{self._store_id}/write", payload)
 
+    async def sync_document_tuples(
+        self,
+        *,
+        document_id: str,
+        project_id: str,
+        folder_id: str | None,
+    ) -> None:
+        """按 OpenFGA 实际关系与目标容器幂等对账（清理所有过期 project/folder 关系并补齐目标关系）。"""
+        obj = f"document:{document_id}"
+        desired_list = [
+            {"user": f"project:{project_id}", "relation": "project", "object": obj}
+        ]
+        if folder_id:
+            desired_list.append(
+                {"user": f"folder:{folder_id}", "relation": "folder", "object": obj}
+            )
+        desired_set = {(t["user"], t["relation"], t["object"]) for t in desired_list}
+
+        existing_tuples: list[dict[str, str]] = []
+        for rel in ("project", "folder"):
+            data = await self._post(
+                f"/stores/{self._store_id}/read",
+                {
+                    "tuple_key": {"relation": rel, "object": obj},
+                    "consistency": "HIGHER_CONSISTENCY",
+                },
+            )
+            for entry in data.get("tuples", []):
+                key = entry.get("key") or {}
+                if key.get("user") and key.get("relation") and key.get("object"):
+                    existing_tuples.append(
+                        {
+                            "user": str(key["user"]),
+                            "relation": str(key["relation"]),
+                            "object": str(key["object"]),
+                        }
+                    )
+
+        existing_set = {(t["user"], t["relation"], t["object"]) for t in existing_tuples}
+        deletes = [t for t in existing_tuples if (t["user"], t["relation"], t["object"]) not in desired_set]
+        writes = [t for t in desired_list if (t["user"], t["relation"], t["object"]) not in existing_set]
+        if not deletes and not writes:
+            return
+        payload: dict[str, object] = {"authorization_model_id": self._model_id}
+        if deletes:
+            payload["deletes"] = {"tuple_keys": deletes, "on_missing": "ignore"}
+        if writes:
+            payload["writes"] = {"tuple_keys": writes, "on_duplicate": "ignore"}
+        await self._post(f"/stores/{self._store_id}/write", payload)
+
     async def write_project_tenant(self, project_id: str, tenant_id: str) -> None:
         """确保持久化项目归属到指定空间，不授予普通成员可见权限。"""
         key = {"user": f"tenant:{tenant_id}", "relation": "tenant", "object": f"project:{project_id}"}

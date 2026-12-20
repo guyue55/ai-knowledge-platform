@@ -295,13 +295,21 @@ async def update_ingested_acl(
                 allowed_project_ids=credential.allowed_project_ids,
             )
             if live_fga is not None:
-                await live_fga.replace_document_tuples(
-                    document_id=res["document_id"],
-                    old_project_id=res["old_project_id"],
-                    old_folder_id=res["old_folder_id"],
-                    new_project_id=body.project_id,
-                    new_folder_id=body.folder_id,
-                )
+                # 使用基于 OpenFGA 实际关系回读的幂等对账，确保失败重试不会因 PG 已更新而短路
+                if hasattr(live_fga, "sync_document_tuples"):
+                    await live_fga.sync_document_tuples(
+                        document_id=res["document_id"],
+                        project_id=body.project_id,
+                        folder_id=body.folder_id,
+                    )
+                else:
+                    await live_fga.replace_document_tuples(
+                        document_id=res["document_id"],
+                        old_project_id=res["old_project_id"],
+                        old_folder_id=res["old_folder_id"],
+                        new_project_id=body.project_id,
+                        new_folder_id=body.folder_id,
+                    )
             return res
         return svc.update_acl(
             credential,

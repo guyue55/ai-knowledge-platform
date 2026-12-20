@@ -40,7 +40,7 @@ def ensure_realm(client: httpx.Client, headers: dict[str, str]) -> None:
         "displayName": "AI知识库",
         "loginTheme": "ai-kb",
         "internationalizationEnabled": True,
-        "supportedLocales": ["zh-CN", "en"],
+        "supportedLocales": ["zh-CN"],
         "defaultLocale": "zh-CN",
     }
     r = client.get(f"/admin/realms/{REALM}", headers=headers)

@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-20
+
+### 安全与一致性加固
+- **审核发布竞态闭合**：`approve_review` 与 `reject_review` 锁外执行 OpenFGA 鉴权、事务内对 `KnowledgeReview` 与 `Document` 加 `FOR UPDATE` 行锁，锁定终态（`approved ↔ rejected` 返回 `409`），拦截已删除/失活候选审批并防止误替代有效旧文档。
+- **审核列表前置过滤与仅目录权限修复**：`list_reviews` 改用 `or_()` 动态组合容器条件（修复仅目录权限 `500 TypeError`），在 `LIMIT 50` 前先按可见容器与 `review_status` 过滤；`ReviewPage` 切换状态时透传后端筛选。
+- **权限与撤权全入口收口**：Web 详情与 MCP 直读补齐 `pending`/`rejected` 当前候选版本审核门禁；历史回答任一引用失效即整条遮蔽；问答续问传 `session_id` 时由服务端按当下 OpenFGA 权限重建并过滤 `history`。
+- **外部入库与数据一致性**：M2M `upsert` 禁止静默跨项目改写归属，`update_acl` 与 `delete` 校验源项目权限；同步入库对齐异步 Worker 的 `distill` 标题与 `provenance` 脱敏；跨库移动改为先 DB 后 OpenFGA（失败自动回滚）；成员移除同步撤销直授目录关系；统一 Web/MCP 活跃统计口径与独立 `COUNT(*)`；向量重建限定活跃当前版本并按 `rowcount` 计数。
+- **生产部署与运维加固**：`docker-compose.prod.yml` 补齐 `RUSTFS_*`、`KEYCLOAK_*`、`MODEL_CONFIG_ENCRYPTION_KEY`、`agentgateway` 生产配置挂载与 `depends_on: rustfs`；新增 `scripts/gen-prod-env.sh`（修复 macOS UTF-8 变量展开）；`api`/`web` Dockerfile 增加 `HEALTHCHECK`；`backup-and-restore-drill.sh` 使用随机临时库名并导出附属库。
+
 ## [0.1.3] - 2026-12-20
 
 ### 优化与修复

@@ -68,7 +68,7 @@ from api.runtime import (
     require_verified_user,
 )
 
-app = FastAPI(title="AI知识库 API", version="0.1.3")
+app = FastAPI(title="AI知识库 API", version="0.1.4")
 app.include_router(ingest_router)
 app.include_router(feedback_router)
 app.include_router(qa_router)

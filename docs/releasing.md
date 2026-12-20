@@ -4,7 +4,7 @@
 
 ## 一、需要保持版本一致的目标（脚本自动强校验）
 
-`scripts/check-version-sync.py` 已作为 CI 与 Release 的统一门禁，自动校验以下 **13 处**版本目标及 `CHANGELOG.md` 章节：
+`scripts/check-version-sync.py` 已作为 CI 与 Release 的统一门禁，自动校验以下 **15 处**版本目标及 `CHANGELOG.md` 章节：
 
 1. **5 处核心声明**：
    - `services/api/pyproject.toml`（`[project].version`）
@@ -17,7 +17,9 @@
    - `services/ingestion/uv.lock`（`ingestion-worker`、`shared-py`）
 3. **文档门户 `site/index.html` 的 4 处版本引用**：
    - `Release vX.Y.Z` 徽章、Release 下载链接、`ghcr.io/.../api:X.Y.Z`、`ghcr.io/.../web:X.Y.Z`
-4. **发版日志（传 `--tag` 时强校验）**：
+4. **Agent Skill `skills/ai-knowledge-platform/SKILL.md` 的 2 处版本引用**：
+   - frontmatter `metadata.version`、部署示例 `APP_VERSION=X.Y.Z`
+5. **发版日志（传 `--tag` 时强校验）**：
    - [CHANGELOG.md](../CHANGELOG.md) 必须包含非空的 `## [X.Y.Z]` 章节。
 
 校验命令：

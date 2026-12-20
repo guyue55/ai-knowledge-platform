@@ -75,6 +75,19 @@ def collect_versions() -> dict[str, str]:
             )
         versions[f"{site_rel}:{label}"] = next(iter(matches))
 
+    skill_rel = "skills/ai-knowledge-platform/SKILL.md"
+    skill_text = (ROOT / skill_rel).read_text(encoding="utf-8")
+    for label, pattern in (
+        ("metadata-version", r'^\s*version:\s*"([^"]+)"'),
+        ("app-version-env", r"APP_VERSION=([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)"),
+    ):
+        matches = set(re.findall(pattern, skill_text, re.MULTILINE))
+        if len(matches) != 1:
+            raise SystemExit(
+                f"{skill_rel} 的 {label} 版本匹配异常（预期恰好 1 个值，实际: {sorted(matches)}）"
+            )
+        versions[f"{skill_rel}:{label}"] = next(iter(matches))
+
     return versions
 
 

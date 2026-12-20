@@ -23,6 +23,7 @@ export function ReviewPage({ token }: { token: string | undefined }) {
     setLoadStatus('loading');
     setNextCursor(null);
     setHasMore(false);
+    setLoadingMore(false);
     const query = filter === 'all' ? '' : `?review_status=${encodeURIComponent(filter)}`;
     void apiJson<{ items: ReviewItem[]; next_cursor?: string | null; has_more?: boolean }>(
       `/api/v1/reviews${query}`,

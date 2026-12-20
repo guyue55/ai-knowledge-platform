@@ -254,6 +254,15 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                 return _FakeQaResult()
             if "FROM public.chat_sessions" in sql:
                 return _FakeQaResult(owner=("cs_1",))
+            if "FROM public.documents d" in sql:
+                ids = list((params or {}).get("ids") or [])
+                return _FakeQaResult(
+                    rows=[
+                        (doc_id,)
+                        for doc_id in ids
+                        if doc_id != "doc_deleted"
+                    ]
+                )
             now = datetime.now(UTC)
             return _FakeQaResult(
                 rows=[
@@ -284,12 +293,20 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                         "trace_id": "tr_3",
                         "created_at": now,
                     },
+                    {
+                        "id": "m4",
+                        "role": "assistant",
+                        "content": "已下线文档正文",
+                        "citations": [{"document_id": "doc_deleted", "snippet": "old"}],
+                        "trace_id": "tr_4",
+                        "created_at": now,
+                    },
                 ]
             )
 
     class _FakeQaFGA:
         async def batch_check_documents(self, user_id: str, document_ids: list[str]) -> set[str]:
-            return {d for d in document_ids if d == "doc_ok"}
+            return {d for d in document_ids if d in ("doc_ok", "doc_deleted")}
 
     class _FakeQaRepo:
         _session_factory = _FakeSessionFactory(_FakeQaSession())
@@ -315,3 +332,7 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
     assert [c["document_id"] for c in msgs[1]["citations"]] == ["doc_ok"]
     assert msgs[2]["redacted"] is False
     assert msgs[2]["content"] == "全授权正文"
+    # OpenFGA 仍允许但文档已下线/未发布时也必须整条遮蔽
+    assert msgs[3]["redacted"] is True
+    assert msgs[3]["citations"] == []
+    assert "已下线文档正文" not in msgs[3]["content"]

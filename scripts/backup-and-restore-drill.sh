@@ -20,11 +20,14 @@ PG_USER="${PG_USER:-postgres}"
 START_EPOCH="$(date +%s)"
 
 cleanup() {
-  docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
-    psql -U "$PG_USER" -d postgres -v ON_ERROR_STOP=1 \
-    -c "DROP DATABASE IF EXISTS ${DRILL_DB} WITH (FORCE);" >/dev/null 2>&1 || true
+  for db_name in "$DRILL_DB" "openfga_db_drill_${RUN_ID}" "keycloak_db_drill_${RUN_ID}"; do
+    docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
+      psql -U "$PG_USER" -d postgres -v ON_ERROR_STOP=1 \
+      -c "DROP DATABASE IF EXISTS ${db_name} WITH (FORCE);" >/dev/null 2>&1 || true
+  done
   rm -f "$DUMP_FILE" "$RESTORED_DUMP"
   rm -f "/tmp/openfga_db_backup_${RUN_ID}.sql.gz" "/tmp/keycloak_db_backup_${RUN_ID}.sql.gz"
+  rm -f "/tmp/openfga_db_restored_${RUN_ID}.sql.gz" "/tmp/keycloak_db_restored_${RUN_ID}.sql.gz"
 }
 trap cleanup EXIT
 
@@ -114,7 +117,8 @@ pathlib.Path(dst_path).write_bytes(fetched_main)
 for aux_db in ("openfga_db", "keycloak_db"):
     aux_file = pathlib.Path(f"/tmp/{aux_db}_backup_{ts}.sql.gz")
     if aux_file.exists():
-        upload_and_verify(aux_file, f"drills/{ts}/{aux_db}_backup.sql.gz")
+        aux_fetched = upload_and_verify(aux_file, f"drills/{ts}/{aux_db}_backup.sql.gz")
+        pathlib.Path(f"/tmp/{aux_db}_restored_{ts}.sql.gz").write_bytes(aux_fetched)
 PY
 
 echo "=== 3. 使用 RustFS 拉回快照在独立临时库 ${DRILL_DB} 执行真实回档 ==="
@@ -138,6 +142,29 @@ if [[ "$SRC_COUNTS" != "$DST_COUNTS" ]]; then
   echo "DRILL_FAILED: source and restored row counts mismatch" >&2
   exit 1
 fi
+
+for aux_db in openfga_db keycloak_db; do
+  aux_restored="/tmp/${aux_db}_restored_${RUN_ID}.sql.gz"
+  if [[ -f "$aux_restored" ]]; then
+    aux_drill_db="${aux_db}_drill_${RUN_ID}"
+    echo "=== 5. 使用 RustFS 拉回快照在独立临时库 ${aux_drill_db} 执行真实回档 ==="
+    docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
+      psql -U "$PG_USER" -d postgres -v ON_ERROR_STOP=1 \
+      -c "DROP DATABASE IF EXISTS ${aux_drill_db} WITH (FORCE);" \
+      -c "CREATE DATABASE ${aux_drill_db};" >/dev/null
+    gunzip -c "$aux_restored" | docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
+      psql -U "$PG_USER" -d "${aux_drill_db}" -v ON_ERROR_STOP=1 >/dev/null
+    AUX_SRC_TABLES="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
+      psql -U "$PG_USER" -d "$aux_db" -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';")"
+    AUX_DST_TABLES="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
+      psql -U "$PG_USER" -d "${aux_drill_db}" -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';")"
+    echo "AUX_DRILL=${aux_db} SOURCE_TABLES=${AUX_SRC_TABLES} RESTORED_TABLES=${AUX_DST_TABLES}"
+    if [[ "$AUX_SRC_TABLES" != "$AUX_DST_TABLES" ]]; then
+      echo "DRILL_FAILED: ${aux_db} table count mismatch" >&2
+      exit 1
+    fi
+  fi
+done
 
 END_EPOCH="$(date +%s)"
 RTO_SECONDS="$((END_EPOCH - START_EPOCH))"

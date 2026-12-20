@@ -145,13 +145,43 @@ async def _retrieve_authorized(
     return outcome
 
 
+async def _filter_published_documents(
+    sf: Any,
+    tenant_id: str,
+    doc_ids: list[str],
+) -> set[str]:
+    """返回仍处于 active 且当前版本未被 pending/rejected 审核拦截的文档 ID 集合（与 Web/MCP 发布规则一致）。"""
+    if sf is None or not doc_ids:
+        return set(doc_ids)
+    async with tenant_transaction(sf, tenant_id) as session:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT d.id FROM public.documents d "
+                    "WHERE d.tenant_id = :t "
+                    "  AND d.id = ANY(CAST(:ids AS text[])) "
+                    "  AND d.status = 'active' "
+                    "  AND NOT EXISTS ("
+                    "    SELECT 1 FROM public.knowledge_reviews kr "
+                    "    WHERE kr.tenant_id = d.tenant_id "
+                    "      AND kr.document_id = d.id "
+                    "      AND kr.status IN ('pending', 'rejected') "
+                    "      AND kr.candidate_generation = d.current_version"
+                    "  )"
+                ),
+                {"t": tenant_id, "ids": doc_ids},
+            )
+        ).all()
+    return {str(r[0]) for r in rows}
+
+
 async def _load_authorized_history(
     sf: Any,
     user: QAUser,
     fga: OpenFGAAuthzClient,
     session_id: str,
 ) -> list[dict[str, str]]:
-    """从服务端会话记录重建最近对话历史，并按当前 OpenFGA 权限过滤掉任一来源失效的助手回答。"""
+    """从服务端会话记录重建最近对话历史，并按当前 OpenFGA 权限与文档发布状态过滤失效回答。"""
     if sf is None:
         return []
     async with tenant_transaction(sf, user.tenant_id) as session:
@@ -184,13 +214,16 @@ async def _load_authorized_history(
         }
     )
     allowed_docs = await fga.batch_check_documents(user.user_id, doc_ids) if doc_ids else set()
+    published_docs = await _filter_published_documents(sf, user.tenant_id, sorted(allowed_docs))
     safe_history: list[dict[str, str]] = []
     for r in rows:
         role = str(r["role"])
         if role == "assistant":
             raw_cits = [c for c in (r["citations"] or []) if isinstance(c, dict)]
-            if raw_cits and any(str(c.get("document_id", "")) not in allowed_docs for c in raw_cits):
-                # 只要任一引用来源已撤权，整轮历史不进入模型上下文
+            if raw_cits and any(
+                str(c.get("document_id", "")) not in published_docs for c in raw_cits
+            ):
+                # 只要任一引用来源已撤权或下线/未发布，整轮历史不进入模型上下文
                 continue
         safe_history.append({"role": role, "content": str(r["content"])})
     return safe_history
@@ -564,17 +597,18 @@ async def list_chat_messages(
         }
     )
     allowed_docs = await fga.batch_check_documents(user.user_id, all_doc_ids) if all_doc_ids else set()
+    valid_docs = await _filter_published_documents(sf, user.tenant_id, sorted(allowed_docs))
 
     messages: list[dict[str, Any]] = []
     for r in rows:
         role = str(r["role"])
         raw_cits = [c for c in (r["citations"] or []) if isinstance(c, dict)]
         if role == "assistant" and raw_cits:
-            visible_cits = [c for c in raw_cits if str(c.get("document_id", "")) in allowed_docs]
-            # 任一引用文档被撤权即整条遮蔽，避免剩余正文间接泄露已撤权来源信息
+            visible_cits = [c for c in raw_cits if str(c.get("document_id", "")) in valid_docs]
+            # 任一引用文档被撤权或已下线/未发布即整条遮蔽，避免剩余正文间接泄露失效来源信息
             redacted = len(visible_cits) < len(raw_cits)
             content = (
-                "该历史回答引用的知识文档当前无访问权限，内容已隐藏。"
+                "该历史回答引用的知识文档当前无访问权限或已下线，内容已隐藏。"
                 if redacted
                 else str(r["content"])
             )

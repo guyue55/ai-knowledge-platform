@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AI知识库 API",
-    "version": "0.1.6"
+    "version": "0.1.7"
   },
   "paths": {
     "/api/v1/ingest": {
@@ -2872,7 +2872,7 @@
     "/api/v1/ready": {
       "get": {
         "summary": "Ready",
-        "description": "依赖就绪检查（Readiness）：核对数据库连通性、迁移版本及 OpenFGA store 可达性。",
+        "description": "依赖就绪检查（Readiness）：强校验必需配置、期望迁移版本及锁定的 OpenFGA store/model 可达性。",
         "operationId": "ready_api_v1_ready_get",
         "responses": {
           "200": {

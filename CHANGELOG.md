@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-20
+
+### 一致性、权限对账与体验修复
+- **OpenFGA 幂等写入与 ACL 迁移重试对账**：`write_document_tuples` 启用 `on_duplicate: "ignore"`，消除正常增量更新重复写入报错；新增 `sync_document_tuples`（`HIGHER_CONSISTENCY` 回读 + 清理过期关系 + 补齐目标关系）消除失败重试假成功；统一 `runtime.py`、`credentials.py`、`ingest/service.py` 默认与校验动作名为 `update_acl`（兼容历史 `"acl"` 凭据）。
+- **引用来源统一强校验**：`_filter_published_documents` 补 `d.superseded_by IS NULL`（与 RAG 召回一致）；`_load_chunk_versions` 改为返回 `(document_id, document_version)`，新旧引用只要带 `chunk_id` 均核对切片归属、生效状态与当前版本（无法确定或跨文档伪造一律 fail-closed）。
+- **导入弹窗草稿与目标知识库保护**：`KnowledgeImportModal` 打开时无正文草稿且无待处理文件（`pending`/`uploading`/`error`）则默认跟随左侧选中知识库，并去掉空 `projectId` 伪草稿持久化；存在待上传/失败文件时保留原目标知识库。
+- **`/api/v1/ready` 与评测门禁收紧**：复用共享 `parse_openfga_preshared_key()`，缺 `DATABASE_URL` 或 OpenFGA 任一项配置（含 PSK）、迁移滞后或 `store`/`model` 不可达均返回 `503 degraded`；`run_seed_evals.py` 支持令牌注入，缺标注或全拒答不再误印通过。
+- **AI 问答台与看板体验优化**：将 3 处回答生成 `max_tokens` 从 `800` 提至 `2048`；流式生成期间隐藏底部操作栏与重复进度文案；右侧「原文溯源证据」改用 `<SimpleMarkdown>` 渲染；统计看板补充 `Top 15` 提示；`deferred-heavy-items.md` 与 `AGENTS.md` 建立暂缓项及试点待办统一入口。
+
 ## [0.1.6] - 2026-12-20
 
 ### 一致性、就绪探测与灾备加固

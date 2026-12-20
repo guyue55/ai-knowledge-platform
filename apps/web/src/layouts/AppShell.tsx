@@ -137,8 +137,14 @@ export function AppShell() {
   useEffect(() => {
     const onUnauthorized = () => setSessionExpired(true);
     window.addEventListener('ai-kb:unauthorized', onUnauthorized);
-    return () => window.removeEventListener('ai-kb:unauthorized', onUnauthorized);
-  }, []);
+    const offExpired = auth.events.addAccessTokenExpired(onUnauthorized);
+    const offRenewErr = auth.events.addSilentRenewError(onUnauthorized);
+    return () => {
+      window.removeEventListener('ai-kb:unauthorized', onUnauthorized);
+      offExpired();
+      offRenewErr();
+    };
+  }, [auth.events]);
 
   useEffect(() => {
     if (!token) return;

@@ -101,6 +101,9 @@ def test_qa_sse_stream_emits_meta_delta_done_and_refusal(monkeypatch) -> None:
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/event-stream")
     body = resp.text
+    assert "event: status" in body
+    assert '"stage": "retrieving"' in body
+    assert '"stage": "generating"' in body
     assert "event: meta" in body
     assert "event: delta" in body
     assert "event: done" in body
@@ -110,6 +113,7 @@ def test_qa_sse_stream_emits_meta_delta_done_and_refusal(monkeypatch) -> None:
     app.dependency_overrides[get_openfga_client] = lambda: _FakeFGA(allowed_docs=set())
     refusal = client.post("/api/v1/qa/stream", json={"question": "任意问题"})
     assert refusal.status_code == 200
+    assert '"stage": "refused"' in refusal.text
     assert '"refused": true' in refusal.text
     assert "policy-refusal" in refusal.text
 

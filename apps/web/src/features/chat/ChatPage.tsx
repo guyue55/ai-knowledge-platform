@@ -5,8 +5,10 @@ import {
   BookmarkPlus,
   BookOpen,
   Check,
+  ChevronDown,
   Copy,
   ExternalLink,
+  Loader2,
   RefreshCw,
   RotateCcw,
   Send,
@@ -14,11 +16,17 @@ import {
   Square,
   ThumbsDown,
   ThumbsUp,
+  Trash2,
   X,
 } from 'lucide-react';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
 import { apiJson, streamQA, type Citation, type ProjectItem, type QAResponse } from '../../api/client';
 import { SimpleMarkdown } from '../../components/ui/SimpleMarkdown';
+
+interface ChatStep {
+  stage: string;
+  label: string;
+}
 
 interface ChatTurn {
   id: string;
@@ -26,6 +34,8 @@ interface ChatTurn {
   content: string;
   qa?: QAResponse;
   feedback?: string;
+  steps?: ChatStep[];
+  elapsedMs?: number;
 }
 
 const STARTER_PROMPTS: { text: string; tag?: string }[] = [
@@ -73,6 +83,7 @@ export function ChatPage({
   const [error, setError] = useState<string | null>(null);
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -190,8 +201,18 @@ export function ChatPage({
 
     const userTurn: ChatTurn = { id: `u_${Date.now()}`, role: 'user', content: q };
     const assistantId = `a_${Date.now()}`;
+    const startedAt = Date.now();
     const history = turns.slice(-4).map((t) => ({ role: t.role, content: t.content }));
-    setTurns((prev) => [...prev, userTurn, { id: assistantId, role: 'assistant', content: '' }]);
+    setTurns((prev) => [
+      ...prev,
+      userTurn,
+      {
+        id: assistantId,
+        role: 'assistant',
+        content: '',
+        steps: [{ stage: 'preparing', label: '正在准备检索授权知识库…' }],
+      },
+    ]);
     setLoading(true);
 
     const controller = new AbortController();
@@ -226,6 +247,18 @@ export function ChatPage({
         { question: q, top_k: 5, ...(projectId ? { project_id: projectId } : {}), history },
         token,
         {
+          onStatus: (status) => {
+            setTurns((prev) =>
+              prev.map((t) => {
+                if (t.id !== assistantId) return t;
+                const existing = (t.steps ?? []).filter((s) => s.stage !== 'preparing');
+                if (existing.some((s) => s.stage === status.stage && s.label === status.label)) {
+                  return t;
+                }
+                return { ...t, steps: [...existing, { stage: status.stage, label: status.label }] };
+              }),
+            );
+          },
           onMeta: (meta) => {
             latestMeta = { trace_id: meta.trace_id, citations: meta.citations };
             setTurns((prev) =>
@@ -254,10 +287,15 @@ export function ChatPage({
             );
           },
           onDone: (done) => {
+            const elapsedMs = Date.now() - startedAt;
             setTurns((prev) =>
               prev.map((t) =>
                 t.id === assistantId && t.qa
-                  ? { ...t, qa: { ...t.qa, model_used: done.model_used, refused: done.refused } }
+                  ? {
+                      ...t,
+                      elapsedMs,
+                      qa: { ...t.qa, model_used: done.model_used, refused: done.refused },
+                    }
                   : t
               )
             );
@@ -321,7 +359,7 @@ export function ChatPage({
                   aria-label="切换历史会话"
                   value={activeSessionId}
                   onChange={(e) => void selectSession(e.target.value)}
-                  className="h-8 w-[180px] truncate whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-600"
+                  className="h-8 w-[184px] truncate whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
                 >
                   <option value="">新对话</option>
                   {sessions.map((s) => (
@@ -330,28 +368,6 @@ export function ChatPage({
                     </option>
                   ))}
                 </select>
-                {activeSessionId && (
-                  <button
-                    type="button"
-                    title="删除当前会话"
-                    disabled={loading}
-                    onClick={() => {
-                      const targetId = activeSessionId;
-                      if (!window.confirm('确认删除当前历史会话及其全部消息吗？')) return;
-                      void apiJson(`/api/v1/qa/sessions/${encodeURIComponent(targetId)}`, token, {
-                        method: 'DELETE',
-                      }).then(() => {
-                        setSessions((prev) => prev.filter((s) => s.id !== targetId));
-                        setActiveSessionId('');
-                        setTurns([]);
-                        setActiveCitation(null);
-                      }).catch(() => setError('删除会话失败。'));
-                    }}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
               </div>
             )}
             {token && projects.length > 0 && (
@@ -359,7 +375,7 @@ export function ChatPage({
                 aria-label="问答知识库范围"
                 value={projectId}
                 onChange={(e) => setProjectId(e.target.value)}
-                className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+                className="h-8 w-[152px] truncate whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
               >
                 <option value="">全部可见知识库</option>
                 {projects.map((p) => (
@@ -381,10 +397,33 @@ export function ChatPage({
                     // ignore
                   }
                 }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-xs text-slate-600 hover:bg-slate-50"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-600 hover:bg-slate-50"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 清空对话
+              </button>
+            )}
+            {token && activeSessionId && (
+              <button
+                type="button"
+                aria-label="删除当前会话"
+                title="删除当前会话"
+                disabled={loading}
+                onClick={() => {
+                  const targetId = activeSessionId;
+                  if (!window.confirm('确认删除当前历史会话及其全部消息吗？')) return;
+                  void apiJson(`/api/v1/qa/sessions/${encodeURIComponent(targetId)}`, token, {
+                    method: 'DELETE',
+                  }).then(() => {
+                    setSessions((prev) => prev.filter((s) => s.id !== targetId));
+                    setActiveSessionId('');
+                    setTurns([]);
+                    setActiveCitation(null);
+                  }).catch(() => setError('删除会话失败。'));
+                }}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
@@ -454,6 +493,43 @@ export function ChatPage({
                       : 'border-slate-200 bg-slate-50/70 text-slate-800'
                   }`}
                 >
+                  {t.steps && t.steps.length > 0 && (() => {
+                    const isStreamingTurn = loading && !t.elapsedMs && !t.qa?.model_used?.startsWith('policy') && t.id === turns[turns.length - 1]?.id;
+                    const isOpen = expandedSteps[t.id] ?? isStreamingTurn;
+                    const lastStep = t.steps[t.steps.length - 1];
+                    const summaryText = isStreamingTurn
+                      ? lastStep.label
+                      : `${t.qa?.refused ? '已完成检索 · 安全拒答' : `已完成检索 · 命中 ${t.qa?.citations.length ?? 0} 条依据`}${
+                          typeof t.elapsedMs === 'number' ? ` · ${(t.elapsedMs / 1000).toFixed(1)}s` : ''
+                        }`;
+                    return (
+                      <div className="mb-2.5 rounded-lg border border-slate-200/70 bg-white/70 px-2.5 py-1.5 text-[11px] text-slate-600">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedSteps((prev) => ({ ...prev, [t.id]: !isOpen }))}
+                          className="flex w-full items-center justify-between gap-2 text-left"
+                        >
+                          <span className="inline-flex min-w-0 items-center gap-1.5">
+                            {isStreamingTurn ? (
+                              <Loader2 className="h-3 w-3 shrink-0 animate-spin text-indigo-500" />
+                            ) : (
+                              <Check className="h-3 w-3 shrink-0 text-emerald-600" />
+                            )}
+                            <span className="truncate font-medium">{summaryText}</span>
+                          </span>
+                          <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                        </button>
+                        {isOpen && (
+                          <ol className="mt-1.5 space-y-1 border-t border-slate-100 pt-1.5 pl-4 list-decimal text-[11px] text-slate-500">
+                            {t.steps.map((step, i) => (
+                              <li key={`${step.stage}-${i}`}>{step.label}</li>
+                            ))}
+                          </ol>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {t.qa?.refused && (
                     <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
                       <AlertTriangle className="h-3.5 w-3.5" />
@@ -463,7 +539,7 @@ export function ChatPage({
 
                   <div className="leading-relaxed">
                     <SimpleMarkdown
-                      content={t.content || (loading ? '正在检索与生成…' : '')}
+                      content={t.content}
                       onCitationClick={(idx) => {
                         const target = t.qa?.citations[idx];
                         if (target) setActiveCitation(target);

@@ -207,13 +207,26 @@ async def stream_knowledge(
     repo: PgRepoDep,
     fga: OpenFGADep,
 ) -> StreamingResponse:
-    """AG-UI 兼容 SSE 流式问答：先下发授权引用元数据，再逐分片流式推送回答，最后发 done。"""
+    """AG-UI 兼容 SSE 流式问答：先下发真实检索阶段 status，再推授权引用 meta、增量 delta 与 done。"""
     trace_id = f"tr_{uuid.uuid4().hex[:12]}"
-    outcome = await _retrieve_authorized(body=body, user=user, repo=repo, fga=fga)
 
     async def event_generator() -> AsyncIterator[str]:
+        yield _sse(
+            "status",
+            {"stage": "retrieving", "label": "正在检索授权知识库并执行权限校验…"},
+        )
+        outcome = await _retrieve_authorized(body=body, user=user, repo=repo, fga=fga)
         if outcome.should_refuse or not outcome.chunks:
             refusal_msg = "未检索到您有权限访问的充分依据，已拒绝编造回答。请确认权限或补充关键词后重试。"
+            yield _sse(
+                "status",
+                {
+                    "stage": "refused",
+                    "label": f"未命中充分依据（最高相关度 {outcome.top_score:.2f}），已安全拒答",
+                    "citation_count": 0,
+                    "top_score": outcome.top_score,
+                },
+            )
             yield _sse(
                 "meta",
                 {
@@ -238,6 +251,15 @@ async def stream_knowledge(
             }
             for c in outcome.chunks
         ]
+        yield _sse(
+            "status",
+            {
+                "stage": "generating",
+                "label": f"已命中 {len(citations)} 条授权依据（最高相关度 {outcome.top_score:.2f}），正在生成回答…",
+                "citation_count": len(citations),
+                "top_score": outcome.top_score,
+            },
+        )
         from api.domains.feedback.router import record_qa_trace
 
         await record_qa_trace(

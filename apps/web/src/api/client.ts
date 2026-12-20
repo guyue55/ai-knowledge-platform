@@ -117,6 +117,12 @@ export async function apiJson<T>(
 }
 
 export interface QAStreamCallbacks {
+  onStatus?: (status: {
+    stage: string;
+    label: string;
+    citation_count?: number;
+    top_score?: number;
+  }) => void;
   onMeta: (meta: {
     trace_id: string;
     refused: boolean;
@@ -175,7 +181,8 @@ export async function streamQA(
       }
       if (dataLines.length === 0) continue;
       const parsed = JSON.parse(dataLines.join('\n'));
-      if (eventName === 'meta') callbacks.onMeta(parsed);
+      if (eventName === 'status') callbacks.onStatus?.(parsed);
+      else if (eventName === 'meta') callbacks.onMeta(parsed);
       else if (eventName === 'delta') callbacks.onDelta(parsed.content || '');
       else if (eventName === 'done') callbacks.onDone(parsed);
     }

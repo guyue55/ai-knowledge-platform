@@ -90,6 +90,28 @@ class PgKnowledgeRepository:
                 next_gen = existing.generation + 1
                 doc_id = existing.document_id
             else:
+                # 首次写入前先检查首次删除墓碑，拦截晚到的旧入库事件
+                tomb_row = (
+                    await session.execute(
+                        text(
+                            "SELECT source_updated_at FROM public.ingest_tombstones "
+                            "WHERE tenant_id = :t AND source_system = :ss AND external_id = :eid"
+                        ),
+                        {"t": tenant_id, "ss": source_system, "eid": external_id},
+                    )
+                ).first()
+                if tomb_row is not None and source_updated_at <= tomb_row[0]:
+                    if existing_job_id:
+                        await session.execute(
+                            update(IngestJob)
+                            .where(IngestJob.id == existing_job_id, IngestJob.tenant_id == tenant_id)
+                            .values(status="skipped_stale", generation=0)
+                        )
+                    return {
+                        "status": "skipped_stale_deleted",
+                        "job_id": existing_job_id,
+                        "generation": 0,
+                    }
                 next_gen = 1
                 doc_id = f"doc_{uuid.uuid4().hex[:12]}"
 
@@ -459,7 +481,27 @@ class PgKnowledgeRepository:
                 )
             ).scalar_one_or_none()
             if existing is None:
-                return {"status": "deleted", "generation": 0}
+                # 持久化首次删除墓碑，防止先删后到的旧入库事件“复活”文档
+                await session.execute(
+                    text(
+                        "INSERT INTO public.ingest_tombstones "
+                        "  (id, tenant_id, source_system, external_id, source_updated_at, credential_id) "
+                        "VALUES (:id, :t, :ss, :eid, :ts, :cid) "
+                        "ON CONFLICT (tenant_id, source_system, external_id) DO UPDATE SET "
+                        "  source_updated_at = GREATEST(public.ingest_tombstones.source_updated_at, EXCLUDED.source_updated_at), "
+                        "  credential_id = EXCLUDED.credential_id, "
+                        "  deleted_at = NOW()"
+                    ),
+                    {
+                        "id": f"tmb_{uuid.uuid4().hex[:12]}",
+                        "t": tenant_id,
+                        "ss": source_system,
+                        "eid": external_id,
+                        "ts": source_updated_at,
+                        "cid": credential_id,
+                    },
+                )
+                return {"status": "deleted", "generation": 0, "tombstone": True}
             if source_updated_at < existing.source_updated_at:
                 return {"status": "skipped_stale", "generation": existing.generation}
             if allowed_project_ids is not None:

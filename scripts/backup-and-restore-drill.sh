@@ -6,8 +6,8 @@ umask 077
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$ROOT_DIR/infra/docker-compose.yml"
 ENV_FILE="$ROOT_DIR/infra/.env"
-DRILL_DB="app_db_drill_${TS}_$$"
 TS="$(date +%Y%m%d_%H%M%S)"
+DRILL_DB="app_db_drill_${TS}_$$"
 DUMP_FILE="/tmp/app_db_backup_${TS}.sql.gz"
 RESTORED_DUMP="/tmp/app_db_restored_${TS}.sql.gz"
 OBJECT_KEY="drills/app_db_backup_${TS}.sql.gz"
@@ -44,11 +44,11 @@ for aux_db in openfga_db keycloak_db; do
   fi
 done
 
-echo "=== 2. 上传快照至 RustFS backups 桶并拉回校验 SHA256 ==="
-python3 - "$ENV_FILE" "$DUMP_FILE" "$RESTORED_DUMP" "$OBJECT_KEY" <<'PY'
+echo "=== 2. 上传快照至 RustFS backups 桶并拉回校验 SHA256（含附属库） ==="
+python3 - "$ENV_FILE" "$DUMP_FILE" "$RESTORED_DUMP" "$OBJECT_KEY" "$TS" <<'PY'
 import datetime, hashlib, hmac, pathlib, sys, urllib.parse, urllib.request
 
-env_file, src_path, dst_path, key = sys.argv[1:5]
+env_file, src_path, dst_path, key, ts = sys.argv[1:6]
 kv = {}
 for line in pathlib.Path(env_file).read_text(encoding="utf-8").splitlines():
     line = line.strip()
@@ -86,7 +86,19 @@ def sign_request(method: str, path: str, payload: bytes) -> urllib.request.Reque
     req.add_header("Authorization", auth)
     return req
 
-raw = pathlib.Path(src_path).read_bytes()
+def upload_and_verify(local_file: pathlib.Path, obj_key: str) -> bytes:
+    raw = local_file.read_bytes()
+    obj_path = f"/{bucket}/{obj_key}"
+    with urllib.request.urlopen(sign_request("PUT", obj_path, raw), timeout=15) as resp:
+        assert resp.status in (200, 201), f"PUT failed: {resp.status}"
+    with urllib.request.urlopen(sign_request("GET", obj_path, b""), timeout=15) as resp:
+        fetched = resp.read()
+    assert hashlib.sha256(fetched).hexdigest() == hashlib.sha256(raw).hexdigest(), (
+        f"RustFS round-trip SHA256 mismatch for {obj_key}"
+    )
+    print(f"RUSTFS_BACKUP_VERIFIED: s3://{bucket}/{obj_key} bytes={len(fetched)}")
+    return fetched
+
 # 幂等确保 backups 桶存在（兼容旧卷）
 try:
     with urllib.request.urlopen(sign_request("PUT", f"/{bucket}", b""), timeout=10):
@@ -94,14 +106,14 @@ try:
 except urllib.error.HTTPError as exc:
     if exc.code not in (200, 409):
         raise
-obj_path = f"/{bucket}/{key}"
-with urllib.request.urlopen(sign_request("PUT", obj_path, raw), timeout=15) as resp:
-    assert resp.status in (200, 201), f"PUT failed: {resp.status}"
-with urllib.request.urlopen(sign_request("GET", obj_path, b""), timeout=15) as resp:
-    fetched = resp.read()
-assert hashlib.sha256(fetched).hexdigest() == hashlib.sha256(raw).hexdigest(), "RustFS round-trip SHA256 mismatch"
-pathlib.Path(dst_path).write_bytes(fetched)
-print(f"RUSTFS_BACKUP_VERIFIED: s3://{bucket}/{key} bytes={len(fetched)}")
+
+fetched_main = upload_and_verify(pathlib.Path(src_path), key)
+pathlib.Path(dst_path).write_bytes(fetched_main)
+
+for aux_db in ("openfga_db", "keycloak_db"):
+    aux_file = pathlib.Path(f"/tmp/{aux_db}_backup_{ts}.sql.gz")
+    if aux_file.exists():
+        upload_and_verify(aux_file, f"drills/{aux_db}_backup_{ts}.sql.gz")
 PY
 
 echo "=== 3. 使用 RustFS 拉回快照在独立临时库 ${DRILL_DB} 执行真实回档 ==="

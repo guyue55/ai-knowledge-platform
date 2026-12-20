@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AI知识库 API",
-    "version": "0.1.9"
+    "version": "0.1.10"
   },
   "paths": {
     "/api/v1/ingest": {

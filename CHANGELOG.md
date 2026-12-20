@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-21
+
+### AI 原生生态与供应链信任加固
+- **上下文入口与索引层**：新增薄壳 `CLAUDE.md`（`@AGENTS.md`）、`.github/copilot-instructions.md`、`site/llms.txt`（随 GitHub Pages 发布，线上 `HTTP 200`）；新增可复用的 `docs/standards/ai-native-github-repo-standard.md` 与 `docs/plans/ai-native-3-phase-blueprint.md`。
+- **双 Agent Skills 与极简 CLI**：新增纯查询只读 Skill `skills/ai-kb-query/SKILL.md`（`npx skills add --list` 实测双 Skill 识别）与零第三方重依赖 `scripts/aikb_cli.py`（`ready` / `projects` / `search` 输出统一 JSON）。
+- **MCP Registry 与供应链来源证明**：新增 `server.json`（基于官方 `2025-12-11` schema，`streamable-http`）；`.github/workflows/release.yml` 接入 `anchore/sbom-action@v0`（SPDX）+ `actions/attest-build-provenance@v1` + `actions/attest@v4` 无密钥来源证明；`scripts/check-version-sync.py` 扩展至 **17 处**强校验。
+
 ## [0.1.9] - 2026-12-21
 
 ### Agent Skill 与文档门户完善

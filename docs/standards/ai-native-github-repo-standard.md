@@ -143,7 +143,151 @@
 
 ---
 
-## 四、可直接复制的标准模板
+## 四、可直接复制的标准模板与构造规范
+
+### 0A. `README.md`（构造规范 + 标准骨架）
+
+- **遵循原则**：结合 `standard-readme` 与「认知漏斗」——从广到细（定位 → 安装/启动 → 用法 → 架构 → 贡献 → 许可）。
+- **克制徽章**：只放关键状态（CI、Release、License、`standard-readme`），避免「徽章墙」。
+- **视觉与 AI 友好**：带 `alt` 文本的**纯虚构脱敏截图** + 简洁 ASCII/Unicode 目录树 + 可直接复制运行的代码块（标明语言高亮）。
+
+````markdown
+# Project Name
+
+> 1–2 句话说清“是什么、解决什么问题、给谁用”。
+
+[![CI](https://github.com/<owner>/<repo>/actions/workflows/ci.yml/badge.svg)](https://github.com/<owner>/<repo>/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/<owner>/<repo>)](https://github.com/<owner>/<repo>/releases)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+
+## 目录
+- [核心特性](#核心特性)
+- [快速开始（Install & Usage）](#快速开始)
+- [AI Agent 一键使用（Skill / MCP）](#ai-agent-一键使用)
+- [目录结构](#目录结构)
+- [文档与接口](#文档与接口)
+- [贡献与许可](#贡献与许可)
+
+## 核心特性
+- 特性 1（面向结果，不堆术语）
+- 特性 2
+
+## 快速开始
+```bash
+cp .env.example .env
+# 填入必要占位符后启动
+just dev
+```
+
+## AI Agent 一键使用
+```bash
+npx -y skills@latest add <owner>/<repo> --list
+```
+- 技能直链：`https://raw.githubusercontent.com/<owner>/<repo>/main/skills/<skill-name>/SKILL.md`
+- 机器可读索引：`https://<owner>.github.io/<repo>/llms.txt`
+
+## 目录结构
+```text
+apps/       # 前端应用
+services/   # 后端服务
+docs/       # 规范与手册
+```
+
+## 文档与接口
+- 在线文档 / OpenAPI：`https://<owner>.github.io/<repo>/`
+- 安全上报：[SECURITY.md](./SECURITY.md) · 变更记录：[CHANGELOG.md](./CHANGELOG.md)
+
+## 贡献与许可
+详见 [CONTRIBUTING.md](./CONTRIBUTING.md)。本项目采用 [Apache-2.0](./LICENSE) 许可（见 [NOTICE](./NOTICE)）。
+````
+
+### 0B. `AGENTS.md`（构造规范 + 标准骨架）
+
+- **篇幅控制**：建议 **< 150 行**（简单仓库 20–50 行；规范技术上限 `32 KiB`，超长会稀释注意力、抬高 Token 成本并降低任务成功率）。
+- **核心原则**：**Command-First**（把构建/测试/检查命令放最前）；**不重复 `README.md`**；不写语言常识（如 Python 基础语法）；用子目录 `AGENTS.md` 就近覆盖；细则外链到 `docs/`。
+- **三类强制边界**：用 **`Never` / `Always` / `Ask first`** 明确红线。
+
+````markdown
+# Project Name
+
+1–2 句话说明仓库定位、核心技术栈与目录分工。
+
+## 常用命令（Command-First）
+- **安装依赖**：`uv sync --frozen` / `pnpm install --frozen-lockfile`
+- **运行全部测试**：`./scripts/verify-all.sh`
+- **单测定位**：`uv run pytest tests/unit/test_xxx.py`
+- **构建/类型检查**：`pnpm typecheck && pnpm build`
+
+## 边界与红线
+- **Never**：提交 `.env` 或真实密钥；绕过权限校验；直接修改生成物（如手改 `openapi.json`）。
+- **Always**：改动后跑对应测试与 `git diff --check`；诚实区分已实测与未验证项。
+- **Ask first**：新增第三方依赖、修改数据库 Schema/迁移、扩大权限范围、正式发版/部署。
+
+## 代码与提交约定
+- 提交格式：`type(scope): 中文说明`
+- 复用优先：先搜现有组件/工具函数再新增。
+- 细则索引：发版见 `docs/releasing.md`，暂缓项见 `docs/plans/deferred-heavy-items.md`。
+````
+
+### 0C. `CONTRIBUTING.md`（最小骨架）
+
+```markdown
+# 贡献指南
+
+1. **环境准备**：复制 `.env.example` 为 `.env`，安装依赖并运行 `pre-commit install`（如有）。
+2. **分支与提交**：从 `main` 拉取特性分支，提交格式 `type(scope): 中文说明`（推荐加 `-s` 启用 DCO）。
+3. **测试门禁**：PR 前运行 `./scripts/verify-all.sh` 并确认通过；新增逻辑须附对应测试。
+4. **AI 辅助贡献**：提交者须自行审阅与实测验证全部改动，确保无敏感信息或未经核验的幻觉断言。
+```
+
+### 0D. `SECURITY.md`（最小骨架）
+
+```markdown
+# 安全策略
+
+## 支持的版本
+仅对最新正式 Release 分支（如 `0.1.x`）提供安全修复。
+
+## 私密漏洞上报
+请**不要**在公开 Issue 中披露安全漏洞；请通过 GitHub **Private Vulnerability Reporting**（Security → Advisories）或联系 `security@example.com` 私密提交。我们将在 7 个工作日内确认并给出修复计划。
+```
+
+### 0E. `CHANGELOG.md`（Keep a Changelog 骨架）
+
+```markdown
+# 更新日志（Changelog）
+
+本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本（SemVer）](https://semver.org/lang/zh-CN/)。
+
+## [Unreleased]
+
+## [0.1.0] - YYYY-MM-DD
+### Added
+- 初始版本核心功能。
+### Changed
+- （如有行为/配置变更）
+### Fixed
+- （如有真实缺陷修复）
+```
+
+### 0F. `docs/adr/template.md`（MADR 最小骨架）
+
+```markdown
+# [编号] 标题（例如：采用 Repository Rulesets 替代旧版分支保护）
+
+- **状态**：Proposed | Accepted | Deprecated | Superseded by [ADR-XXXX]
+- **日期**：YYYY-MM-DD
+
+## Context（背景与约束）
+说明触发本次决策的问题、限制条件与目标。
+
+## Considered Options（备选方案）
+1. 方案 A（优点 / 缺点）
+2. 方案 B（优点 / 缺点）
+
+## Decision Outcome（最终决定与后果）
+选择方案 X，并注明后续迁移、维护成本与回滚条件。
+```
 
 ### 1. `CLAUDE.md` / `.github/copilot-instructions.md`
 

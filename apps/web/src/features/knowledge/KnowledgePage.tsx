@@ -420,7 +420,7 @@ export function KnowledgePage({
       const m = cd.match(/filename="([^"]+)"/);
       a.download = m?.[1] || `kb-${project.id}.zip`;
       a.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setNoticeBanner({ text: `已导出知识库「${project.name}」的 Skill 胶囊包（已脱敏、不含 allowed-tools）。` });
     } catch {
       setNoticeBanner({ text: '导出 Skill 失败，请检查网络后重试。', error: true });

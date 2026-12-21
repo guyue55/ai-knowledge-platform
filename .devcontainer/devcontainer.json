@@ -6,7 +6,7 @@
       "version": "22"
     }
   },
-  "postCreateCommand": "pip install --no-cache-dir uv && corepack enable && corepack prepare pnpm@10 --activate",
+  "postCreateCommand": "pip install --no-cache-dir uv && corepack enable && corepack prepare pnpm@latest --activate",
   "forwardPorts": [5173, 8000],
   "portsAttributes": {
     "5173": { "label": "Web (Vite Dev)" },

@@ -106,3 +106,43 @@ async def test_export_skill_rejects_unauthorized_project() -> None:
             fga=_DenyFga(),  # type: ignore[arg-type]
         )
     assert exc_info.value.status_code == 403
+
+
+def test_skill_bundle_deduplicates_colliding_doc_slugs() -> None:
+    _, raw_zip = _build_skill_bundle_zip(
+        project_id="proj_dup",
+        project_name="重复标识测试",
+        authority_tier="all",
+        documents=[
+            {"id": "doc:alpha", "title": "A", "authority_tier": "reference", "current_version": 1, "content": "one"},
+            {"id": "doc/alpha", "title": "B", "authority_tier": "reference", "current_version": 1, "content": "two"},
+        ],
+    )
+    with zipfile.ZipFile(io.BytesIO(raw_zip), "r") as zf:
+        refs = sorted(n for n in zf.namelist() if n.startswith("references/"))
+    assert refs == ["references/doc-alpha-2.md", "references/doc-alpha.md"]
+
+
+@pytest.mark.asyncio
+async def test_batch_check_documents_chunks_over_50() -> None:
+    from api.authz.openfga_client import OpenFGAAuthzClient
+
+    client = OpenFGAAuthzClient(
+        api_url="http://openfga.local",
+        preshared_key="test",
+        store_id="store_1",
+        authorization_model_id="model_1",
+    )
+    seen_sizes: list[int] = []
+
+    async def _fake_post(_path: str, payload: dict[str, object]) -> dict[str, object]:
+        checks = payload["checks"]
+        assert isinstance(checks, list)
+        seen_sizes.append(len(checks))
+        return {"result": {c["correlation_id"]: {"allowed": True} for c in checks}}
+
+    client._post = _fake_post  # type: ignore[method-assign]
+    ids = [f"doc_{i}" for i in range(75)]
+    allowed = await client.batch_check_documents("u1", ids)
+    assert seen_sizes == [50, 25]
+    assert allowed == set(ids)

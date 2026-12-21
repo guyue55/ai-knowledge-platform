@@ -77,34 +77,36 @@ class OpenFGAAuthzClient:
     async def batch_check_documents(
         self, user_id: str, document_ids: list[str]
     ) -> set[str]:
-        """对粗筛召回的 Top-K 候选文档逐项执行 BatchCheck 精确裁决。"""
+        """对候选文档分批（每批 ≤50）执行 OpenFGA BatchCheck 精确裁决。"""
         if not document_ids:
             return set()
         user_ref = f"user:{user_id}"
-        checks = [
-            {
-                "correlation_id": f"doc_{idx}",
-                "tuple_key": {
-                    "user": user_ref,
-                    "relation": "viewer",
-                    "object": f"document:{doc_id}",
-                },
-            }
-            for idx, doc_id in enumerate(document_ids)
-        ]
-        data = await self._post(
-            f"/stores/{self._store_id}/batch-check",
-            {
-                "authorization_model_id": self._model_id,
-                "checks": checks,
-            },
-        )
-        results = data.get("result", {})
         allowed: set[str] = set()
-        for idx, doc_id in enumerate(document_ids):
-            item = results.get(f"doc_{idx}", {})
-            if item.get("allowed") is True:
-                allowed.add(doc_id)
+        for start in range(0, len(document_ids), 50):
+            batch = document_ids[start : start + 50]
+            checks = [
+                {
+                    "correlation_id": f"doc_{idx}",
+                    "tuple_key": {
+                        "user": user_ref,
+                        "relation": "viewer",
+                        "object": f"document:{doc_id}",
+                    },
+                }
+                for idx, doc_id in enumerate(batch)
+            ]
+            data = await self._post(
+                f"/stores/{self._store_id}/batch-check",
+                {
+                    "authorization_model_id": self._model_id,
+                    "checks": checks,
+                },
+            )
+            results = data.get("result", {})
+            for idx, doc_id in enumerate(batch):
+                item = results.get(f"doc_{idx}", {})
+                if item.get("allowed") is True:
+                    allowed.add(doc_id)
         return allowed
 
     async def write_document_tuples(

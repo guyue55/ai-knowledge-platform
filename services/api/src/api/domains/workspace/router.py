@@ -1420,10 +1420,16 @@ def _build_skill_bundle_zip(
 
     index_lines: list[str] = []
     ref_files: list[tuple[str, str]] = []
+    used_paths: set[str] = set()
     for doc in documents:
-        safe_doc_id = _safe_slug(str(doc["id"]), "doc")
-        rel_path = f"references/{safe_doc_id}.md"
-        safe_title = redact_text_local(str(doc["title"])).replace("\n", " ").strip() or safe_doc_id
+        base_slug = _safe_slug(str(doc["id"]), "doc")
+        rel_path = f"references/{base_slug}.md"
+        suffix = 2
+        while rel_path in used_paths:
+            rel_path = f"references/{base_slug}-{suffix}.md"
+            suffix += 1
+        used_paths.add(rel_path)
+        safe_title = redact_text_local(str(doc["title"])).replace("\n", " ").strip() or base_slug
         safe_body = redact_text_local(str(doc["content"])).strip()
         tier = str(doc.get("authority_tier") or "reference")
         ver = int(doc.get("current_version") or 1)

@@ -152,6 +152,9 @@ gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/web:0.1.13 --o
 # 极简只读 CLI（--json 输出，适合终端 Agent 零 MCP 调用）
 python3 scripts/aikb_cli.py ready --base-url http://localhost --json
 
+# 生产首个租户与管理员幂等引导预校验（零硬编码密码、默认 tenant_id=default、关闭 Direct Access Grants）
+python3 scripts/bootstrap-prod-admin.py --dry-run
+
 # RustFS 对象存储备份 + 独立临时库回档对账演练（零污染主库）
 ./scripts/backup-and-restore-drill.sh
 

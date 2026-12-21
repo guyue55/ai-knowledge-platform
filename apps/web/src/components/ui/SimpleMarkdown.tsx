@@ -20,7 +20,7 @@ export function SimpleMarkdown({ content, onCitationClick }: SimpleMarkdownProps
       if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
         return (
           <strong key={key} className="font-semibold text-slate-900">
-            {part.slice(2, -2)}
+            {renderInline(part.slice(2, -2), key)}
           </strong>
         );
       }
@@ -166,8 +166,10 @@ export function SimpleMarkdown({ content, onCitationClick }: SimpleMarkdownProps
       continue;
     }
 
-    // 有序列表
-    if (/^\s*\d+\.\s+/.test(line)) {
+    // 有序列表（保留原始起始编号，避免子列表/空行打断后重复从 1. 开始）
+    const olFirst = /^\s*(\d+)\.\s+/.exec(line);
+    if (olFirst) {
+      const startNum = Number.parseInt(olFirst[1], 10);
       const items: string[] = [];
       const start = i;
       while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
@@ -175,7 +177,11 @@ export function SimpleMarkdown({ content, onCitationClick }: SimpleMarkdownProps
         i += 1;
       }
       blocks.push(
-        <ol key={`ol-${start}`} className="my-1.5 list-decimal pl-5 space-y-1">
+        <ol
+          key={`ol-${start}`}
+          start={startNum > 1 ? startNum : undefined}
+          className="my-1.5 list-decimal pl-5 space-y-1"
+        >
           {items.map((item, idx) => (
             <li key={`oli-${start}-${idx}`} className="leading-relaxed">
               {renderInline(item, `oli-${start}-${idx}`)}

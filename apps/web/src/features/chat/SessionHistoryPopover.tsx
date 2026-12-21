@@ -113,7 +113,7 @@ export function SessionHistoryPopover({
         <div
           role="dialog"
           aria-label="历史会话列表"
-          className="absolute right-0 top-10 z-30 w-80 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+          className="fixed inset-x-4 top-20 z-30 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-10 sm:w-80 sm:max-w-[calc(100vw-2rem)]"
         >
           <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
             <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />

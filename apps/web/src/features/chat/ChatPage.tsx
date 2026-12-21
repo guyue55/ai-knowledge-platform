@@ -577,6 +577,8 @@ export function ChatPage({
                 type="button"
                 disabled={loading}
                 onClick={() => {
+                  // 取消正在加载的旧会话请求，防止切到新对话后被迟到响应覆写
+                  sessionLoadRef.current?.abort();
                   setTurns([]);
                   setActiveSessionId('');
                   setActiveCitation(null);
@@ -885,7 +887,7 @@ export function ChatPage({
                           >
                             <RefreshCw className="h-3 w-3" /> 重生成
                           </button>
-                          {onSaveAsKnowledge && (
+                          {onSaveAsKnowledge && t.qa.answer_source !== 'general_fallback' && (
                             <button
                               type="button"
                               onClick={() => {

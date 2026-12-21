@@ -655,6 +655,65 @@ export function KnowledgePage({
             </div>
           </div>
 
+          {canManageProjects && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+              <div role="tablist" aria-label="知识库内容视图" className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={listMode === 'docs'}
+                  onClick={() => setListMode('docs')}
+                  className={`rounded-md px-3 py-1 font-medium transition ${
+                    listMode === 'docs'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  文档列表
+                  <span className="ml-1.5 font-mono text-[10px] text-slate-400">{docTotal}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={listMode === 'jobs'}
+                  onClick={() => {
+                    setListMode('jobs');
+                    void loadJobs(jobsStatus, 0);
+                  }}
+                  className={`rounded-md px-3 py-1 font-medium transition ${
+                    listMode === 'jobs'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  入库同步任务
+                  {jobsTotal > 0 && (
+                    <span className="ml-1.5 font-mono text-[10px] text-slate-400">{jobsTotal}</span>
+                  )}
+                </button>
+              </div>
+              {listMode === 'jobs' && (
+                <select
+                  aria-label="筛选任务状态"
+                  value={jobsStatus}
+                  onChange={(e) => {
+                    setJobsStatus(e.target.value);
+                    setJobsOffset(0);
+                  }}
+                  className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+                >
+                  <option value="">全部状态</option>
+                  <option value="queued">排队中</option>
+                  <option value="processing">处理中</option>
+                  <option value="indexed">已完成</option>
+                  <option value="failed">失败</option>
+                </select>
+              )}
+            </div>
+          )}
+
+          {listMode === 'docs' && (
+            <>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -869,56 +928,15 @@ export function KnowledgePage({
               </div>
             </div>
           )}
-        </section>
+            </>
+          )}
 
-        {canManageProjects && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-slate-900">入库同步任务</h2>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                  {listMode === 'jobs' ? `共 ${jobsTotal} 条` : '管理员可见'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                {listMode === 'jobs' && (
-                  <select
-                    aria-label="筛选任务状态"
-                    value={jobsStatus}
-                    onChange={(e) => {
-                      setJobsStatus(e.target.value);
-                      setJobsOffset(0);
-                    }}
-                    className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
-                  >
-                    <option value="">全部状态</option>
-                    <option value="queued">排队中</option>
-                    <option value="processing">处理中</option>
-                    <option value="indexed">已完成</option>
-                    <option value="failed">失败</option>
-                  </select>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (listMode === 'jobs') {
-                      setListMode('docs');
-                    } else {
-                      setListMode('jobs');
-                      void loadJobs(jobsStatus, 0);
-                    }
-                  }}
-                  className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  {listMode === 'jobs' ? '收起记录' : '查看入库记录'}
-                </button>
-              </div>
-            </div>
-            {listMode === 'jobs' && (
-              loadingJobs && jobs.length === 0 ? (
-                <div className="py-6 text-center text-xs text-slate-400">正在加载入库记录…</div>
+          {canManageProjects && listMode === 'jobs' && (
+            <div className="min-h-[320px] space-y-3">
+              {loadingJobs && jobs.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">正在加载入库记录…</div>
               ) : !loadingJobs && jobs.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
+                <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-400">
                   暂无匹配的入库任务记录
                 </div>
               ) : (
@@ -977,10 +995,10 @@ export function KnowledgePage({
                     </div>
                   )}
                 </>
-              )
-            )}
-          </section>
-        )}
+              )}
+            </div>
+          )}
+        </section>
       </div>
 
       {/* 弹窗 1：导入知识 */}

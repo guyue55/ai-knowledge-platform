@@ -30,6 +30,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'document:move': '移动文档',
   'document:delete': '删除文档',
   'workspace:delete': '删除文档',
+  'workspace:export_skill': '导出知识 Skill 包',
   'ingest:indexed': '文档入库完成',
   'ingest:discarded': '跳过无关内容',
   'ingest:failed': '文档入库失败',

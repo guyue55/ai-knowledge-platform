@@ -142,8 +142,15 @@ cd apps/web && pnpm dev
 # 全量一键回归（静态检查 + Cube 自检 + Alembic 17 处 RLS + 全量单测 + 前端 test/typecheck/build）
 ./scripts/verify-all.sh
 
-# 版本声明、uv.lock 本地包、site/index.html、SKILL.md 与 CHANGELOG 一致性校验（15 处目标）
-python3 scripts/check-version-sync.py --tag v0.1.8
+# 版本声明、uv.lock 本地包、site/index.html、双 SKILL.md、server.json 与 CHANGELOG 一致性校验（17 处目标）
+python3 scripts/check-version-sync.py --tag v0.1.11
+
+# 校验 GHCR 镜像来源证明（SLSA Provenance + SPDX SBOM，v0.1.10+）
+gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/api:0.1.11 --owner guyue55
+gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/web:0.1.11 --owner guyue55
+
+# 极简只读 CLI（--json 输出，适合终端 Agent 零 MCP 调用）
+python3 scripts/aikb_cli.py ready --base-url http://localhost --json
 
 # RustFS 对象存储备份 + 独立临时库回档对账演练（零污染主库）
 ./scripts/backup-and-restore-drill.sh
@@ -165,8 +172,10 @@ cd services/api && EVAL_BASE_URL=http://localhost uv run python ../../evals/runn
 | `semantic/cube/` | Cube 语义层模型与 Fail-Closed 多租户配置（挂载至 `cube` 容器 `/cube/conf`） |
 | `evals/` | 黄金问答集与多轮轨迹仿真评测门禁 |
 | `infra/` | 20 个服务定义的 Docker Compose 底座、PG 定制镜像、OpenFGA 模型与 Keycloak 中文主题 |
-| `site/` | GitHub Pages 文档门户与交互式 OpenAPI 契约（`api.html`） |
-| `skills/` | 对外分发的 Agent Skill（`ai-knowledge-platform/SKILL.md`，支持 `npx skills add`） |
+| `site/` | GitHub Pages 文档门户、LLM 索引（`llms.txt`）与交互式 OpenAPI 契约（`api.html`） |
+| `skills/` | 对外分发的双 Agent Skill（`ai-knowledge-platform`、`ai-kb-query`，支持 `npx skills add`） |
+| `.devcontainer/` | 固定 digest 的开发/测试容器沙箱配置（`devcontainer.json`） |
+| `server.json` | MCP Registry 官方 `2025-12-11` schema 描述文件（纳入 17 处版本门禁） |
 | `specs/` | Spec-Driven Development 功能规格、计划与验收标准 |
 | `docs/` | 架构基准（`architecture/`）、ADR（`adr/`）、实施计划（`plans/`）、展示素材（`assets/`）与发版指南（`releasing.md`） |
 
@@ -176,7 +185,7 @@ cd services/api && EVAL_BASE_URL=http://localhost uv run python ../../evals/runn
 
 - **开发与发版契约**：[AGENTS.md](./AGENTS.md) · [发布指南](./docs/releasing.md) · [CHANGELOG.md](./CHANGELOG.md)
 - **架构与实施蓝图**：[唯一拍板实施蓝图](./docs/architecture/唯一拍板实施蓝图.md) · [架构文档索引](./docs/architecture/README.md) · [目录结构与模块边界](./docs/architecture/项目目录结构与模块边界规范.md)
-- **计划与演进**：[MVP 实施计划](./docs/plans/2026-12-17-mvp-implementation-plan.md) · [生产部署双路线手册](./docs/deployment-routes-gcp.md) · [暂缓的重型依赖评估](./docs/plans/deferred-heavy-items.md) · [Agent Skill (`SKILL.md`)](./skills/ai-knowledge-platform/SKILL.md) · [AI 原生 GitHub 项目规范](./docs/standards/ai-native-github-repo-standard.md)
+- **计划与演进**：[MVP 实施计划](./docs/plans/2026-12-17-mvp-implementation-plan.md) · [生产部署双路线手册](./docs/deployment-routes-gcp.md) · [暂缓的重型依赖评估](./docs/plans/deferred-heavy-items.md) · [Agent Skill (`SKILL.md`)](./skills/ai-knowledge-platform/SKILL.md) · [只读查询 Skill (`ai-kb-query`)](./skills/ai-kb-query/SKILL.md) · [知识胶囊导出规格](./specs/skill-export/spec.md) · [AI 原生 3 阶段蓝图](./docs/plans/ai-native-3-phase-blueprint.md) · [AI 原生 GitHub 项目规范](./docs/standards/ai-native-github-repo-standard.md)
 - **协作与安全**：[CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [LICENSE](./LICENSE)
 
 ---

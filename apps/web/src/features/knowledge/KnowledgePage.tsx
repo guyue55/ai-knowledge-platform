@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Download,
   FileText,
   FolderLock,
   FolderOpen,
@@ -102,6 +103,7 @@ export function KnowledgePage({
   const [moveBusy, setMoveBusy] = useState(false);
   const [moveError, setMoveError] = useState('');
   const [noticeBanner, setNoticeBanner] = useState<{ text: string; error?: boolean } | null>(null);
+  const [exportingSkill, setExportingSkill] = useState(false);
 
   useEffect(() => {
     if (!movingDocId) return;
@@ -391,6 +393,42 @@ export function KnowledgePage({
     if (!sidebarProjects.some((p) => p.id === wp.id)) sidebarProjects.unshift(wp);
   }
 
+  const handleExportSkill = async (project: ProjectItem) => {
+    if (!token || exportingSkill) return;
+    setExportingSkill(true);
+    setNoticeBanner(null);
+    try {
+      const resp = await fetch(`/api/v1/workspace/projects/${encodeURIComponent(project.id)}/export-skill`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!resp.ok) {
+        let msg = `导出失败（HTTP ${resp.status}）`;
+        try {
+          const data = (await resp.json()) as { detail?: string };
+          if (data.detail) msg = data.detail;
+        } catch {
+          // 保持默认错误文案
+        }
+        setNoticeBanner({ text: msg, error: true });
+        return;
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const cd = resp.headers.get('content-disposition') || '';
+      const m = cd.match(/filename="([^"]+)"/);
+      a.download = m?.[1] || `kb-${project.id}.zip`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setNoticeBanner({ text: `已导出知识库「${project.name}」的 Skill 胶囊包（已脱敏、不含 allowed-tools）。` });
+    } catch {
+      setNoticeBanner({ text: '导出 Skill 失败，请检查网络后重试。', error: true });
+    } finally {
+      setExportingSkill(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
       {/* 左侧分栏：知识库空间 + 当前选中库的目录树（桌面端 sticky） */}
@@ -572,6 +610,17 @@ export function KnowledgePage({
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
+              {activeProject && (
+                <button
+                  type="button"
+                  disabled={exportingSkill}
+                  onClick={() => void handleExportSkill(activeProject)}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {exportingSkill ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                  导出 Skill
+                </button>
+              )}
               {canManageProjects && activeProject && (
                 <button
                   type="button"

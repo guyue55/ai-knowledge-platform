@@ -112,6 +112,58 @@ def oauth_protected_resource(request: Request) -> dict[str, Any]:
     }
 
 
+@discovery_router.get("/.well-known/agent-card.json")
+def a2a_agent_card(request: Request) -> dict[str, Any]:
+    """A2A v1.0 只读权威证据 Agent Card（不新增未实现端点，严格复用现有 MCP 与 OIDC 鉴权）。"""
+    origin = _public_origin(request)
+    return {
+        "name": "ai-knowledge-platform",
+        "description": "多租户权限隔离的企业 AI 知识库只读权威证据 Agent：提供带出处引用、版本校验与安全拒答的知识检索、文档读取与确定性统计能力。",
+        "version": "0.2.0",
+        "supportedInterfaces": [
+            {
+                "url": f"{origin}/mcp",
+                "protocolBinding": "JSONRPC",
+            }
+        ],
+        "capabilities": {
+            "streaming": False,
+            "pushNotifications": False,
+            "extensions": [],
+        },
+        "defaultInputModes": ["application/json", "text/plain"],
+        "defaultOutputModes": ["application/json"],
+        "documentationUrl": "https://guyue55.github.io/ai-knowledge-platform/llms.txt",
+        "securitySchemes": {
+            "openid_connect": {
+                "type": "openIdConnect",
+                "openIdConnectUrl": f"{origin}/auth/realms/ai-kb/.well-known/openid-configuration",
+            }
+        },
+        "securityRequirements": [{"openid_connect": ["openid", "profile", "email"]}],
+        "skills": [
+            {
+                "id": "knowledge-search",
+                "name": "授权知识检索",
+                "description": "按调用方身份与 OpenFGA 权限检索已发布、未被替代的知识片段并返回引用元数据。",
+                "tags": ["rag", "search", "citations", "read-only"],
+            },
+            {
+                "id": "document-read",
+                "name": "授权文档读取",
+                "description": "读取指定 active 且已发布版本的知识文档正文与元数据。",
+                "tags": ["document", "read-only"],
+            },
+            {
+                "id": "analytics-summary",
+                "name": "确定性知识统计",
+                "description": "按产品模块、入库状态或权威层级执行受权限范围约束的聚合统计。",
+                "tags": ["analytics", "read-only"],
+            },
+        ],
+    }
+
+
 @router.post("/tools/call")
 async def call_mcp_tool(
     body: MCPToolCallRequest,

@@ -7,14 +7,17 @@
 - [Agent Skill (Deploy, Ready, MCP, Ingest)](https://raw.githubusercontent.com/guyue55/ai-knowledge-platform/main/skills/ai-knowledge-platform/SKILL.md): Standard agentskills.io skill (`npx skills add guyue55/ai-knowledge-platform`)
 - [Agent Skill (Read-Only Query)](https://raw.githubusercontent.com/guyue55/ai-knowledge-platform/main/skills/ai-kb-query/SKILL.md): End-user MCP query skill with strict citation grounding and refusal
 - [Interactive API Portal](https://guyue55.github.io/ai-knowledge-platform/api.html): Scalar/OpenAPI documentation UI
-- [OpenAPI 3.1 Spec](https://guyue55.github.io/ai-knowledge-platform/openapi.json): Machine-readable HTTP API contract (50 paths)
+- [OpenAPI 3.1 Spec](https://guyue55.github.io/ai-knowledge-platform/openapi.json): Machine-readable HTTP API contract (52 paths)
+- [MCP Registry Manifest](https://raw.githubusercontent.com/guyue55/ai-knowledge-platform/main/server.json): Official MCP Registry `2025-12-11` schema (`streamable-http`)
+- [Knowledge Capsule Export Spec](https://github.com/guyue55/ai-knowledge-platform/blob/main/specs/skill-export/spec.md): One-click redacted `SKILL.md` zip export (`/api/v1/workspace/projects/{project_id}/export-skill`)
+- [Zero-Dependency CLI](https://raw.githubusercontent.com/guyue55/ai-knowledge-platform/main/scripts/aikb_cli.py): `aikb_cli.py ready|projects|search --json`
 
 ## Documentation
 
 - [README](https://github.com/guyue55/ai-knowledge-platform/blob/main/README.md): Overview, architecture diagram, and quick start
 - [AGENTS.md](https://github.com/guyue55/ai-knowledge-platform/blob/main/AGENTS.md): Single source of truth for repository engineering and security rules
 - [Dual-Route Deployment Guide](https://github.com/guyue55/ai-knowledge-platform/blob/main/docs/deployment-routes-gcp.md): Single-host VM + Docker Compose and Cloud Run research
-- [Release Guide](https://github.com/guyue55/ai-knowledge-platform/blob/main/docs/releasing.md): SemVer release process and 15-target sync gate
+- [Release Guide](https://github.com/guyue55/ai-knowledge-platform/blob/main/docs/releasing.md): SemVer release process and 17-target sync gate
 - [AI-Native GitHub Repo Standard](https://github.com/guyue55/ai-knowledge-platform/blob/main/docs/standards/ai-native-github-repo-standard.md): Reusable 6-layer specification for AI-ready repositories
 - [Universal Ingestion API Spec](https://github.com/guyue55/ai-knowledge-platform/blob/main/specs/universal-ingestion-api/requirements.md): M2M push ingestion and ACL migration contract
 - [Changelog](https://github.com/guyue55/ai-knowledge-platform/blob/main/CHANGELOG.md): Release history

@@ -19,6 +19,9 @@
     handle /.well-known/mcp/* {
         reverse_proxy agentgateway:3000
     }
+    handle /.well-known/agent-card.json {
+        reverse_proxy api:8000
+    }
 
     # 3. 主业务 API 与 SSE/AG-UI 流式接口（容器内网服务）
     handle /api/* {

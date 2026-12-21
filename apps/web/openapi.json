@@ -1886,6 +1886,63 @@
         }
       }
     },
+    "/api/v1/workspace/projects/{project_id}/export-skill": {
+      "get": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Export Project Skill Bundle",
+        "description": "将知识库中当前用户有权访问的已发布脱敏文档打包导出为标准 SKILL.md zip 知识胶囊。",
+        "operationId": "export_project_skill_bundle_api_v1_workspace_projects__project_id__export_skill_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "authority_tier",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "curated",
+                "official",
+                "reference"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Authority Tier"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/governance/projects/{project_id}/members": {
       "get": {
         "tags": [
@@ -2820,6 +2877,30 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response Oauth Protected Resource  Well Known Oauth Protected Resource Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/agent-card.json": {
+      "get": {
+        "tags": [
+          "mcp-discovery"
+        ],
+        "summary": "A2A Agent Card",
+        "description": "A2A v1.0 只读权威证据 Agent Card（不新增未实现端点，严格复用现有 MCP 与 OIDC 鉴权）。",
+        "operationId": "a2a_agent_card__well_known_agent_card_json_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response A2A Agent Card  Well Known Agent Card Json Get"
                 }
               }
             }

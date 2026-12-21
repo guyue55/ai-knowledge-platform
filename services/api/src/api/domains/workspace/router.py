@@ -1,17 +1,31 @@
 """已登录用户交互式入库与可见项目查询接口（复用同一套脱敏/门禁/PG17/OpenFGA 管线）。"""
 
 import asyncio
+import io
+import json
 import re
 import uuid
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from shared_py.db.rls import tenant_transaction
 from shared_py.ingestion.distill import process_ingestion_record
+from shared_py.ingestion.redaction import redact_text_local
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -1383,3 +1397,205 @@ async def delete_authorized_document(
             {"t": user.tenant_id, "a": f"user:{user.user_id}", "id": document_id},
         )
     return {"status": "deleted", "document_id": document_id}
+
+
+def _safe_slug(raw: str, fallback: str = "kb") -> str:
+    """将知识库或文档标识消毒为安全的 ASCII 文件/Skill 名称片段，防止 Zip Slip 与非法 YAML。"""
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "-", raw.strip().lower()).strip("-_")
+    return (cleaned[:48] or fallback)
+
+
+def _build_skill_bundle_zip(
+    *,
+    project_id: str,
+    project_name: str,
+    authority_tier: str,
+    documents: list[dict[str, Any]],
+) -> tuple[str, bytes]:
+    """按 agentskills.io 规范打包只读知识胶囊 zip（不含 allowed-tools，且对全部标题与正文执行二次本地脱敏）。"""
+    safe_proj = _safe_slug(project_id, "kb")
+    skill_name = f"kb-{safe_proj}"
+    safe_proj_name = redact_text_local(project_name).replace("\n", " ").strip()
+    exported_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    index_lines: list[str] = []
+    ref_files: list[tuple[str, str]] = []
+    for doc in documents:
+        safe_doc_id = _safe_slug(str(doc["id"]), "doc")
+        rel_path = f"references/{safe_doc_id}.md"
+        safe_title = redact_text_local(str(doc["title"])).replace("\n", " ").strip() or safe_doc_id
+        safe_body = redact_text_local(str(doc["content"])).strip()
+        tier = str(doc.get("authority_tier") or "reference")
+        ver = int(doc.get("current_version") or 1)
+        index_lines.append(f"- [{safe_title}](./{rel_path})（`{tier}` · `v{ver}`）")
+        ref_md = (
+            f"# {safe_title}\n\n"
+            f"- 文档 ID：`{doc['id']}`\n"
+            f"- 权威等级：`{tier}`\n"
+            f"- 版本：`v{ver}`\n\n"
+            f"{safe_body}\n"
+        )
+        ref_files.append((rel_path, ref_md))
+
+    skill_md = (
+        "---\n"
+        f"name: {json.dumps(skill_name, ensure_ascii=False)}\n"
+        f"description: {json.dumps(f'已审核脱敏知识胶囊（{safe_proj_name}，共 {len(documents)} 篇文档，authority={authority_tier}）。', ensure_ascii=False)}\n"
+        "metadata:\n"
+        f"  project_id: {json.dumps(project_id, ensure_ascii=False)}\n"
+        f"  authority_tier: {json.dumps(authority_tier, ensure_ascii=False)}\n"
+        f"  exported_at: {json.dumps(exported_at, ensure_ascii=False)}\n"
+        f"  doc_count: {len(documents)}\n"
+        "---\n\n"
+        f"# {safe_proj_name}（知识胶囊）\n\n"
+        "本 Skill 由 AI知识库导出，仅包含当前导出时刻**已发布、未被替代且经二次本地脱敏**的参考资料。\n"
+        "回答问题时请严格基于 `references/` 内证据作答，并注明文档 ID 与版本号；如无直接依据请明确说明。\n\n"
+        "## 收录文档索引\n\n"
+        + "\n".join(index_lines)
+        + "\n"
+    )
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("SKILL.md", skill_md.encode("utf-8"))
+        for rel_path, content in ref_files:
+            zf.writestr(rel_path, content.encode("utf-8"))
+    return f"{skill_name}.zip", buf.getvalue()
+
+
+@router.get("/projects/{project_id}/export-skill")
+async def export_project_skill_bundle(
+    project_id: str,
+    user: WsUserDep,
+    sf: WsSfDep,
+    fga: WsFgaDep,
+    authority_tier: Literal["all", "curated", "official", "reference"] = Query(default="all"),
+) -> Response:
+    """将知识库中当前用户有权访问的已发布脱敏文档打包导出为标准 SKILL.md zip 知识胶囊。"""
+    can_view = await fga.check_relation(
+        user_id=user.user_id, relation="viewer", object_ref=f"project:{project_id}"
+    )
+    if not can_view:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权导出该知识库")
+
+    tier_clause = ""
+    params: dict[str, Any] = {"t": user.tenant_id, "pid": project_id}
+    if authority_tier == "curated":
+        tier_clause = "AND d.authority_tier IN ('curated', 'official')"
+    elif authority_tier in ("official", "reference"):
+        tier_clause = "AND d.authority_tier = :tier"
+        params["tier"] = authority_tier
+
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        proj = (
+            await session.execute(
+                text("SELECT id, name FROM public.projects WHERE tenant_id = :t AND id = :pid"),
+                {"t": user.tenant_id, "pid": project_id},
+            )
+        ).mappings().first()
+        if not proj:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="知识库不存在")
+
+        candidates = (
+            await session.execute(
+                text(
+                    f"""
+                    SELECT d.id, d.title, d.authority_tier, d.current_version
+                    FROM public.documents d
+                    WHERE d.tenant_id = :t
+                      AND d.project_id = :pid
+                      AND d.status = 'active'
+                      AND d.superseded_by IS NULL
+                      AND NOT EXISTS (
+                            SELECT 1 FROM public.knowledge_reviews kr
+                            WHERE kr.tenant_id = d.tenant_id
+                              AND kr.document_id = d.id
+                              AND kr.status IN ('pending', 'rejected')
+                              AND kr.candidate_generation = d.current_version
+                      )
+                      {tier_clause}
+                    ORDER BY
+                        CASE d.authority_tier
+                            WHEN 'official' THEN 0
+                            WHEN 'curated' THEN 1
+                            ELSE 2
+                        END,
+                        d.updated_at DESC
+                    LIMIT 100
+                    """
+                ),
+                params,
+            )
+        ).mappings().all()
+
+    allowed_ids = await fga.batch_check_documents(
+        user_id=user.user_id,
+        document_ids=[str(r["id"]) for r in candidates],
+    )
+    allowed_docs = [r for r in candidates if str(r["id"]) in allowed_ids]
+    if not allowed_docs:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="当前筛选条件下无可导出的已发布授权文档",
+        )
+
+    doc_ids = [str(r["id"]) for r in allowed_docs]
+    async with tenant_transaction(sf, user.tenant_id) as session:
+        chunk_rows = (
+            await session.execute(
+                text(
+                    """
+                    SELECT c.document_id, c.document_version, c.chunk_index, c.content
+                    FROM public.document_chunks c
+                    WHERE c.tenant_id = :t
+                      AND c.status = 'active'
+                      AND c.document_id = ANY(CAST(:doc_ids AS text[]))
+                    ORDER BY c.document_id, c.chunk_index ASC
+                    """
+                ),
+                {"t": user.tenant_id, "doc_ids": doc_ids},
+            )
+        ).mappings().all()
+
+        await session.execute(
+            text(
+                "INSERT INTO audit.audit_events (tenant_id, actor_id, action, resource_type, resource_id, detail) "
+                "VALUES (:t, :a, 'workspace:export_skill', 'project', :pid, CAST(:detail AS jsonb))"
+            ),
+            {
+                "t": user.tenant_id,
+                "a": f"user:{user.user_id}",
+                "pid": project_id,
+                "detail": json.dumps(
+                    {"doc_count": len(allowed_docs), "authority_tier": authority_tier},
+                    ensure_ascii=False,
+                ),
+            },
+        )
+
+    chunks_by_doc: dict[tuple[str, int], list[str]] = {}
+    for ch in chunk_rows:
+        key = (str(ch["document_id"]), int(ch["document_version"]))
+        chunks_by_doc.setdefault(key, []).append(str(ch["content"]))
+
+    bundle_docs = [
+        {
+            "id": str(r["id"]),
+            "title": str(r["title"]),
+            "authority_tier": str(r["authority_tier"]),
+            "current_version": int(r["current_version"]),
+            "content": "\n\n".join(chunks_by_doc.get((str(r["id"]), int(r["current_version"])), [])),
+        }
+        for r in allowed_docs
+    ]
+    filename, zip_bytes = _build_skill_bundle_zip(
+        project_id=project_id,
+        project_name=str(proj["name"]),
+        authority_tier=authority_tier,
+        documents=bundle_docs,
+    )
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

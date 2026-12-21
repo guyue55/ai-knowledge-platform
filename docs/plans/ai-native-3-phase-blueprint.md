@@ -36,7 +36,7 @@
 | # | 任务 | 状态 | 具体产出 |
 | :--- | :--- | :--- | :--- |
 | 2.1 | **MCP Registry `server.json`** | ✅ 文件已就绪 | `server.json`（基于 `2025-12-11` 官方 schema，`streamable-http`），待按需手动提交外部 Registry |
-| 2.2 | **Release SBOM + 无密钥 Attestation** | ✅ 流水线已接入 | `.github/workflows/release.yml` 已接入 `anchore/sbom-action` + `actions/attest-build-provenance` + `actions/attest`（下一次发版 `v0.1.10+` 自动生效） |
+| 2.2 | **Release SBOM + 无密钥 Attestation** | ✅ 已完成并两次实跑成功 | `.github/workflows/release.yml` 已接入 `anchore/sbom-action@v0` + `actions/attest-build-provenance@v1` + `actions/attest@v4`，`v0.1.10` 与 `v0.1.11` 两个镜像均已通过 |
 | 2.3 | **查询专用 `skills/ai-kb-query/SKILL.md`** | ✅ 已完成 | `npx skills add --list` 实测识别双 Skill，已纳入 `check-version-sync.py`（提交 `2985880`） |
 | 2.4 | **极简 `aikb_cli.py`（`--json` 输出）** | ✅ 已完成 | `ready` / `projects` / `search` 实测全部 `HTTP 200`（提交 `2985880`） |
 
@@ -48,11 +48,11 @@
 
 > 目标：从「好用的知识库」跃升为 **「为全公司 AI Agent 生产可验证技能包的记忆中枢」**。
 
-| # | 创新方向 | 核心价值与形态 | 关键技术边界与验收 |
+| # | 创新方向 | 状态 | 关键技术边界与产出 |
 | :--- | :--- | :--- | :--- |
-| 3.1 | **一键导出「知识胶囊」（`SKILL.md` Bundle）** | 在知识库/Wiki 页增加「导出为 Agent Skill」：将指定知识库或精选（`curated`/`official`）且 `active`、未被替代、经脱敏的 SOP 打包为标准 `SKILL.md` + `references/*.md` zip，员工直接丢进 Claude Code / Cursor / Antigravity 使用。 | • 必须走现有 `OpenFGA` + 发布可见性校验（严禁导出待审/驳回/撤权/已删文档）；<br>• 导出前强制跑 `redact_text_local` 二次脱敏；<br>• 默认不写入 `allowed-tools`；<br>• 记录不可篡改审计日志 `workspace:export_skill`。 |
-| 3.2 | **只读 A2A Agent Card（`/.well-known/agent-card.json`）** | 让平台成为可被外部多 Agent 编排器委派的「权威证据查证 Agent」（仅接收查证问题，返回带引用的结论或安全拒答）。 | • **动工前须二次核查** A2A 最新规范字段与版本；<br>• 鉴权严格复用现有 OIDC Bearer + 服务端钉死租户/用户。 |
-| 3.3 | **固定 digest `.devcontainer/devcontainer.json`** | 让人与 AI Coding Agent 共用同一套最小权限开发/测试容器沙箱，避免本机环境差异。 | 基础镜像必须锁定 `@sha256:...` digest，不混入生产密钥。 |
+| 3.1 | **一键导出「知识胶囊」（`SKILL.md` Bundle）** | ✅ 已完成 | 规格见 `specs/skill-export/spec.md`；后端 `GET /api/v1/workspace/projects/{project_id}/export-skill`（走 OpenFGA + 发布可见性校验 + `redact_text_local` 二次脱敏 + 无 `allowed-tools` + 审计 `workspace:export_skill`），前端知识库页已加 `导出 Skill` 按钮，已补单元测试 |
+| 3.2 | **只读 A2A Agent Card（`/.well-known/agent-card.json`）** | ✅ 已完成 | 按 A2A v1.0 规范实现 `GET /.well-known/agent-card.json`（含 `supportedInterfaces` / `capabilities` / `defaultInputModes` / `defaultOutputModes` / `skills` / `securitySchemes`），已补 Caddy 开发/生产路由与单测 |
+| 3.3 | **固定 digest `.devcontainer/devcontainer.json`** | ✅ 已完成 | 基础镜像锁定实测 digest `mcr.microsoft.com/devcontainers/python:3.12-bookworm@sha256:810cf704128b9d4fa64dc14576335655340871e7a2c046bb08f7952549cb92c5`，含 Node 22 / uv / pnpm |
 
 ---
 

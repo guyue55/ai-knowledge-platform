@@ -281,6 +281,7 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                         "content": "绝密方案正文",
                         "citations": [{"document_id": "doc_secret", "snippet": "secret"}],
                         "trace_id": "tr_1",
+                        "meta": {"refused": False, "reasoning": "secret reasoning", "steps": [{"stage": "done", "label": "doc_secret"}]},
                         "created_at": now,
                     },
                     {
@@ -300,6 +301,7 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                         "content": "全授权正文",
                         "citations": [{"document_id": "doc_ok", "document_version": 2, "chunk_id": "chk_v2", "snippet": "ok"}],
                         "trace_id": "tr_3",
+                        "meta": {"refused": False, "retrieval_ms": 5400, "elapsed_ms": 9400, "steps": [{"stage": "done", "label": "ok"}], "reasoning": "ok reasoning"},
                         "created_at": now,
                     },
                     {
@@ -401,6 +403,7 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
     msgs = resp.json()["messages"]
     assert msgs[0]["redacted"] is True
     assert msgs[0]["citations"] == []
+    assert msgs[0]["meta"] == {}
     assert "绝密方案正文" not in msgs[0]["content"]
     # 部分引用被撤权也须整条遮蔽正文，避免已撤权内容经混合答案泄露
     assert msgs[1]["redacted"] is True
@@ -408,6 +411,8 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
     assert [c["document_id"] for c in msgs[1]["citations"]] == ["doc_ok"]
     assert msgs[2]["redacted"] is False
     assert msgs[2]["content"] == "全授权正文"
+    assert msgs[2]["meta"]["retrieval_ms"] == 5400
+    assert msgs[2]["meta"]["reasoning"] == "ok reasoning"
     # OpenFGA 仍允许但文档已下线/未发布时也必须整条遮蔽
     assert msgs[3]["redacted"] is True
     assert msgs[3]["citations"] == []

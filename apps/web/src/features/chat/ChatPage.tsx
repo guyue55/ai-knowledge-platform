@@ -154,21 +154,45 @@ export function ChatPage({
           citations: Citation[];
           redacted?: boolean;
           trace_id: string | null;
+          meta?: {
+            refused?: boolean;
+            model_used?: string;
+            top_score?: number;
+            retrieval_ms?: number;
+            elapsed_ms?: number;
+            steps?: ChatTurn['steps'];
+            reasoning?: string;
+          };
         }[];
       }>(`/api/v1/qa/sessions/${encodeURIComponent(sid)}/messages`, token, {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
       setTurns(
-        res.messages.map((m) => ({
-          id: m.id,
-          role: m.role,
-          content: m.content,
-          redacted: Boolean(m.redacted),
-          qa: m.role === 'assistant' && m.trace_id
-            ? { trace_id: m.trace_id, refused: false, model_used: 'history', answer: m.content, citations: m.citations, top_score: 0 }
-            : undefined,
-        }))
+        res.messages.map((m) => {
+          const isRedacted = Boolean(m.redacted);
+          const meta = !isRedacted && m.meta ? m.meta : undefined;
+          return {
+            id: m.id,
+            role: m.role,
+            content: m.content,
+            redacted: isRedacted,
+            ...(meta?.steps && meta.steps.length > 0 ? { steps: meta.steps } : {}),
+            ...(meta?.reasoning ? { reasoning: meta.reasoning } : {}),
+            ...(typeof meta?.retrieval_ms === 'number' ? { retrievalMs: meta.retrieval_ms } : {}),
+            ...(typeof meta?.elapsed_ms === 'number' ? { elapsedMs: meta.elapsed_ms } : {}),
+            qa: m.role === 'assistant' && m.trace_id
+              ? {
+                  trace_id: m.trace_id,
+                  refused: Boolean(meta?.refused),
+                  model_used: meta?.model_used || 'history',
+                  answer: m.content,
+                  citations: m.citations,
+                  top_score: typeof meta?.top_score === 'number' ? meta.top_score : 0,
+                }
+              : undefined,
+          };
+        })
       );
     } catch {
       if (!controller.signal.aborted) {
@@ -255,7 +279,10 @@ export function ChatPage({
     // 异步持久化会话与消息到服务端 PG17（失败不阻断问答体验）
     let sidForSave = activeSessionId;
     let assistantContent = '';
-    let latestMeta: { trace_id: string; citations: Citation[] } | null = null;
+    let assistantReasoning = '';
+    let assistantRetrievalMs: number | undefined;
+    let assistantSteps: NonNullable<ChatTurn['steps']> = [];
+    let latestMeta: { trace_id: string; citations: Citation[]; top_score: number; refused: boolean } | null = null;
     if (!sidForSave) {
       try {
         const created = await apiJson<{ id: string; title: string }>('/api/v1/qa/sessions', token, {
@@ -287,6 +314,20 @@ export function ChatPage({
         token,
         {
           onStatus: (status) => {
+            if (typeof status.duration_ms === 'number') {
+              assistantRetrievalMs = status.duration_ms;
+            }
+            const nextStep = {
+              stage: status.stage,
+              label: status.label,
+              duration_ms: status.duration_ms,
+              sources: status.sources,
+            };
+            if (
+              !assistantSteps.some((s) => s.stage === status.stage && s.label === status.label)
+            ) {
+              assistantSteps = [...assistantSteps, nextStep];
+            }
             setTurns((prev) =>
               prev.map((t) => {
                 if (t.id !== assistantId) return t;
@@ -297,20 +338,13 @@ export function ChatPage({
                 return {
                   ...t,
                   ...(typeof status.duration_ms === 'number' ? { retrievalMs: status.duration_ms } : {}),
-                  steps: [
-                    ...existing,
-                    {
-                      stage: status.stage,
-                      label: status.label,
-                      duration_ms: status.duration_ms,
-                      sources: status.sources,
-                    },
-                  ],
+                  steps: [...existing, nextStep],
                 };
               }),
             );
           },
           onReasoning: (delta) => {
+            assistantReasoning += delta;
             setTurns((prev) =>
               prev.map((t) =>
                 t.id === assistantId ? { ...t, reasoning: `${t.reasoning ?? ''}${delta}` } : t,
@@ -318,7 +352,12 @@ export function ChatPage({
             );
           },
           onMeta: (meta) => {
-            latestMeta = { trace_id: meta.trace_id, citations: meta.citations };
+            latestMeta = {
+              trace_id: meta.trace_id,
+              citations: meta.citations,
+              top_score: meta.top_score,
+              refused: meta.refused,
+            };
             setTurns((prev) =>
               prev.map((t) =>
                 t.id === assistantId
@@ -361,6 +400,7 @@ export function ChatPage({
             );
             // 被长度上限截断的半截回答仅在当前屏幕保留并提示，不作为完整结论写入持久化历史供后续多轮引用
             if (sidForSave && assistantContent.trim() && !done.truncated) {
+              const retrievalMs = typeof done.retrieval_ms === 'number' ? done.retrieval_ms : assistantRetrievalMs;
               void apiJson(`/api/v1/qa/sessions/${encodeURIComponent(sidForSave)}/messages`, token, {
                 method: 'POST',
                 body: JSON.stringify({
@@ -368,6 +408,15 @@ export function ChatPage({
                   content: assistantContent,
                   citations: latestMeta?.citations ?? [],
                   trace_id: latestMeta?.trace_id ?? done.trace_id ?? null,
+                  meta: {
+                    refused: Boolean(done.refused),
+                    model_used: done.model_used,
+                    top_score: latestMeta?.top_score ?? 0,
+                    ...(typeof retrievalMs === 'number' ? { retrieval_ms: retrievalMs } : {}),
+                    elapsed_ms: elapsedMs,
+                    ...(assistantSteps.length > 0 ? { steps: assistantSteps } : {}),
+                    ...(assistantReasoning ? { reasoning: assistantReasoning } : {}),
+                  },
                 }),
               }).catch(() => {});
             }

@@ -124,7 +124,7 @@ async def ready() -> dict[str, Any]:
     from fastapi.responses import JSONResponse
     from sqlalchemy import text
 
-    expected_head = os.environ.get("EXPECTED_ALEMBIC_VERSION", "0013_ingest_tombstones")
+    expected_head = os.environ.get("EXPECTED_ALEMBIC_VERSION", "0014_chat_message_meta")
     checks: dict[str, Any] = {}
     ok = True
 

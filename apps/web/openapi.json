@@ -3066,6 +3066,11 @@
               }
             ],
             "title": "Trace Id"
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
           }
         },
         "additionalProperties": false,

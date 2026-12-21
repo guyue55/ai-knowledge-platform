@@ -540,6 +540,7 @@ class ChatMessageCreateRequest(BaseModel):
     content: str = Field(min_length=1, max_length=20000)
     citations: list[dict[str, Any]] = Field(default_factory=list)
     trace_id: str | None = Field(default=None, max_length=128)
+    meta: dict[str, Any] = Field(default_factory=dict)
 
 
 def _qa_sf(repo: PgKnowledgeRepository):
@@ -656,7 +657,7 @@ async def list_chat_messages(
         rows = (
             await session.execute(
                 text(
-                    "SELECT id, role, content, citations, trace_id, created_at "
+                    "SELECT id, role, content, citations, trace_id, meta, created_at "
                     "FROM public.chat_messages WHERE session_id = :sid AND user_id = :u "
                     "ORDER BY created_at ASC, id ASC"
                 ),
@@ -716,6 +717,7 @@ async def list_chat_messages(
             visible_cits = raw_cits
             redacted = False
             content = str(r["content"])
+        raw_meta = r.get("meta") if isinstance(r.get("meta"), dict) else {}
         messages.append(
             {
                 "id": str(r["id"]),
@@ -724,6 +726,8 @@ async def list_chat_messages(
                 "citations": visible_cits,
                 "redacted": redacted,
                 "trace_id": str(r["trace_id"]) if r["trace_id"] else None,
+                # 引用被撤权/下线遮蔽时一并清空 meta，防止步骤或思考过程泄露失效文档信息
+                "meta": {} if redacted else raw_meta,
                 "created_at": r["created_at"].isoformat() if r["created_at"] else None,
             }
         )
@@ -750,8 +754,8 @@ async def append_chat_message(
             raise HTTPException(status_code=404, detail="会话不存在")
         await session.execute(
             text(
-                "INSERT INTO public.chat_messages (id, tenant_id, session_id, user_id, role, content, citations, trace_id) "
-                "VALUES (:id, :t, :sid, :u, :role, :content, CAST(:cits AS jsonb), :tr)"
+                "INSERT INTO public.chat_messages (id, tenant_id, session_id, user_id, role, content, citations, trace_id, meta) "
+                "VALUES (:id, :t, :sid, :u, :role, :content, CAST(:cits AS jsonb), :tr, CAST(:meta AS jsonb))"
             ),
             {
                 "id": mid,
@@ -762,6 +766,7 @@ async def append_chat_message(
                 "content": body.content,
                 "cits": json.dumps(body.citations, ensure_ascii=False),
                 "tr": body.trace_id,
+                "meta": json.dumps(body.meta if body.role == "assistant" else {}, ensure_ascii=False),
             },
         )
         await session.execute(

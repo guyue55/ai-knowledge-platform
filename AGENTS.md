@@ -35,7 +35,7 @@
 - **重要选型变更**：必须在 `docs/adr/` 新增或更新 ADR 记录原因与边界，不得静默推翻既有架构。
 - **新功能开发**：先在 `specs/<feature>/` 沉淀 `requirements.md` 与 `validation.md`，再拆解任务实现并对照验收。
 - **检索与 Prompt 迭代**：任何切片、模型或检索链路调整，必须通过 `evals/` 黄金评测集（Ragas / DeepEval）回归校验，确认无准确率与忠实度退化后方可合入。
-- **依赖与前端约定**：Python 依赖安装/锁文件更新优先使用阿里云源（`--index-url https://mirrors.aliyun.com/pypi/simple/`）；前端枚举状态文案统一走 `apps/web/src/api/documentLabels.ts`，`<select>` 样式受 `apps/web/src/index.css` 全局右侧留白、`::picker-icon` 隐藏与 `inline-flex` 垂直居中保护，弹窗需支持 `Escape` 关闭与防误关，禁止宣传后端尚未启用的解析能力。
+- **依赖与前端约定**：提交的 Python `uv.lock` **必须统一指向官方源 `https://pypi.org/simple`**（禁止把阿里云等镜像 URL 写入锁文件导致海外 GitHub Actions 触发 `403`；国内本机安装如需加速可临时设置 `UV_INDEX_URL`）；前端枚举状态文案统一走 `apps/web/src/api/documentLabels.ts`，`<select>` 样式受 `apps/web/src/index.css` 全局右侧留白、`::picker-icon` 隐藏与 `inline-flex` 垂直居中保护，弹窗需支持 `Escape` 关闭与防误关，禁止宣传后端尚未启用的解析能力。
 - **Git 提交规范**：提交信息使用中文，格式 `type(scope): 中文说明`，提交前至少运行 `git diff --check`。
 
 ## 4. 标准发版与发布流程（SemVer）

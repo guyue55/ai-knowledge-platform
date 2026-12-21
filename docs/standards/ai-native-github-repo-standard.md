@@ -493,6 +493,69 @@ changelog:
       labels: ["*"]
 ```
 
+### 12. `.github/workflows/ci.yml`（最小加固 CI 模板）
+
+```yaml
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # 生产级仓库推荐替换为完整 40 位 Commit SHA + 版本注释（可用 pinact 强校验）
+      - uses: actions/checkout@v4
+      - name: Run repository checks
+        run: |
+          git diff --check
+          ./scripts/verify-all.sh
+```
+
+### 13. `.gitignore`（最小防泄密基线）
+
+```gitignore
+# 环境变量与私钥（严禁入库）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 依赖、虚拟环境与构建产物
+node_modules/
+.venv/
+dist/
+build/
+__pycache__/
+*.pyc
+
+# 本地临时与系统文件
+tmp/
+.DS_Store
+```
+
+### 14. `.env.example`（配置契约模板）
+
+```dotenv
+# 复制为 .env 使用；严禁填入真实密钥或提交 .env
+APP_ENV=development
+DATABASE_URL=postgresql://user:password@127.0.0.1:5432/app_db
+OIDC_ISSUER=http://localhost/auth/realms/app
+API_KEY=replace_with_real_secret
+```
+
 ---
 
 ## 五、Git 提交、分支保护与发布规范
@@ -605,6 +668,13 @@ changelog:
 - [ ] `.devcontainer/devcontainer.json`（固定 `sha256` digest 隔离沙箱）
 - [ ] CI 接入真实有标注黄金集 `evals/`（分离拒答、隔离、检索命中、回答忠实度）与 OpenSSF Scorecard Action
 - [ ] 进阶产品创新：业务资产**一键导出为标准 `SKILL.md` 能力包**（脱敏 + 无 `allowed-tools`），或暴露只读 A2A `/.well-known/agent-card.json`
+
+### 新项目从 0 到 1 建仓执行顺序（5 步闭环）
+1. **初始化与防泄密**：建仓时立刻落入 `LICENSE`、`NOTICE`、`.gitignore`、`.env.example`、`.editorconfig`、`.gitattributes`，并在 GitHub Settings 开启 Secret Scanning + Push Protection。
+2. **双读者入口**：编写 `README.md`、`AGENTS.md`（`< 150` 行）+ 薄壳 `CLAUDE.md` / `.github/copilot-instructions.md` + `skills/<repo>/SKILL.md`（实测 `npx skills add --list`）。
+3. **协作与 CI 门禁**：配置 `CONTRIBUTING.md`、`SECURITY.md`、`CHANGELOG.md`、PR/Issue 模板、`dependabot.yml` 与加固版 `ci.yml`（跑通首次绿灯）。
+4. **分支与发布保护**：配置 **Repository Rulesets**（保护 `main` 与 `v*` Tag）、**Environments** 部署审批及（按需）**Immutable Releases**。
+5. **生态与可信交付**：接入 GitHub Pages（`llms.txt` + `openapi.json`）、MCP `server.json`（`workflow_call` 无密钥发布）、SBOM/SLSA 验签，并在 `docs/plans/deferred-heavy-items.md` 如实维护未做项。
 
 ---
 

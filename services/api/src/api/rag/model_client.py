@@ -423,7 +423,79 @@ async def stream_general_fallback_events(
             ]
             hint_block = "\n\n【弱相关授权参考（非直接依据）】\n" + "\n".join(hint_lines)
         messages.append({"role": "user", "content": f"当前问题：{question}{hint_block}"})
-        if cfg.provider not in {"anthropic", "openai_responses"}:
+        if cfg.provider == "openai_responses":
+            resp_headers: dict[str, str] = {"Content-Type": "application/json"}
+            if cfg.api_key:
+                resp_headers["Authorization"] = f"Bearer {cfg.api_key}"
+            try:
+                async with httpx.AsyncClient(timeout=40.0) as client:
+                    resp = await client.post(
+                        f"{cfg.base_url.rstrip('/')}/responses",
+                        headers=resp_headers,
+                        json={
+                            "model": cfg.model_name,
+                            "instructions": messages[0]["content"],
+                            "input": [
+                                {"role": m["role"], "content": m["content"]}
+                                for m in messages[1:]
+                            ],
+                            "max_output_tokens": _llm_max_tokens(),
+                        },
+                    )
+                    resp.raise_for_status()
+                    payload = resp.json()
+                    text_out = str(payload.get("output_text") or "").strip()
+                    if not text_out:
+                        parts: list[str] = []
+                        for item in payload.get("output") or []:
+                            for block in item.get("content") or []:
+                                if block.get("type") in {"output_text", "text"}:
+                                    parts.append(str(block.get("text", "")))
+                        text_out = "".join(parts).strip()
+                    if text_out:
+                        yield "delta", text_out, cfg.model_name
+                        if payload.get("status") == "incomplete":
+                            yield "truncated", "length", cfg.model_name
+                        return
+            except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
+                pass
+        elif cfg.provider == "anthropic":
+            anth_headers: dict[str, str] = {
+                "Content-Type": "application/json",
+                "anthropic-version": "2023-06-01",
+            }
+            if cfg.api_key:
+                anth_headers["x-api-key"] = cfg.api_key
+            base = cfg.base_url.rstrip("/")
+            url = f"{base}/messages" if base.endswith("/v1") else f"{base}/v1/messages"
+            try:
+                async with httpx.AsyncClient(timeout=40.0) as client:
+                    resp = await client.post(
+                        url,
+                        headers=anth_headers,
+                        json={
+                            "model": cfg.model_name,
+                            "system": messages[0]["content"],
+                            "temperature": 0.2,
+                            "max_tokens": _llm_max_tokens(),
+                            "messages": messages[1:],
+                        },
+                    )
+                    resp.raise_for_status()
+                    anth_payload = resp.json()
+                    text_out = "".join(
+                        str(b.get("text", ""))
+                        for b in (anth_payload.get("content") or [])
+                        if b.get("type") == "text"
+                    ).strip()
+                    if text_out:
+                        yield "delta", text_out, cfg.model_name
+                        if anth_payload.get("stop_reason") == "max_tokens":
+                            yield "truncated", "length", cfg.model_name
+                        return
+            except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
+                pass
+        elif cfg.provider not in {"anthropic", "openai_responses"}:
             headers: dict[str, str] = {"Content-Type": "application/json"}
             if cfg.api_key:
                 headers["Authorization"] = f"Bearer {cfg.api_key}"

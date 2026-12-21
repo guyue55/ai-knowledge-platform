@@ -48,17 +48,47 @@ class QAQueryRequest(BaseModel):
 
 
 _SUGGESTED_DOC_MIN_SCORE = max(0.0, min(float(os.environ.get("SUGGESTED_DOC_MIN_SCORE", "0.15")), 1.0))
+_MEANINGFUL_TEXT_RE = re.compile(r"[a-zA-Z\u4e00-\u9fff]")
+
+
+def _is_noise_query(question: str) -> bool:
+    """识别纯数字、纯标点、单字或重复无意义输入，避免浪费向量检索与 LLM 耗时。"""
+    stripped = question.strip()
+    if len(stripped) < 2:
+        return True
+    meaningful = _MEANINGFUL_TEXT_RE.findall(stripped)
+    if len(meaningful) < 2:
+        return True
+    # 全部为同一字符重复（如 "aaaa" / "哈哈哈哈"）
+    if len(set(ch.lower() for ch in meaningful)) == 1 and len(meaningful) >= 3:
+        return True
+    return False
+
+
+_NOISE_QUERY_MESSAGE = (
+    "未能识别有效问题，请补充具体诉求：\n"
+    "- 需解释的概念或术语（如系统名称、业务规则）\n"
+    "- 待排查的故障现象（报错信息、发生环节、影响范围）\n"
+    "- 需对比的方案或具体操作目标"
+)
 
 
 def _build_suggested_docs(
-    chunks: list[Any], *, top_score: float = 0.0, limit: int = 3
+    chunks: list[Any],
+    *,
+    top_score: float = 0.0,
+    chunk_scores: dict[str, float] | None = None,
+    limit: int = 3,
 ) -> list[dict[str, Any]]:
-    """仅在弱命中相关度达到下限时，从已通过 OpenFGA 鉴权的片段提取参考文档线索，避免无意义输入硬塞无关文档。"""
+    """仅在弱命中相关度达到下限时，从已通过 OpenFGA 鉴权的片段提取参考文档线索，支持逐切片分数过滤。"""
     if top_score < _SUGGESTED_DOC_MIN_SCORE:
         return []
     seen: set[str] = set()
     items: list[dict[str, Any]] = []
     for c in chunks:
+        chunk_id = str(getattr(c, "chunk_id", "") or "")
+        if chunk_scores and chunk_id in chunk_scores and chunk_scores[chunk_id] < _SUGGESTED_DOC_MIN_SCORE:
+            continue
         doc_id = str(getattr(c, "document_id", "") or "")
         if not doc_id or doc_id in seen:
             continue
@@ -382,12 +412,27 @@ async def query_knowledge(
     fga: OpenFGADep,
 ) -> dict[str, Any]:
     trace_id = f"tr_{uuid.uuid4().hex[:12]}"
+    if _is_noise_query(body.question):
+        return {
+            "trace_id": trace_id,
+            "refused": True,
+            "answer_source": "none",
+            "model_used": "input-guard",
+            "answer": _NOISE_QUERY_MESSAGE,
+            "citations": [],
+            "suggested_docs": [],
+            "top_score": 0.0,
+        }
     outcome = await _retrieve_authorized(body=body, user=user, repo=repo, fga=fga)
     if outcome.should_refuse or not outcome.chunks:
         suggested_docs = await _attach_suggested_doc_titles(
             getattr(repo, "_session_factory", None),
             user.tenant_id,
-            _build_suggested_docs(outcome.chunks or [], top_score=outcome.top_score),
+            _build_suggested_docs(
+                outcome.chunks or [],
+                top_score=outcome.top_score,
+                chunk_scores=getattr(outcome, "chunk_scores", None) or None,
+            ),
         )
         if body.answer_mode == "hybrid":
             model_cfgs = await load_tenant_model_configs(
@@ -505,6 +550,42 @@ async def stream_knowledge(
         import time
 
         t0 = time.perf_counter()
+        if _is_noise_query(body.question):
+            yield _sse(
+                "status",
+                {
+                    "stage": "refused",
+                    "label": "未识别有效问题，已跳过检索",
+                    "citation_count": 0,
+                    "top_score": 0.0,
+                    "duration_ms": round((time.perf_counter() - t0) * 1000),
+                },
+            )
+            yield _sse(
+                "meta",
+                {
+                    "trace_id": trace_id,
+                    "refused": True,
+                    "answer_source": "none",
+                    "model_used": "input-guard",
+                    "top_score": 0.0,
+                    "citations": [],
+                    "suggested_docs": [],
+                },
+            )
+            yield _sse("delta", {"content": _NOISE_QUERY_MESSAGE})
+            yield _sse(
+                "done",
+                {
+                    "trace_id": trace_id,
+                    "refused": True,
+                    "answer_source": "none",
+                    "model_used": "input-guard",
+                    "retrieval_ms": 0,
+                    "total_ms": round((time.perf_counter() - t0) * 1000),
+                },
+            )
+            return
         yield _sse(
             "status",
             {"stage": "retrieving", "label": "正在检索授权知识库并执行权限校验…"},
@@ -515,7 +596,11 @@ async def stream_knowledge(
             suggested_docs = await _attach_suggested_doc_titles(
                 getattr(repo, "_session_factory", None),
                 user.tenant_id,
-                _build_suggested_docs(outcome.chunks or [], top_score=outcome.top_score),
+                _build_suggested_docs(
+                    outcome.chunks or [],
+                    top_score=outcome.top_score,
+                    chunk_scores=getattr(outcome, "chunk_scores", None) or None,
+                ),
             )
             if body.answer_mode == "hybrid":
                 yield _sse(

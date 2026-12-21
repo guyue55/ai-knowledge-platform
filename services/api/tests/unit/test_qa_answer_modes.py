@@ -77,8 +77,45 @@ def test_strict_mode_weak_hits_return_deduped_suggested_docs(monkeypatch: Any) -
     assert "2 篇可能相关的授权文档" in data["answer"]
 
 
+def test_noise_query_skips_retrieval_immediately(monkeypatch: Any) -> None:
+    """纯数字/无意义输入（如 6666）应直接跳过耗时检索，毫秒级返回引导提示。"""
+
+    async def fail_if_called(**_: Any) -> Any:
+        raise AssertionError("噪声输入不应触发检索")
+
+    monkeypatch.setattr(qa_router_mod, "_retrieve_authorized", fail_if_called)
+    client = TestClient(_make_app())
+    resp = client.post("/api/v1/qa/query", json={"question": "6666", "answer_mode": "hybrid"})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["refused"] is True
+    assert data["answer_source"] == "none"
+    assert data["model_used"] == "input-guard"
+    assert data["suggested_docs"] == []
+
+
+def test_per_chunk_score_filtering_drops_low_score_tail(monkeypatch: Any) -> None:
+    """top_score 达标时，低于 0.15 的尾部切片也必须逐条剔除。"""
+
+    async def fake_retrieve(**_: Any) -> Any:
+        c1 = _chunk("doc_high", 1, "reference", "相关线索")
+        c2 = _chunk("doc_low", 1, "reference", "无关尾噪声")
+        return SimpleNamespace(
+            should_refuse=True,
+            chunks=[c1, c2],
+            top_score=0.20,
+            chunk_scores={c1.chunk_id: 0.20, c2.chunk_id: 0.03},
+        )
+
+    monkeypatch.setattr(qa_router_mod, "_retrieve_authorized", fake_retrieve)
+    client = TestClient(_make_app())
+    resp = client.post("/api/v1/qa/query", json={"question": "某业务异常"})
+    assert resp.status_code == 200
+    assert [d["document_id"] for d in resp.json()["suggested_docs"]] == ["doc_high"]
+
+
 def test_strict_mode_low_noise_score_suppresses_suggested_docs(monkeypatch: Any) -> None:
-    """如输入「6666」仅命中 0.08 低分噪声时，不得硬塞无关授权文档。"""
+    """即使绕过输入守卫，低分噪声（0.08）也不得硬塞无关授权文档。"""
 
     async def fake_retrieve(**_: Any) -> Any:
         return SimpleNamespace(
@@ -89,7 +126,7 @@ def test_strict_mode_low_noise_score_suppresses_suggested_docs(monkeypatch: Any)
 
     monkeypatch.setattr(qa_router_mod, "_retrieve_authorized", fake_retrieve)
     client = TestClient(_make_app())
-    resp = client.post("/api/v1/qa/query", json={"question": "6666"})
+    resp = client.post("/api/v1/qa/query", json={"question": "完全无关词汇"})
     assert resp.status_code == 200
     data = resp.json()
     assert data["refused"] is True

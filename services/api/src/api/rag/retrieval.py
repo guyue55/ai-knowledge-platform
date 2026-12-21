@@ -1,7 +1,7 @@
 """两段式权限过滤、权威分级重排与低置信度拒答门控（RAG 检索核心）。"""
 
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from api.authz.openfga_client import VisibleContainers
 
@@ -37,6 +37,7 @@ class RetrievalOutcome:
     top_score: float
     should_refuse: bool
     needs_query_rewrite: bool
+    chunk_scores: dict[str, float] = field(default_factory=dict)
 
 
 def coarse_filter_candidates(
@@ -172,9 +173,11 @@ def finalize_authorized_retrieval(
     filtered_chunks = (
         [item[1] for item in top_items if item[0] >= citation_floor] if not should_refuse else [item[1] for item in top_items]
     )
+    chunk_scores = {item[1].chunk_id: item[0] for item in top_items}
     return RetrievalOutcome(
         chunks=filtered_chunks,
         top_score=best_score,
         should_refuse=should_refuse,
         needs_query_rewrite=should_refuse,
+        chunk_scores=chunk_scores,
     )

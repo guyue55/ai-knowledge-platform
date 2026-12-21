@@ -9,6 +9,11 @@
 }
 
 @layer base {
+  html {
+    /* 预留纵向滚动条槽位，避免列表长短切换时整页左右跳动 */
+    scrollbar-gutter: stable;
+  }
+
   body {
     background-color: var(--kb-bg-canvas);
     font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;

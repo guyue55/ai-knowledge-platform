@@ -21,7 +21,7 @@ async def main() -> None:
         "DATABASE_URL",
         "postgresql+asyncpg://app_runtime:rt_dev%27pass_2026@127.0.0.1:6432/app_db",
     )
-    tenant_id = os.environ.get("TENANT_ID", "tenant_demo")
+    tenant_id = os.environ.get("TENANT_ID", "default").strip() or "default"
     embedding_version = os.environ.get("EMBEDDING_VERSION", "v1")
 
     engine = create_async_engine(db_url, pool_pre_ping=True, connect_args={"statement_cache_size": 0})

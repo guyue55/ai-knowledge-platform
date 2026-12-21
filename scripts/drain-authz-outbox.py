@@ -129,7 +129,7 @@ async def drain_tenant_outbox(tenant_id: str, limit: int = 200) -> dict[str, int
 
 
 def main() -> None:
-    tenant_id = os.environ.get("OUTBOX_TENANT_ID", "tenant_demo").strip()
+    tenant_id = os.environ.get("OUTBOX_TENANT_ID", "default").strip() or "default"
     limit = int(os.environ.get("OUTBOX_LIMIT", "200"))
     result = asyncio.run(drain_tenant_outbox(tenant_id, limit=limit))
     print(f"OUTBOX_DRAIN_RESULT: {result}")

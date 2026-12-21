@@ -66,7 +66,14 @@ OPENFGA_PRESHARED_KEYS="<来自 infra/.env>" \
   1. 用 `KC_BOOTSTRAP_ADMIN_USERNAME` / `KC_BOOTSTRAP_ADMIN_PASSWORD` 首次登录 `master` realm；
   2. 创建**独立永久管理员账号**（强密码）并开启 **OTP / WebAuthn MFA**；
   3. 按 Keycloak 26 官方建议，在 `master` realm 初始化完成后**从 Compose 中移除 `KC_BOOTSTRAP_ADMIN_*`**（如忘密可用 `bin/kc.sh bootstrap-admin user` 恢复）；
-  4. 创建业务 Realm `ai-kb`（login theme 选 `ai-kb`）、创建公开 SPA Client `ai-kb-web`（配置生产 HTTPS `Valid redirect URIs` 与 `Web origins`，关闭 Direct Access Grants）。
+  4. 创建业务 Realm `ai-kb`（login theme 选 `ai-kb`）、创建公开 SPA Client `ai-kb-web`（配置生产 HTTPS `Valid redirect URIs` 与 `Web origins`，开启 Standard Flow + PKCE `S256`，关闭 Direct Access Grants）；
+  5. **注册 `tenant_id` User Profile 属性**（`Realm settings` → `User profile` → `Create attribute`）：`name=tenant_id`、`displayName=Tenant ID`，权限设为 **`view: ["admin"]`、`edit: ["admin"]`**（**必做**，否则 Keycloak 26 会丢弃自定义属性，且避免普通用户在「更新账户信息」页看到内部标识）；
+  6. **配置 `tenant_id` JWT Protocol Mapper**（`Clients` → `ai-kb-web` → `Client scopes` → `ai-kb-web-dedicated` → `Add mapper` → `User Attribute`）：`User Attribute=tenant_id`、`Token Claim Name=tenant_id`、`Claim JSON Type=String`，勾选 `Add to ID token` / `access token` / `userinfo`（**必做**，否则后端验签报 `Missing required tenant_id claim`）；
+  7. **初始化首个租户与管理员**（推荐单企业默认 `tenant_id=default`，或自定义企业标识如 `tenant_acme`）：
+     - 在 Keycloak `ai-kb` Realm 创建首个管理员用户并在 `Attributes` 填入 `tenant_id=<租户ID>`；
+     - 在 PostgreSQL `public.tenants` 与 `public.tenant_members` 写入对应租户与 `role='admin'` 记录；
+     - 在 OpenFGA 写入 `user:<user_id>` → `admin` → `tenant:<租户ID>`（及 `member`）关系（此后新增成员全部在 Web「成员与权限 → 空间成员」操作，后端自动继承管理员 `tenant_id`）；
+     - 运维脚本 `scripts/drain-authz-outbox.py` 与 `scripts/backfill-embeddings.py` 默认使用 `default`；若使用自定义租户 ID，运行前须显式传 `OUTBOX_TENANT_ID` / `TENANT_ID`。
 
 ### 步骤 5：启动应用与网关层
 ```bash

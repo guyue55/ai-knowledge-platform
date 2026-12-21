@@ -1,6 +1,6 @@
 # GitHub 项目标准与 AI 原生最佳实践规范
 
-> 更新日期：2026-12-21 · 提炼基线：`ai-knowledge-platform @ v0.1.15` · 融合标准：GitHub Community Health Files、OpenSSF Scorecard、Conventional Commits、SemVer、Keep a Changelog、SPDX/Apache-2.0、`agentskills.io`、`llms.txt`、MCP Registry `server.json`、A2A、SLSA v1 / Sigstore。
+> 更新日期：2026-12-21 · 提炼基线：`ai-knowledge-platform @ v0.1.15` · 融合标准：GitHub Community Health Files、OpenSSF Scorecard & Best Practices Badge、Immutable Releases、Conventional Commits、SemVer、Keep a Changelog、Diátaxis、MADR、SPDX/REUSE/Apache-2.0、`pre-commit`、`agentskills.io`、`llms.txt`/`llms-full.txt`、MCP Registry `server.json`、A2A、SLSA v1 / Sigstore。
 >
 > 目标：作为任何新建或存量 GitHub 项目的**总纲与可复制模板**——从全局架构到单文件格式，从社区治理到 AI 分发与供应链信任，实现**人可读、AI 可懂、可发现、可调用、可验证、可信任**。
 
@@ -30,6 +30,8 @@
 ├── README.md                        # 首屏总览：定位、徽章、特性、截图、快速开始、Skill/MCP 入口
 ├── LICENSE                          # 必须放根目录（推荐 Apache-2.0，商用与专利授权清晰）
 ├── NOTICE                           # Apache-2.0 版权与归属声明
+├── LICENSES/ · REUSE.toml           # 可选（严格合规项目）：FSFE REUSE 机器可读版权与 SPDX 声明
+├── CITATION.cff                     # 可选（研究/工具型项目）：GitHub 自动显示引用按钮与 Zenodo DOI
 ├── CONTRIBUTING.md                  # 贡献指南：环境准备、分支、提交规范、测试与 PR 要求
 ├── CODE_OF_CONDUCT.md               # 社区行为准则（开源多外部协作者项目强烈建议）
 ├── SUPPORT.md                       # 用户求助渠道（GitHub 新建 Issue 时自动展示）
@@ -39,6 +41,7 @@
 ├── CLAUDE.md                        # 薄壳引用：@AGENTS.md（禁止复制粘贴）
 ├── .editorconfig                    # 跨编辑器编码/换行/缩进规范
 ├── .gitattributes                   # 统一换行符与 linguist-generated（折叠锁文件/生成物 PR diff）
+├── .pre-commit-config.yaml          # 本地提交前钩子（空白/YAML/大文件/密钥/lint，与 CI 共用）
 ├── .gitignore                       # 提前拦截 .env、私有数据、缓存与构建产物
 ├── .dockerignore                    # 控制 Docker 构建上下文体积与防止敏感文件打入镜像
 ├── server.json                      # 官方 MCP Registry 声明（2025-12-11 schema）
@@ -67,14 +70,15 @@
 ├── site/
 │   ├── index.html                   # GitHub Pages 静态门户
 │   ├── api.html                     # 交互式 OpenAPI 文档页
-│   └── llms.txt                     # 面向 LLM 的 Markdown 文档索引
+│   ├── llms.txt                     # 面向 LLM 的轻量 Markdown 文档索引
+│   └── llms-full.txt                # 可选：单文件全文汇总，便于 LLM 一次拉取完整上下文
 ├── scripts/
 │   ├── check-version-sync.py        # 统一强校验清单、锁文件、门户、双 SKILL.md、server.json 与 CHANGELOG
 │   ├── verify-all.sh                # 一键本地全量门禁入口
 │   └── bootstrap-prod-admin.py      # 可选：幂等初始化脚本（零硬编码密码、支持 --dry-run）
-└── docs/
+└── docs/                            # 推荐按 Diátaxis 四象限组织：tutorials / how-to / reference / explanation
     ├── releasing.md                 # 唯一发版操作手册
-    ├── adr/                         # 架构决策记录（ADR：记录关键选型、权衡与废弃原因）
+    ├── adr/                         # 架构决策记录（推荐 MADR 格式 + template.md）
     ├── standards/                   # 可跨项目复用的规范文档
     └── plans/deferred-heavy-items.md # 暂缓项与未验收待办清单（防 AI 遗忘或误报完成）
 ```
@@ -107,6 +111,9 @@
 | :--- | :--- |
 | **`.editorconfig`** | `root = true`、`charset = utf-8`、`end_of_line = lf`、`insert_final_newline = true`、`trim_trailing_whitespace = true`；Python 缩进 4 空格，TS/JS/JSON/YAML 2 空格，`Makefile` 使用 Tab。 |
 | **`.gitattributes`** | `* text=auto eol=lf` 统一跨平台换行；为锁文件、`openapi.json`、`dist/`、`*.min.js` 标注 `linguist-generated=true`，PR diff 默认折叠且不污染仓库语言占比统计。 |
+| **`.pre-commit-config.yaml`** | 本地 `git commit` 前与 CI 复用同一套轻量钩子（`trailing-whitespace`、`end-of-file-fixer`、`check-yaml`、`check-added-large-files`、密钥扫描与语言 lint），实现质量左移。 |
+| **`CITATION.cff`** | 可选（科研/学术/基准项目）：放根目录后 GitHub 侧边栏自动渲染「Cite this repository」（APA/BibTeX），对接 Zenodo 可为每次 Release 自动铸造 DOI。 |
+| **`LICENSES/` + `REUSE.toml`** | 可选（严格合规项目）：按 FSFE REUSE 规范为源码标注 `SPDX-FileCopyrightText` 与 `SPDX-License-Identifier`，配合 CI `reuse lint` 确保无未授权文件混入。 |
 | **`.gitignore`** | 明确忽略 `.env` / `.env.*`（保留 `.env.example`）、私钥/证书、本地临时数据库/上传物、`node_modules/`、`.venv/`、构建产物与个人 IDE 缓存。 |
 | **`.dockerignore`** | 忽略 `.git`、`.env*`、`node_modules`、`.venv`、测试产物、文档与截图，避免镜像臃肿和密钥泄漏。 |
 | **`CHANGELOG.md`** | 遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)：顶部保留 `## [Unreleased]`，每次发版新增 `## [X.Y.Z] - YYYY-MM-DD`，分类用 `Added / Changed / Fixed / Security / Deprecated / Removed`；**只记录真实提交，禁止编造**。 |
@@ -119,7 +126,8 @@
 | **`AGENTS.md`** | 写清：项目定位、目录地图、启动/测试/构建命令、架构红线、权限/安全边界、Git 提交格式、发版索引、暂缓项入口。保持精炼可执行，**作为单一权威源**。 |
 | **`CLAUDE.md` / `.github/copilot-instructions.md`** | **薄壳引用** `@AGENTS.md`，禁止复制粘贴正文，彻底消除多份指令漂移。 |
 | **`skills/<name>/SKILL.md`** | YAML Frontmatter：`name`（小写/数字/连字符，≤ 64 字符，**与父目录同名**）、`description`（≤ 1024 字符，写清触发时机与输入输出）、`license`、`compatibility`、`metadata`。正文建议 `< 500` 行，默认**不写宽泛 `allowed-tools`**。 |
-| **`site/llms.txt`** | 遵循 [llmstxt.org](https://llmstxt.org)：`# 项目名` + `> 一句话定位` + `## Docs` 列表（每行 `- [标题](URL): 一句话说明`），随 GitHub Pages 发布。 |
+| **`site/llms.txt` / `llms-full.txt`** | 遵循 [llmstxt.org](https://llmstxt.org)：`llms.txt` 为轻量索引（`# 项目名` + `> 一句话定位` + `## Docs`）；可选提供 `llms-full.txt` 汇总核心全文供单次拉取，随 GitHub Pages 发布。 |
+| **`/.well-known/agent-skills/index.json`** | 可选（多 Skill Web 服务）：`agentskills.io` 站点级技能发现索引，方便外部 Agent 自动枚举可安装能力。 |
 | **`openapi.json`** | 由源码自动导出（禁止手改），CI 与发版时比对规范化 JSON 的版本、路径数与 SHA-256 摘要，保证 `repo` / `live` / `pages` 三端一致。 |
 | **`/.well-known/mcp/server-card.json`** | 描述 MCP 端点、传输协议、鉴权方式与只读工具列表，便于客户端自动发现。 |
 | **`server.json`** | 遵循官方 MCP Registry `2025-12-11` schema；**`description` 必须 `<= 100` 字符**，域名与 Bearer Token 用 `variables` / `headers`（`isSecret: true`）占位。 |
@@ -339,9 +347,13 @@ apps/web/openapi.json linguist-generated=true
 - **基础元数据**：补齐清晰的 `Description`、`Website`（GitHub Pages 地址）与 `Topics` 标签（提升检索发现率）。
 - **合并策略**：统一约定 Squash / Rebase / Merge Commit（推荐 Squash 保持 `main` 线性可读），开启 **Automatically delete head branches**。
 - **安全与合规**：开启 **Private Vulnerability Reporting**、**Secret Scanning + Push Protection**、**Dependabot alerts / security updates**。
-- **Tag 与发布保护**：用 **Repository Rulesets** 保护 `v*` 发布标签（禁止覆盖/强删已发布 Tag）。
+- **Tag 与不可变发布（Immutable Releases）**：用 **Repository Rulesets** 保护 `v*` 发布标签（禁止覆盖/强删）；在 **Settings → Releases** 开启 **Enable release immutability**——CI 须采用 **先创建 Draft Release → 上传全部资产 → 再 Publish 锁定** 的两步流程，防止发布后被篡改。
+- **OpenSSF 认证阶梯（按需对照）**：
+  - **Passing（基础达标）**：HTTPS 官网/文档、OSI 开源协议、SemVer 与 Release Notes、Bug 跟踪、私密漏洞上报（`SECURITY.md`）、自动化测试与 CI、静态分析（SAST）。
+  - **Silver / Gold（成熟企业级）**：DCO/CLA、Bus Factor 多维护者治理、依赖漏洞监控、高测试覆盖率（80%+ / 90%+）、强制 2FA、多组织独立评审与可复现构建。
 
 ### 5.4 运行时可观测性与运维底线（服务型项目）
+- **文档体系（Diátaxis + MADR）**：中大型项目文档建议按 [Diátaxis](https://diataxis.fr/) 分为 `tutorials/`（入门学习）、`how-to/`（目标导向配方）、`reference/`（API/参数字典）、`explanation/`（架构与概念讨论）；重大架构取舍写入 `docs/adr/0001-*.md`（MADR 模板含 Context / Considered Options / Decision Outcome）。
 - 区分 **`/health`（存活探针：进程是否活着）** 与 **`/ready`（就绪探针：必需配置、数据库迁移与关键依赖是否全部达标）**；切流与验收以 `/ready` 为门槛。
 - 结构化日志不打印正文/密钥/Token；重大架构取舍写入 `docs/adr/`，回档与回滚步骤固化为可重复脚本。
 
@@ -417,8 +429,8 @@ apps/web/openapi.json linguist-generated=true
   - AI 入口与分发：`AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`、双 `SKILL.md` 矩阵（`ai-knowledge-platform`、`ai-kb-query`）、`site/llms.txt`、`server.json`、`/.well-known/mcp/server-card.json`、`/.well-known/agent-card.json`、知识胶囊一键导出 `export-skill`（真实 PG17 + OpenFGA + 浏览器下载 `200 OK`）；
   - 门禁与供应链：`scripts/check-version-sync.py`（17 处强校验）、`release.yml` 全链路（`verify` → `api`/`web` 镜像 + SPDX SBOM + SLSA v1 Provenance → `create-release` → `workflow_call` 调用 `publish-mcp.yml`）、双镜像 `gh attestation verify` 通过、官方 MCP Registry 收录 `0.1.15`（`isLatest=True`）、三端 OpenAPI 摘要完全一致（`('0.1.15', 52, '4ca42dea61709de1')`）、固定 digest `.devcontainer/devcontainer.json`。
 - **本规范推荐但本仓库尚未单独补齐 / 仍需人工确认的项**：
-  - `CODE_OF_CONDUCT.md`、`SUPPORT.md`、`.github/FUNDING.yml`、`.github/CODEOWNERS`、`.gitattributes`（含 `linguist-generated`）、`docs/adr/`、Markdown Issue 模板升级为 YAML Issue Forms、CodeQL 与 OpenSSF Scorecard Action（均按需可选）；
-  - GitHub Repository Rulesets（含 `v*` Tag 保护）、Private Vulnerability Reporting、Secret Scanning / Push Protection、Topics 与合并策略属仓库后台设置，需在 GitHub Settings 页面手动确认；
+  - `CODE_OF_CONDUCT.md`、`SUPPORT.md`、`.github/FUNDING.yml`、`.github/CODEOWNERS`、`.gitattributes`（含 `linguist-generated`）、`.pre-commit-config.yaml`、`CITATION.cff`、`LICENSES/` + `REUSE.toml`、`site/llms-full.txt`、`/.well-known/agent-skills/index.json`、`docs/adr/`（MADR）、Markdown Issue 模板升级为 YAML Issue Forms、CodeQL 与 OpenSSF Scorecard Action（均按项目类型按需可选）；
+  - GitHub Repository Rulesets（含 `v*` Tag 保护）、**Immutable Releases**（启用前须先将 `release.yml` 改为 Draft → 附件 → Publish）、Private Vulnerability Reporting、Secret Scanning / Push Protection、Topics 与合并策略属仓库后台设置，需在 GitHub Settings 页面手动确认；
   - 外部第三方 MCP 目录（Glama / Smithery）需账号手动导入；`services/ingestion` 重型 `docling` 镜像暂未自动构建；GHCR 包匿名可见性需确认 Public；
   - 正式 VM 冷启动、跨组件备份恢复与有标注 `evals/golden/seed_evals.jsonl` 仍按 `docs/plans/deferred-heavy-items.md` 暂缓待办。
 - **新项目复用前须二次核查外部最新规范**：MCP Registry `server.schema.json` 最新版本、A2A `agent-card.json` 字段演进、GitHub Repository Rulesets / OpenSSF Scorecard API 与 Cosign / Syft / Attestation Action 的最新主版本及最小 `permissions`。

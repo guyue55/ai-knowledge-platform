@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-21
+
+### Added
+- **一键导出「知识胶囊」（`SKILL.md` zip Bundle）**：新增 `specs/skill-export/spec.md`、`GET /api/v1/workspace/projects/{project_id}/export-skill`（OpenFGA 项目与逐文档鉴权、发布可见性过滤、二次本地脱敏、无 `allowed-tools`、重名 slug 去重与审计日志 `workspace:export_skill`），并在知识库页增加 `导出 Skill` 按钮。
+- **只读 A2A v1.0 Agent Card**：新增 `GET /.well-known/agent-card.json` 及 Caddy 开发/生产代理路由，复用现有 MCP 与 OIDC 鉴权。
+- **固定 digest 开发容器**：新增 `.devcontainer/devcontainer.json`（锁定真实 `sha256` 基础镜像 digest，含 Node 22 / `uv` / `pnpm@latest`）。
+
+### Fixed
+- **OpenFGA 批量鉴权分片**：`OpenFGAAuthzClient.batch_check_documents` 按每批 `≤50` 分片调用 `/batch-check`，避免超过 OpenFGA 默认批量上限报错。
+- **文档与索引对齐**：同步 `README.md`、`site/llms.txt`、`docs/plans/ai-native-3-phase-blueprint.md` 至 17 处版本门禁与 `52` 条 OpenAPI 路径，并补齐前端 Blob 回收延迟与单元测试。
+
 ## [0.1.11] - 2026-12-21
 
 ### Fixed

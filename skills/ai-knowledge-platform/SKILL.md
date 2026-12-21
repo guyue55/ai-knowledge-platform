@@ -61,11 +61,17 @@ Before running commands, **detect the host environment first** and choose the ma
    Initialize Keycloak realm `ai-kb` (`ai-kb` login theme, SPA client `ai-kb-web` with PKCE S256 & Direct Access Grants **off**), `tenant_id` User Profile (`view/edit: ["admin"]`), JWT mapper, and the first admin user (`tenant_id=default`, forced password change on first login) via the zero-hardcoded-secret script `scripts/bootstrap-prod-admin.py` (supports `--dry-run`; do **not** run `scripts/init-keycloak-realm.py` in production). See `docs/deployment-routes-gcp.md` §4 for exact env vars.
 
 4. **Start API, Worker, Web, Caddy & Agentgateway** (always pin `APP_VERSION`, never use `:latest`):
+   Pull prebuilt images first and pass `--no-build` so Compose does **not** silently fall back to building from source if the registry is unreachable. Do **not** pass `--no-build` on step 2 (the `postgres` service currently builds locally from `infra/postgres`).
    ```bash
    APP_VERSION=0.1.19 docker compose --env-file infra/.env --profile gateway \
-     -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d
+     -f infra/docker-compose.yml -f infra/docker-compose.prod.yml \
+     pull api taskiq-worker web
+   APP_VERSION=0.1.19 docker compose --env-file infra/.env --profile gateway \
+     -f infra/docker-compose.yml -f infra/docker-compose.prod.yml \
+     up -d --no-build
    ```
-   *(PowerShell equivalent: `$env:APP_VERSION="<version>"; docker compose --env-file infra/.env --profile gateway -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d`)*
+   *(PowerShell equivalent: `$env:APP_VERSION="<version>"; docker compose --env-file infra/.env --profile gateway -f infra/docker-compose.yml -f infra/docker-compose.prod.yml pull api taskiq-worker web; docker compose --env-file infra/.env --profile gateway -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d --no-build`)*
+   *(Fallback: only use `--build` when developing locally or when `ghcr.io` is unreachable and local source build is intended.)*
 
 For the full dual-route guide (VM + Compose and Cloud Run research), read `docs/deployment-routes-gcp.md`.
 

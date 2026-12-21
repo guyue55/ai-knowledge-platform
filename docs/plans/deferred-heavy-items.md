@@ -55,7 +55,7 @@
 | **常驻 `authz_outbox` 后台补偿 Worker** | 当前队列积压为 `0`，沿用 [drain-authz-outbox.py](../../scripts/drain-authz-outbox.py) 手动/cron 触发。 | 出现持续 ACL 漂移或高频跨库迁移/撤权时。 |
 | **向量 `index_version` 蓝绿切换** | 语料规模小，原地重建 + `status='active' AND document_version=:ver` 写回保护已足够。 | 语料规模大到原地重建影响线上召回，或频繁切换 Embedding 模型时。 |
 | **`ingest_jobs` 可重放载荷持久化** | 丢队列由上游系统重推兜底，不提前扩表与重放状态机。 | 上游无法重推或要求平台承诺零丢失 SLA 时。 |
-| **`linux/arm64` 多架构正式镜像构建** | 本机开发直接跑源码；正式镜像维持 `linux/amd64` 避免拖慢 CI。 | 实际生产 VM 切换为 ARM64 架构时。 |
+| **`linux/arm64` 多架构正式镜像构建** | **已完成（`v0.1.19`）**：`api` 与 `web` 已通过 `ubuntu-24.04` + `ubuntu-24.04-arm` 原生并发构建并合并为双架构 OCI Index，含每架构 SPDX SBOM 与 SLSA v1 Provenance。 | — |
 | **整套替换知识引擎 / 扩接全部连接器 / 默认启用全部 Profile** | 保留 PG17 + OpenFGA + Keycloak + Web/API 核心栈，只做单项能力对照。 | 真实质量评测或吞吐压测明确暴露瓶颈时。 |
 | **GCP Cloud Run 托管路线落地** | [deployment-routes-gcp.md](../deployment-routes-gcp.md) 仅作技术预研，优先走通 VM + Compose。 | VM 形态试点稳定且有明确云托管扩容需求时。 |
 
@@ -68,3 +68,5 @@
 | **P1 · 试点前** | **`run_seed_evals.py` 在线全量跑分与 `seed_evals.jsonl` 标注补齐** | 在 API 稳定运行态重跑 [run_seed_evals.py](../../evals/runners/run_seed_evals.py) 记录真实召回、忠实度与拒答分数；逐步补齐 100 题 `expected_doc_ids`（当前 `0/100`）。 |
 | **P2 · 安全收尾** | **远端历史残余引用核查与清理** | `main` 与 `v0.1.0`–`v0.1.6` 已完全不含真实数据；远端仍存在 2 条重写前旧 Dependabot 分支（`dependabot/npm_and_yarn/apps/web/typescript-7.0.2`、`vitejs/plugin-react-5.2.0`）及只读 `refs/pull/1..6`（后者需 GitHub Support 清理），待仓库管理员决定。 |
 | **P2 · 按需** | **`services/ingestion` 重型 `docling` 镜像独立构建** | 暂不纳入自动 Release（体积大、构建慢），有明确部署需求时再单独配置构建流水线。 |
+| **P2 · 部署降门槛** | **`api-migrate` 一次性 Init 容器（Alembic 自动迁移）** | 使用同一 `api:${APP_VERSION}` 镜像执行 `alembic upgrade head`（**不设** `restart:`），`api` 依赖 `condition: service_completed_successfully`，使目标机免装 Python/`alembic`；实施前须核查 `app_migrator` 与 `DIRECT_DATABASE_URL` 网络连通性。 |
+| **P2 · 部署降门槛** | **`infra/postgres`（`pgvector` + `pg_bigm`）双架构发布到 GHCR** | 纳入 `release.yml` 原生 `amd64`/`arm64` 构建后，核心基础设施部署也可彻底免本地 `build:`（可全量 `--no-build`）；实施前须实测 `ubuntu-24.04-arm` 编译耗时。 |

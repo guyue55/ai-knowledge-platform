@@ -58,6 +58,7 @@
 | **`linux/arm64` 多架构正式镜像构建** | **已完成（`v0.1.19`）**：`api` 与 `web` 已通过 `ubuntu-24.04` + `ubuntu-24.04-arm` 原生并发构建并合并为双架构 OCI Index，含每架构 SPDX SBOM 与 SLSA v1 Provenance。 | — |
 | **整套替换知识引擎 / 扩接全部连接器 / 默认启用全部 Profile** | 保留 PG17 + OpenFGA + Keycloak + Web/API 核心栈，只做单项能力对照。 | 真实质量评测或吞吐压测明确暴露瓶颈时。 |
 | **GCP Cloud Run 托管路线落地** | [deployment-routes-gcp.md](../deployment-routes-gcp.md) 仅作技术预研，优先走通 VM + Compose。 | VM 形态试点稳定且有明确云托管扩容需求时。 |
+| **Web 可视化提示词管理（Prompt Config UI）** | 核心 API 当前仅 2 条系统提示词（`services/api/src/api/rag/model_client.py` 中的 `_GROUNDED_SYSTEM_PROMPT` 与 `_GENERAL_FALLBACK_SYSTEM_PROMPT`），沿用 Git + `evals/` 回归管理更稳，避免开放编辑破坏引用/拒答边界。 | 出现 ≥ 2 个租户需定制回答风格/行业格式，或非技术人员需高频调优且无法等待发版时（届时走 `tenant_prompt_configs` + `FORCE RLS` + 不可覆盖安全尾注 + 一键恢复默认）。 |
 
 ## 7. 未完成 / 试点前必做清单（Pending Verification）
 

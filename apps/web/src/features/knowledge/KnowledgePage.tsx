@@ -123,6 +123,8 @@ export function KnowledgePage({
   const [jobs, setJobs] = useState<{
     id: string; source_system: string; external_id: string; generation: number;
     status: string; error_message: string | null; created_at: string | null;
+    document_id?: string | null; document_title?: string | null;
+    project_id?: string | null; project_name?: string | null;
   }[]>([]);
   const [jobsTotal, setJobsTotal] = useState(0);
   const [jobsOffset, setJobsOffset] = useState(0);
@@ -231,6 +233,8 @@ export function KnowledgePage({
         items: {
           id: string; source_system: string; external_id: string; generation: number;
           status: string; error_message: string | null; created_at: string | null;
+          document_id?: string | null; document_title?: string | null;
+          project_id?: string | null; project_name?: string | null;
         }[];
       }>(`/api/v1/workspace/ingest-jobs?${qs.toString()}`, token);
       setJobs(res.items);
@@ -950,8 +954,8 @@ export function KnowledgePage({
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-slate-100 text-slate-500">
-                          <th className="py-2 pr-3 font-medium">任务 ID</th>
-                          <th className="py-2 px-3 font-medium">来源 / 外部 ID</th>
+                          <th className="py-2 pr-3 font-medium">文档 / 来源</th>
+                          <th className="py-2 px-3 font-medium">所属知识库</th>
                           <th className="py-2 px-3 font-medium">状态</th>
                           <th className="py-2 px-3 font-medium">错误信息</th>
                           <th className="py-2 pl-3 text-right font-medium">时间</th>
@@ -959,13 +963,29 @@ export function KnowledgePage({
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {jobs.map((j) => (
-                          <tr key={j.id}>
-                            <td className="py-2 pr-3 font-mono text-[11px] text-slate-600">{j.id}</td>
-                            <td className="py-2 px-3 text-[11px] text-slate-600" title={`${j.source_system}:${j.external_id}`}>
-                              <span>{formatSourceSystem(j.source_system)}</span>
-                              <span className="ml-1.5 font-mono text-slate-400">{j.external_id}</span>
+                          <tr key={j.id} title={`任务 ID：${j.id} · 外部 ID：${j.external_id}`}>
+                            <td className="py-2 pr-3 max-w-sm">
+                              {j.document_id && j.document_title ? (
+                                <WorkspaceDocumentLink
+                                  documentId={j.document_id}
+                                  onOpen={onOpenDocument}
+                                  className="block truncate font-medium text-slate-900 hover:text-indigo-700"
+                                >
+                                  {j.document_title}
+                                </WorkspaceDocumentLink>
+                              ) : (
+                                <div className="truncate font-medium text-slate-700">
+                                  {formatSourceSystem(j.source_system)}
+                                </div>
+                              )}
+                              <div className="mt-0.5 truncate text-[11px] text-slate-400">
+                                {formatSourceSystem(j.source_system)} · 版本 v{j.generation}
+                              </div>
                             </td>
-                            <td className="py-2 px-3">
+                            <td className="py-2 px-3 text-[11px] text-slate-600 whitespace-nowrap">
+                              {j.project_name || '—'}
+                            </td>
+                            <td className="py-2 px-3 whitespace-nowrap">
                               <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                                 j.status === 'indexed' ? 'bg-emerald-50 text-emerald-700'
                                   : j.status === 'failed' ? 'bg-rose-50 text-rose-700'
@@ -975,7 +995,7 @@ export function KnowledgePage({
                             <td className="py-2 px-3 max-w-xs truncate text-rose-600" title={j.error_message ?? ''}>
                               {j.error_message || '—'}
                             </td>
-                            <td className="py-2 pl-3 text-right font-mono text-[11px] text-slate-400">
+                            <td className="py-2 pl-3 text-right font-mono text-[11px] text-slate-400 whitespace-nowrap">
                               {j.created_at ? j.created_at.replace('T', ' ').slice(0, 19) : '—'}
                             </td>
                           </tr>

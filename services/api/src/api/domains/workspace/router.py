@@ -1048,10 +1048,21 @@ async def list_ingest_jobs(
         rows = (
             await session.execute(
                 text(
-                    "SELECT id, source_system, external_id, generation, status, error_message, created_at, updated_at "
-                    "FROM public.ingest_jobs "
-                    "WHERE (:st = '' OR status = :st) "
-                    "ORDER BY created_at DESC LIMIT :lim OFFSET :off"
+                    "SELECT j.id, j.source_system, j.external_id, j.generation, j.status, "
+                    "       j.error_message, j.created_at, j.updated_at, "
+                    "       d.id AS document_id, d.title AS document_title, "
+                    "       p.id AS project_id, p.name AS project_name "
+                    "FROM public.ingest_jobs j "
+                    "LEFT JOIN public.document_state ds "
+                    "  ON ds.tenant_id = j.tenant_id "
+                    " AND ds.source_system = j.source_system "
+                    " AND ds.external_id = j.external_id "
+                    "LEFT JOIN public.documents d "
+                    "  ON d.tenant_id = ds.tenant_id AND d.id = ds.document_id "
+                    "LEFT JOIN public.projects p "
+                    "  ON p.tenant_id = d.tenant_id AND p.id = d.project_id "
+                    "WHERE (:st = '' OR j.status = :st) "
+                    "ORDER BY j.created_at DESC LIMIT :lim OFFSET :off"
                 ),
                 {"st": st, "lim": capped, "off": safe_offset},
             )
@@ -1069,6 +1080,10 @@ async def list_ingest_jobs(
                 "generation": int(r["generation"]),
                 "status": str(r["status"]),
                 "error_message": str(r["error_message"]) if r["error_message"] else None,
+                "document_id": str(r["document_id"]) if r["document_id"] else None,
+                "document_title": str(r["document_title"]) if r["document_title"] else None,
+                "project_id": str(r["project_id"]) if r["project_id"] else None,
+                "project_name": str(r["project_name"]) if r["project_name"] else None,
                 "created_at": r["created_at"].isoformat() if r["created_at"] else None,
                 "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
             }

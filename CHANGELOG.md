@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-21
+
+### Added
+- **生产首个租户与管理员幂等引导脚本**：新增 `scripts/bootstrap-prod-admin.py`（零硬编码密码、默认 `TENANT_ID=default`、关闭 Direct Access Grants、`tenant_id` 仅 admin 可见/可改、强制首次登录改密 `temporary=True`、支持 `--dry-run`），已在真实 Keycloak 26 + PostgreSQL 17 + OpenFGA 上连续两次幂等验收通过。
+
+### Changed
+- **Keycloak 与运维脚本默认值对齐**：`scripts/init-keycloak-realm.py`、`scripts/drain-authz-outbox.py` 与 `scripts/backfill-embeddings.py` 默认租户统一改为 `default`（支持环境变量覆盖）；`tenant_id` User Profile 属性权限收紧为 `view/edit: ["admin"]`。
+- **发版工作流自动串联 MCP Registry 发布**：`release.yml` 在 `create-release` 完成后通过 `workflow_call` 直接调用 `publish-mcp.yml`（非预发布 Tag 自动同步官方 MCP Registry），并同步完善 `docs/deployment-routes-gcp.md`、`docs/releasing.md`、`AGENTS.md`、`README.md` 与 `SKILL.md`。
+
 ## [0.1.13] - 2026-12-21
 
 ### Fixed

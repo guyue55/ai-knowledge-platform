@@ -143,11 +143,11 @@ cd apps/web && pnpm dev
 ./scripts/verify-all.sh
 
 # 版本声明、uv.lock 本地包、site/index.html、双 SKILL.md、server.json 与 CHANGELOG 一致性校验（17 处目标）
-python3 scripts/check-version-sync.py --tag v0.1.13
+python3 scripts/check-version-sync.py --tag v0.1.14
 
 # 校验 GHCR 镜像来源证明（SLSA Provenance + SPDX SBOM，v0.1.10+）
-gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/api:0.1.13 --owner guyue55
-gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/web:0.1.13 --owner guyue55
+gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/api:0.1.14 --owner guyue55
+gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/web:0.1.14 --owner guyue55
 
 # 极简只读 CLI（--json 输出，适合终端 Agent 零 MCP 调用）
 python3 scripts/aikb_cli.py ready --base-url http://localhost --json
@@ -195,4 +195,4 @@ cd services/api && EVAL_BASE_URL=http://localhost uv run python ../../evals/runn
 
 ## 开源协议
 
-本项目基于 [Apache-2.0 License](./LICENSE) 开源（历史版本 `v0.1.0`–`v0.1.13` 发布时采用 MIT License）。
+本项目基于 [Apache-2.0 License](./LICENSE) 开源（历史版本 `v0.1.0`–`v0.1.14` 发布时采用 MIT License）。

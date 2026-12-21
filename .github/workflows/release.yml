@@ -62,22 +62,37 @@ jobs:
           pnpm build
 
   publish-images:
+    name: Build ${{ matrix.service }} (${{ matrix.arch }})
     needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: write
-      id-token: write
-      attestations: write
     strategy:
       fail-fast: false
       matrix:
         include:
           - service: api
             dockerfile: services/api/Dockerfile
+            platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+          - service: api
+            dockerfile: services/api/Dockerfile
+            platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
           - service: web
             dockerfile: apps/web/Dockerfile
+            platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+          - service: web
+            dockerfile: apps/web/Dockerfile
+            platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
           # 注：services/ingestion/Dockerfile 依赖重型 docling，暂缓纳入自动发布流（详见 docs/plans/deferred-heavy-items.md）
     steps:
       - uses: actions/checkout@v7
@@ -101,39 +116,103 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
-      - name: Build and Push Image
+      - name: Build and Push Digest (${{ matrix.arch }})
         id: push
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ${{ matrix.dockerfile }}
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.service }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
-      - name: Generate Container SBOM (SPDX)
-        uses: anchore/sbom-action@v0
+          outputs: type=image,name=ghcr.io/${{ steps.repo.outputs.name }}/${{ matrix.service }},push-by-digest=true,name-canonical=true,push=true
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=${{ matrix.service }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}-${{ matrix.arch }}
+      - name: Export Digest
+        env:
+          IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${IMAGE_DIGEST#sha256:}"
+      - name: Upload Digest Artifact
+        uses: actions/upload-artifact@v4
         with:
-          image: ghcr.io/${{ steps.repo.outputs.name }}/${{ matrix.service }}@${{ steps.push.outputs.digest }}
-          format: spdx-json
-          output-file: sbom-${{ matrix.service }}.spdx.json
-      - name: Attest Build Provenance (SLSA)
+          name: digests-${{ matrix.service }}-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge-manifest:
+    name: Merge Manifest (${{ matrix.service }})
+    needs: publish-images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api, web]
+    steps:
+      - name: Lowercase Repository Name
+        id: repo
+        run: echo "name=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+      - name: Download Platform Digests
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: digests-${{ matrix.service }}-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract Docker Metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ steps.repo.outputs.name }}/${{ matrix.service }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+      - name: Create and Push Multi-Arch Manifest Index
+        id: merge
+        env:
+          IMAGE_BASE: ghcr.io/${{ steps.repo.outputs.name }}/${{ matrix.service }}
+          META_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          tag_args=()
+          first_tag=""
+          while IFS= read -r tag; do
+            [[ -n "$tag" ]] || continue
+            tag_args+=(-t "$tag")
+            [[ -n "$first_tag" ]] || first_tag="$tag"
+          done <<< "$META_TAGS"
+          digest_args=()
+          for f in /tmp/digests/*; do
+            digest_args+=("${IMAGE_BASE}@sha256:$(basename "$f")")
+          done
+          docker buildx imagetools create "${tag_args[@]}" "${digest_args[@]}"
+          index_digest="$(docker buildx imagetools inspect "$first_tag" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          echo "digest=${index_digest}" >> "$GITHUB_OUTPUT"
+          echo "Merged ${first_tag} -> ${index_digest}"
+      - name: Attest Multi-Arch Build Provenance (SLSA)
         uses: actions/attest-build-provenance@v1
         with:
           subject-name: ghcr.io/${{ steps.repo.outputs.name }}/${{ matrix.service }}
-          subject-digest: ${{ steps.push.outputs.digest }}
-          push-to-registry: true
-      - name: Attest Container SBOM
-        uses: actions/attest@v4
-        with:
-          subject-name: ghcr.io/${{ steps.repo.outputs.name }}/${{ matrix.service }}
-          subject-digest: ${{ steps.push.outputs.digest }}
-          sbom-path: sbom-${{ matrix.service }}.spdx.json
+          subject-digest: ${{ steps.merge.outputs.digest }}
           push-to-registry: true
 
   create-release:
-    needs: [verify, publish-images]
+    needs: [verify, merge-manifest]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

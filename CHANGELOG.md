@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-21
+
+### Changed
+- **镜像发布升级为原生双架构（`linux/amd64` + `linux/arm64`）**：`.github/workflows/release.yml` 的 `publish-images` 拆分为 `ubuntu-24.04` 与 `ubuntu-24.04-arm` 原生并发构建（`push-by-digest=true` + 按架构隔离 BuildKit 缓存），并启用 BuildKit 原生每架构 `sbom: true` 与 `provenance: mode=max`。
+- **多架构 Manifest Index 合并与顶层 SLSA 溯源签名**：新增 `merge-manifest` 任务，使用 `docker buildx imagetools create` 合并 `api`/`web` 双架构摘要并推送统一标签，同时对合并后的 OCI Index Digest 执行 `actions/attest-build-provenance@v1` 签名。
+- **前端构建阶段跨平台加速**：`apps/web/Dockerfile` 的 `builder` 阶段新增 `--platform=$BUILDPLATFORM`，避免构建静态资源时引入不必要的跨架构模拟开销。
+
 ## [0.1.18] - 2026-12-21
 
 ### Fixed

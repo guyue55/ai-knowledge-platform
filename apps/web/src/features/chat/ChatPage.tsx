@@ -115,6 +115,23 @@ export function ChatPage({
   const abortRef = useRef<AbortController | null>(null);
   const sessionLoadRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [input]);
+
+  const changeAnswerMode = (next: AnswerMode) => {
+    setAnswerMode(next);
+    try {
+      localStorage.setItem(ANSWER_MODE_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   useEffect(() => {
     if (!userScope) {
@@ -927,51 +944,83 @@ export function ChatPage({
             e.preventDefault();
             void sendQuestion(input);
           }}
-          className="border-t border-slate-100 bg-slate-50/50 p-3.5 flex items-center gap-2"
+          className="border-t border-slate-100 bg-slate-50/50 p-3.5"
         >
-          <select
-            aria-label="回答模式"
-            title="仅查知识库：只依据库内文档回答；智能解答：优先查库，未命中时由 AI 给出参考建议"
-            value={answerMode}
-            onChange={(e) => {
-              const next: AnswerMode = e.target.value === 'hybrid' ? 'hybrid' : 'strict';
-              setAnswerMode(next);
-              try {
-                localStorage.setItem(ANSWER_MODE_STORAGE_KEY, next);
-              } catch {
-                // ignore storage errors
-              }
-            }}
-            className="h-[42px] w-[116px] shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700"
-          >
-            <option value="strict">仅查知识库</option>
-            <option value="hybrid">智能解答</option>
-          </select>
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="输入问题，支持多轮追问（例如：GKE 集群节点池问题）…"
-            className="h-[42px] min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-          />
-          {loading ? (
-            <button
-              type="button"
-              onClick={() => abortRef.current?.abort()}
-              className="inline-flex h-[42px] shrink-0 items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-sm font-medium text-white hover:bg-rose-700"
-            >
-              <Square className="h-3.5 w-3.5" />
-              停止
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={!input.trim()}
-              className="inline-flex h-[42px] shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-            >
-              <Send className="h-4 w-4" />
-              提问
-            </button>
-          )}
+          <div className="rounded-2xl border border-slate-300 bg-white px-3.5 pt-2.5 pb-2 shadow-xs transition focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100">
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                // 兼容中文输入法（isComposing / keyCode 229），避免拼音选词按回车误发消息
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                  e.preventDefault();
+                  void sendQuestion(input);
+                }
+              }}
+              placeholder="输入问题，支持多轮追问（Shift+Enter 换行）…"
+              className="kb-thin-scroll block max-h-[160px] min-h-[28px] w-full resize-none overflow-y-auto border-0 bg-transparent text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            />
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <div
+                role="group"
+                aria-label="回答模式"
+                className="inline-flex shrink-0 items-center rounded-lg bg-slate-100 p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={answerMode === 'strict'}
+                  title="仅查知识库：只依据库内文档回答，无据必拒"
+                  onClick={() => changeAnswerMode('strict')}
+                  className={`h-7 whitespace-nowrap rounded-md px-2.5 text-[11px] font-medium transition ${
+                    answerMode === 'strict'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  仅查知识库
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={answerMode === 'hybrid'}
+                  title="智能解答：优先查库，未命中时由 AI 给出参考建议"
+                  onClick={() => changeAnswerMode('hybrid')}
+                  className={`h-7 whitespace-nowrap rounded-md px-2.5 text-[11px] font-medium transition ${
+                    answerMode === 'hybrid'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  智能解答
+                </button>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <span className="hidden text-[11px] text-slate-400 sm:inline">
+                  Enter 发送 · Shift+Enter 换行
+                </span>
+                {loading ? (
+                  <button
+                    type="button"
+                    onClick={() => abortRef.current?.abort()}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-xs font-medium text-white hover:bg-rose-700"
+                  >
+                    <Square className="h-3 w-3" />
+                    停止
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!input.trim()}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    提问
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
         </form>
       </div>
 

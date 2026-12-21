@@ -1,6 +1,6 @@
 # 贡献指南（Contributing）
 
-感谢关注并参与 AI知识库 项目！在提交代码或文档前，请先阅读 [AGENTS.md](./AGENTS.md)。
+感谢关注并参与 AI知识库 项目！在提交代码或文档前，请先阅读 [AGENTS.md](./AGENTS.md) 与 [行为准则](./CODE_OF_CONDUCT.md)；提问与求助请见 [SUPPORT.md](./SUPPORT.md)，问题反馈请使用 `.github/ISSUE_TEMPLATE/` 中的结构化表单。
 
 ## 开发环境要求
 

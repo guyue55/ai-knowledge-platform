@@ -189,10 +189,10 @@ cd services/api && EVAL_BASE_URL=http://localhost uv run python ../../evals/runn
 - **开发与发版契约**：[AGENTS.md](./AGENTS.md) · [发布指南](./docs/releasing.md) · [CHANGELOG.md](./CHANGELOG.md)
 - **架构与实施蓝图**：[唯一拍板实施蓝图](./docs/architecture/唯一拍板实施蓝图.md) · [架构文档索引](./docs/architecture/README.md) · [目录结构与模块边界](./docs/architecture/项目目录结构与模块边界规范.md)
 - **计划与演进**：[MVP 实施计划](./docs/plans/2026-12-17-mvp-implementation-plan.md) · [生产部署双路线手册](./docs/deployment-routes-gcp.md) · [暂缓的重型依赖评估](./docs/plans/deferred-heavy-items.md) · [Agent Skill (`SKILL.md`)](./skills/ai-knowledge-platform/SKILL.md) · [只读查询 Skill (`ai-kb-query`)](./skills/ai-kb-query/SKILL.md) · [知识胶囊导出规格](./specs/skill-export/spec.md) · [AI 原生 3 阶段蓝图](./docs/plans/ai-native-3-phase-blueprint.md) · [AI 原生 GitHub 项目规范](./docs/standards/ai-native-github-repo-standard.md)
-- **协作与安全**：[CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [LICENSE](./LICENSE)
+- **协作与安全**：[CONTRIBUTING.md](./CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) · [SUPPORT.md](./SUPPORT.md) · [SECURITY.md](./SECURITY.md) · [LICENSE](./LICENSE) · [NOTICE](./NOTICE)
 
 ---
 
 ## 开源协议
 
-本项目基于 [Apache-2.0 License](./LICENSE) 开源（历史版本 `v0.1.0`–`v0.1.14` 发布时采用 MIT License）。
+本项目基于 [Apache-2.0 License](./LICENSE) 开源（历史版本 `v0.1.0`–`v0.1.12` 发布时采用 MIT License）。

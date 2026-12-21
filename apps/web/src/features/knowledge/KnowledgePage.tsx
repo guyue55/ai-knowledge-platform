@@ -594,7 +594,7 @@ export function KnowledgePage({
                 )}
                 {filterFolderId === '__root__' && (
                   <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700">
-                    未归档根目录
+                    未分类
                   </span>
                 )}
                 {activeFolder && (

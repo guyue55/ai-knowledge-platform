@@ -4,7 +4,7 @@ import { apiJson, type FolderItem } from '../../api/client';
 
 /**
  * 纵向目录树组件（嵌在左侧分栏当前选中知识库下方）。
- * 支持按目录/未归档根目录筛选文档，以及可写成员创建、重命名、删除空目录。
+ * 支持按目录/未分类筛选文档，以及可写成员创建、重命名、删除空目录。
  */
 export function WorkspaceFolderTree({
   token,
@@ -129,7 +129,7 @@ export function WorkspaceFolderTree({
         }`}
       >
         <FolderOpen className="h-3 w-3 shrink-0 opacity-70" />
-        <span className="truncate">未归档根目录</span>
+        <span className="truncate">未分类</span>
       </button>
 
       {orderedFolders.map(({ item, depth }) => {

@@ -3,7 +3,7 @@
   "name": "io.github.guyue55/ai-knowledge-platform",
   "title": "AI Knowledge Platform (ai-knowledge-platform)",
   "description": "Enterprise knowledge base with OpenFGA + PG17 RLS, read-only RAG search, docs, and analytics.",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "repository": {
     "url": "https://github.com/guyue55/ai-knowledge-platform",
     "source": "github"

@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from shared_py.db.rls import tenant_transaction
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from api.authz.openfga_client import OpenFGAAuthzClient, VisibleContainers
 from api.domains.ingest.pg_repository import PgKnowledgeRepository
@@ -60,9 +61,7 @@ def _is_noise_query(question: str) -> bool:
     if len(meaningful) < 2:
         return True
     # 全部为同一字符重复（如 "aaaa" / "哈哈哈哈"）
-    if len(set(ch.lower() for ch in meaningful)) == 1 and len(meaningful) >= 3:
-        return True
-    return False
+    return len({ch.lower() for ch in meaningful}) == 1 and len(meaningful) >= 3
 
 
 _NOISE_QUERY_MESSAGE = (
@@ -133,7 +132,7 @@ async def _attach_suggested_doc_titles(
             else d
             for d in suggested_docs
         ]
-    except Exception:
+    except (SQLAlchemyError, OSError, RuntimeError):
         return suggested_docs
 
 

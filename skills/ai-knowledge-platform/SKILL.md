@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Docker Compose v2, PostgreSQL 17, OpenFGA, Keycloak 26, Python 3.12+
 metadata:
   repository: https://github.com/guyue55/ai-knowledge-platform
-  version: "0.1.17"
+  version: "0.1.18"
 ---
 
 # AI Knowledge Platform (`ai-knowledge-platform`)
@@ -39,7 +39,7 @@ Enterprise AI-Native Web knowledge base with multi-tenant isolation (`FORCE RLS`
 
 4. **Start API, Worker, Web, Caddy & Agentgateway** (always pin `APP_VERSION`, never use `:latest`):
    ```bash
-   APP_VERSION=0.1.17 docker compose --env-file infra/.env --profile gateway \
+   APP_VERSION=0.1.18 docker compose --env-file infra/.env --profile gateway \
      -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d
    ```
 

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-21
+
+### Fixed
+- **修复 `qa/router.py` 3 处 Ruff 静态检查问题**：将 `_is_noise_query` 改为集合推导直接返回布尔表达式（消除 `SIM103`、`C401`），并将 `_attach_suggested_doc_titles` 的异常捕获收窄为 `(SQLAlchemyError, OSError, RuntimeError)`（消除 `BLE001`）。
+
 ## [0.1.17] - 2026-12-21
 
 ### Added

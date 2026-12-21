@@ -21,7 +21,17 @@ import {
   X,
 } from 'lucide-react';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
-import { apiJson, fetchWithAuth, streamQA, type Citation, type ProjectItem, type QAResponse } from '../../api/client';
+import {
+  apiJson,
+  fetchWithAuth,
+  streamQA,
+  type AnswerMode,
+  type AnswerSource,
+  type Citation,
+  type ProjectItem,
+  type QAResponse,
+  type SuggestedDoc,
+} from '../../api/client';
 import { SimpleMarkdown } from '../../components/ui/SimpleMarkdown';
 import { SessionHistoryPopover, type ChatSessionItem } from './SessionHistoryPopover';
 
@@ -54,6 +64,7 @@ const STARTER_PROMPTS: { text: string; tag?: string }[] = [
 ];
 
 const CHAT_STORAGE_KEY = 'ai_kb_chat_turns_v1';
+const ANSWER_MODE_STORAGE_KEY = 'ai_kb_answer_mode_v1';
 
 export function ChatPage({
   token,
@@ -87,6 +98,13 @@ export function ChatPage({
   const [input, setInput] = useState('');
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [projectId, setProjectId] = useState('');
+  const [answerMode, setAnswerMode] = useState<AnswerMode>(() => {
+    try {
+      return localStorage.getItem(ANSWER_MODE_STORAGE_KEY) === 'hybrid' ? 'hybrid' : 'strict';
+    } catch {
+      return 'strict';
+    }
+  });
   const [sessions, setSessions] = useState<ChatSessionItem[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string>('');
   const [loading, setLoading] = useState(false);
@@ -156,12 +174,14 @@ export function ChatPage({
           trace_id: string | null;
           meta?: {
             refused?: boolean;
+            answer_source?: AnswerSource;
             model_used?: string;
             top_score?: number;
             retrieval_ms?: number;
             elapsed_ms?: number;
             steps?: ChatTurn['steps'];
             reasoning?: string;
+            suggested_docs?: SuggestedDoc[];
           };
         }[];
       }>(`/api/v1/qa/sessions/${encodeURIComponent(sid)}/messages`, token, {
@@ -185,9 +205,11 @@ export function ChatPage({
               ? {
                   trace_id: m.trace_id,
                   refused: Boolean(meta?.refused),
+                  answer_source: meta?.answer_source,
                   model_used: meta?.model_used || 'history',
                   answer: m.content,
                   citations: m.citations,
+                  suggested_docs: meta?.suggested_docs ?? [],
                   top_score: typeof meta?.top_score === 'number' ? meta.top_score : 0,
                 }
               : undefined,
@@ -240,9 +262,10 @@ export function ChatPage({
     }
   }, [initialPrompt]);
 
-  const sendQuestion = async (rawQuestion: string) => {
+  const sendQuestion = async (rawQuestion: string, modeOverride?: AnswerMode) => {
     const q = rawQuestion.trim();
     if (!q || loading) return;
+    const effectiveMode: AnswerMode = modeOverride ?? answerMode;
     if (!token) {
       setError(
         authLoading
@@ -282,7 +305,14 @@ export function ChatPage({
     let assistantReasoning = '';
     let assistantRetrievalMs: number | undefined;
     let assistantSteps: NonNullable<ChatTurn['steps']> = [];
-    let latestMeta: { trace_id: string; citations: Citation[]; top_score: number; refused: boolean } | null = null;
+    let latestMeta: {
+      trace_id: string;
+      citations: Citation[];
+      top_score: number;
+      refused: boolean;
+      answer_source?: AnswerSource;
+      suggested_docs?: SuggestedDoc[];
+    } | null = null;
     if (!sidForSave) {
       try {
         const created = await apiJson<{ id: string; title: string }>('/api/v1/qa/sessions', token, {
@@ -308,6 +338,7 @@ export function ChatPage({
         {
           question: q,
           top_k: 5,
+          answer_mode: effectiveMode,
           ...(projectId ? { project_id: projectId } : {}),
           ...(sidForSave ? { session_id: sidForSave } : { history }),
         },
@@ -357,6 +388,8 @@ export function ChatPage({
               citations: meta.citations,
               top_score: meta.top_score,
               refused: meta.refused,
+              answer_source: meta.answer_source,
+              suggested_docs: meta.suggested_docs ?? [],
             };
             setTurns((prev) =>
               prev.map((t) =>
@@ -366,9 +399,11 @@ export function ChatPage({
                       qa: {
                         trace_id: meta.trace_id,
                         refused: meta.refused,
+                        answer_source: meta.answer_source,
                         model_used: meta.model_used || 'streaming...',
                         answer: '',
                         citations: meta.citations,
+                        suggested_docs: meta.suggested_docs ?? [],
                         top_score: meta.top_score,
                       },
                     }
@@ -393,7 +428,12 @@ export function ChatPage({
                       elapsedMs,
                       truncated: Boolean(done.truncated),
                       ...(typeof done.retrieval_ms === 'number' ? { retrievalMs: done.retrieval_ms } : {}),
-                      qa: { ...t.qa, model_used: done.model_used, refused: done.refused },
+                      qa: {
+                        ...t.qa,
+                        model_used: done.model_used,
+                        refused: done.refused,
+                        answer_source: done.answer_source ?? t.qa.answer_source,
+                      },
                     }
                   : t
               )
@@ -410,12 +450,16 @@ export function ChatPage({
                   trace_id: latestMeta?.trace_id ?? done.trace_id ?? null,
                   meta: {
                     refused: Boolean(done.refused),
+                    answer_source: done.answer_source ?? latestMeta?.answer_source,
                     model_used: done.model_used,
                     top_score: latestMeta?.top_score ?? 0,
                     ...(typeof retrievalMs === 'number' ? { retrieval_ms: retrievalMs } : {}),
                     elapsed_ms: elapsedMs,
                     ...(assistantSteps.length > 0 ? { steps: assistantSteps } : {}),
                     ...(assistantReasoning ? { reasoning: assistantReasoning } : {}),
+                    ...(latestMeta?.suggested_docs && latestMeta.suggested_docs.length > 0
+                      ? { suggested_docs: latestMeta.suggested_docs }
+                      : {}),
                   },
                 }),
               }).catch(() => {});
@@ -463,6 +507,24 @@ export function ChatPage({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <select
+              aria-label="回答模式"
+              title="严格知识库：仅依据授权文档，无据必拒；综合辅助：优先依据文档，未命中时提供标注来源的通用建议"
+              value={answerMode}
+              onChange={(e) => {
+                const next: AnswerMode = e.target.value === 'hybrid' ? 'hybrid' : 'strict';
+                setAnswerMode(next);
+                try {
+                  localStorage.setItem(ANSWER_MODE_STORAGE_KEY, next);
+                } catch {
+                  // ignore storage errors
+                }
+              }}
+              className="h-8 w-[122px] shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+            >
+              <option value="strict">严格知识库</option>
+              <option value="hybrid">综合辅助</option>
+            </select>
             {token && projects.length > 0 && (
               <select
                 aria-label="问答知识库范围"
@@ -618,7 +680,13 @@ export function ChatPage({
                           : '';
                     const summaryText = isStreamingTurn
                       ? (isOpen ? '思考与检索中…' : lastStep.label)
-                      : `${t.qa?.refused ? '已完成检索 · 安全拒答' : `已完成检索 · 命中 ${t.qa?.citations.length ?? 0} 条依据`}${
+                      : `${
+                          t.qa?.answer_source === 'general_fallback'
+                            ? '已完成检索 · 通用建议（非知识库依据）'
+                            : t.qa?.refused
+                              ? '已完成检索 · 安全拒答'
+                              : `已完成检索 · 命中 ${t.qa?.citations.length ?? 0} 条依据`
+                        }${
                           timingLabel ? ` · ${timingLabel}` : ''
                         }`;
                     return (
@@ -631,7 +699,7 @@ export function ChatPage({
                           <span className="inline-flex min-w-0 items-center gap-1.5">
                             {isStreamingTurn ? (
                               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-indigo-500" />
-                            ) : t.qa?.refused ? (
+                            ) : t.qa?.refused || t.qa?.answer_source === 'general_fallback' ? (
                               <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-600" />
                             ) : (
                               <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
@@ -689,6 +757,13 @@ export function ChatPage({
                     );
                   })()}
 
+                  {t.qa?.answer_source === 'general_fallback' && (
+                    <div className="mb-2.5 flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                      通用模型建议 · 非企业知识库依据（未经内部文档核实，生产操作前请复核）
+                    </div>
+                  )}
+
                   {t.qa?.refused && (
                     <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
                       <AlertTriangle className="h-3.5 w-3.5" />
@@ -731,6 +806,43 @@ export function ChatPage({
                       ))}
                     </div>
                   )}
+
+                  {t.qa && t.qa.suggested_docs && t.qa.suggested_docs.length > 0 && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-amber-200/70 pt-2.5">
+                      <span className="text-[11px] font-medium text-amber-900/80">可能相关的授权文档：</span>
+                      {t.qa.suggested_docs.map((doc) => (
+                        <WorkspaceDocumentLink
+                          key={doc.document_id}
+                          documentId={doc.document_id}
+                          onOpen={onOpenDocument}
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-white px-2 py-0.5 text-[11px] text-amber-900 hover:border-amber-400"
+                        >
+                          <BookOpen className="h-3 w-3 shrink-0" />
+                          <span className="font-mono">{doc.document_id}</span>
+                          <span className="text-amber-700/80">· {formatAuthorityTier(doc.authority_tier)}</span>
+                        </WorkspaceDocumentLink>
+                      ))}
+                    </div>
+                  )}
+
+                  {t.qa?.refused && !isStreamingTurn && (() => {
+                    const idx = turns.findIndex((x) => x.id === t.id);
+                    const prevUser = idx > 0 ? turns[idx - 1] : null;
+                    if (!prevUser || prevUser.role !== 'user') return null;
+                    return (
+                      <div className="mt-2.5 border-t border-amber-200/70 pt-2.5">
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={() => void sendQuestion(prevUser.content, 'hybrid')}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-900 transition hover:bg-amber-100 disabled:opacity-50"
+                        >
+                          <Sparkles className="h-3 w-3 text-amber-600" />
+                          用「综合辅助」模式重新提问（标注非知识库依据）
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   {t.qa && !isStreamingTurn && (
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">

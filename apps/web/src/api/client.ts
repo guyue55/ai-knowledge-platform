@@ -1,5 +1,15 @@
 /** 统一前端 API 类型与鉴权请求封装（Bearer OIDC Token 注入与错误归一化）。 */
 
+export type AnswerMode = 'strict' | 'hybrid';
+export type AnswerSource = 'knowledge_base' | 'general_fallback' | 'none';
+
+export interface SuggestedDoc {
+  document_id: string;
+  document_version?: number | null;
+  authority_tier: string;
+  snippet: string;
+}
+
 export interface Citation {
   document_id: string;
   chunk_id: string;
@@ -12,9 +22,11 @@ export interface Citation {
 export interface QAResponse {
   trace_id: string;
   refused: boolean;
+  answer_source?: AnswerSource;
   model_used?: string;
   answer: string;
   citations: Citation[];
+  suggested_docs?: SuggestedDoc[];
   top_score: number;
 }
 
@@ -170,14 +182,17 @@ export interface QAStreamCallbacks {
   onMeta: (meta: {
     trace_id: string;
     refused: boolean;
+    answer_source?: AnswerSource;
     model_used: string;
     top_score: number;
     citations: Citation[];
+    suggested_docs?: SuggestedDoc[];
   }) => void;
   onDelta: (delta: string) => void;
   onDone: (done: {
     trace_id: string;
     refused: boolean;
+    answer_source?: AnswerSource;
     model_used: string;
     truncated?: boolean;
     retrieval_ms?: number;
@@ -193,6 +208,7 @@ export async function streamQA(
     project_id?: string;
     session_id?: string;
     history?: { role: string; content: string }[];
+    answer_mode?: AnswerMode;
   },
   token: string | undefined,
   callbacks: QAStreamCallbacks,

@@ -47,8 +47,15 @@ class QAQueryRequest(BaseModel):
     answer_mode: Literal["strict", "hybrid"] = "strict"
 
 
-def _build_suggested_docs(chunks: list[Any], limit: int = 3) -> list[dict[str, Any]]:
-    """从已通过 OpenFGA 鉴权的弱相关片段去重提取参考文档线索，严禁泄露无权文档。"""
+_SUGGESTED_DOC_MIN_SCORE = max(0.0, min(float(os.environ.get("SUGGESTED_DOC_MIN_SCORE", "0.15")), 1.0))
+
+
+def _build_suggested_docs(
+    chunks: list[Any], *, top_score: float = 0.0, limit: int = 3
+) -> list[dict[str, Any]]:
+    """仅在弱命中相关度达到下限时，从已通过 OpenFGA 鉴权的片段提取参考文档线索，避免无意义输入硬塞无关文档。"""
+    if top_score < _SUGGESTED_DOC_MIN_SCORE:
+        return []
     seen: set[str] = set()
     items: list[dict[str, Any]] = []
     for c in chunks:
@@ -380,7 +387,7 @@ async def query_knowledge(
         suggested_docs = await _attach_suggested_doc_titles(
             getattr(repo, "_session_factory", None),
             user.tenant_id,
-            _build_suggested_docs(outcome.chunks or []),
+            _build_suggested_docs(outcome.chunks or [], top_score=outcome.top_score),
         )
         if body.answer_mode == "hybrid":
             model_cfgs = await load_tenant_model_configs(
@@ -508,7 +515,7 @@ async def stream_knowledge(
             suggested_docs = await _attach_suggested_doc_titles(
                 getattr(repo, "_session_factory", None),
                 user.tenant_id,
-                _build_suggested_docs(outcome.chunks or []),
+                _build_suggested_docs(outcome.chunks or [], top_score=outcome.top_score),
             )
             if body.answer_mode == "hybrid":
                 yield _sse(

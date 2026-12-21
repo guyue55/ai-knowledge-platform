@@ -807,20 +807,20 @@ export function ChatPage({
                   )}
 
                   {t.qa && t.qa.suggested_docs && t.qa.suggested_docs.length > 0 && (
-                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-amber-200/70 pt-2.5">
-                      <span className="text-[11px] font-medium text-amber-900/80">可能相关的授权文档：</span>
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-200/80 pt-2.5">
+                      <span className="text-[11px] font-medium text-slate-500">可能相关参考：</span>
                       {t.qa.suggested_docs.map((doc) => (
                         <WorkspaceDocumentLink
                           key={doc.document_id}
                           documentId={doc.document_id}
                           onOpen={onOpenDocument}
-                          className="inline-flex max-w-full items-center gap-1 rounded-md border border-amber-200 bg-white px-2 py-0.5 text-[11px] text-amber-900 hover:border-amber-400"
+                          className="inline-flex max-w-full items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 transition hover:border-indigo-300 hover:text-indigo-700"
                         >
                           <BookOpen className="h-3 w-3 shrink-0" />
                           <span className={`truncate max-w-[260px] ${doc.title ? '' : 'font-mono'}`}>
                             {doc.title || doc.document_id}
                           </span>
-                          <span className="shrink-0 text-amber-700/80">· {formatAuthorityTier(doc.authority_tier)}</span>
+                          <span className="shrink-0 text-slate-400">· {formatAuthorityTier(doc.authority_tier)}</span>
                         </WorkspaceDocumentLink>
                       ))}
                     </div>

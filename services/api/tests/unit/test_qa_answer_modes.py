@@ -77,12 +77,31 @@ def test_strict_mode_weak_hits_return_deduped_suggested_docs(monkeypatch: Any) -
     assert "2 篇可能相关的授权文档" in data["answer"]
 
 
+def test_strict_mode_low_noise_score_suppresses_suggested_docs(monkeypatch: Any) -> None:
+    """如输入「6666」仅命中 0.08 低分噪声时，不得硬塞无关授权文档。"""
+
+    async def fake_retrieve(**_: Any) -> Any:
+        return SimpleNamespace(
+            should_refuse=True,
+            chunks=[_chunk("doc_noise", 1, "reference", "无关噪声文档")],
+            top_score=0.08,
+        )
+
+    monkeypatch.setattr(qa_router_mod, "_retrieve_authorized", fake_retrieve)
+    client = TestClient(_make_app())
+    resp = client.post("/api/v1/qa/query", json={"question": "6666"})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["refused"] is True
+    assert data["suggested_docs"] == []
+
+
 def test_hybrid_mode_uses_general_fallback_with_honest_source(monkeypatch: Any) -> None:
     async def fake_retrieve(**_: Any) -> Any:
         return SimpleNamespace(
             should_refuse=True,
             chunks=[_chunk("doc_hint", 1, "reference", "弱相关背景线索")],
-            top_score=0.12,
+            top_score=0.18,
         )
 
     async def fake_cfgs(**_: Any) -> dict[str, Any]:

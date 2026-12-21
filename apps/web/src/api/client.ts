@@ -114,18 +114,16 @@ async function refreshTokenOnce(): Promise<string | null> {
   return inflightRefresh;
 }
 
-export async function apiJson<T>(
+/** 带 Bearer 鉴权与 401 单飞静默续期重试的统一 fetch 封装（供 JSON、SSE、FormData、Blob 共用）。 */
+export async function fetchWithAuth(
   path: string,
   token: string | undefined,
   init: RequestInit = {}
-): Promise<T> {
+): Promise<Response> {
   const send = (tok: string | undefined) => {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...((init.headers as Record<string, string>) || {}),
-    };
+    const headers = new Headers(init.headers);
     if (tok) {
-      headers.Authorization = `Bearer ${tok}`;
+      headers.set('Authorization', `Bearer ${tok}`);
     }
     return fetch(path, { ...init, headers });
   };
@@ -136,10 +134,23 @@ export async function apiJson<T>(
       res = await send(fresh);
     }
   }
+  if (res.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('ai-kb:unauthorized'));
+  }
+  return res;
+}
+
+export async function apiJson<T>(
+  path: string,
+  token: string | undefined,
+  init: RequestInit = {}
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (!headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const res = await fetchWithAuth(path, token, { ...init, headers });
   if (!res.ok) {
-    if (res.status === 401 && typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('ai-kb:unauthorized'));
-    }
     const detail = await res.text();
     throw new Error(`HTTP ${res.status}: ${detail}`);
   }
@@ -187,29 +198,13 @@ export async function streamQA(
   callbacks: QAStreamCallbacks,
   signal?: AbortSignal
 ): Promise<void> {
-  const send = (tok: string | undefined) => {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (tok) {
-      headers.Authorization = `Bearer ${tok}`;
-    }
-    return fetch('/api/v1/qa/stream', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-      signal,
-    });
-  };
-  let res = await send(token);
-  if (res.status === 401 && token) {
-    const fresh = await refreshTokenOnce();
-    if (fresh && fresh !== token) {
-      res = await send(fresh);
-    }
-  }
+  const res = await fetchWithAuth('/api/v1/qa/stream', token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
   if (!res.ok || !res.body) {
-    if (res.status === 401 && typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('ai-kb:unauthorized'));
-    }
     const detail = await res.text();
     throw new Error(`HTTP ${res.status}: ${detail}`);
   }

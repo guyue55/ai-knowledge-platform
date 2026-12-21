@@ -15,7 +15,7 @@ import {
 import { KnowledgeImportModal } from '../../components/knowledge/KnowledgeImportModal';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
-import { apiJson, type DocumentItem, type FolderItem, type ProjectItem } from '../../api/client';
+import { apiJson, fetchWithAuth, type DocumentItem, type FolderItem, type ProjectItem } from '../../api/client';
 import {
   formatAuthorityTier,
   formatIngestMode,
@@ -408,9 +408,10 @@ export function KnowledgePage({
     setExportingSkill(true);
     setNoticeBanner(null);
     try {
-      const resp = await fetch(`/api/v1/workspace/projects/${encodeURIComponent(project.id)}/export-skill`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const resp = await fetchWithAuth(
+        `/api/v1/workspace/projects/${encodeURIComponent(project.id)}/export-skill`,
+        token,
+      );
       if (!resp.ok) {
         let msg = `导出失败（HTTP ${resp.status}）`;
         try {

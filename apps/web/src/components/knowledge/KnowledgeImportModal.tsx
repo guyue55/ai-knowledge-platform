@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, FileText, Trash2, UploadCloud, X } from 'lucide-react';
-import { apiJson, type ProjectItem } from '../../api/client';
+import { apiJson, fetchWithAuth, type ProjectItem } from '../../api/client';
 import { formatIngestMode } from '../../api/documentLabels';
 
 type ImportTab = 'upload' | 'paste';
@@ -226,9 +226,8 @@ export function KnowledgeImportModal({
         form.append('project_id', projectId);
         form.append('ingest_mode', mode);
         form.append('file', task.file);
-        const res = await fetch('/api/v1/workspace/ingest-file', {
+        const res = await fetchWithAuth('/api/v1/workspace/ingest-file', token, {
           method: 'POST',
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
           body: form,
         });
         if (!res.ok) {

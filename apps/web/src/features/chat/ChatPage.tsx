@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
-import { apiJson, streamQA, type Citation, type ProjectItem, type QAResponse } from '../../api/client';
+import { apiJson, fetchWithAuth, streamQA, type Citation, type ProjectItem, type QAResponse } from '../../api/client';
 import { SimpleMarkdown } from '../../components/ui/SimpleMarkdown';
 import { SessionHistoryPopover, type ChatSessionItem } from './SessionHistoryPopover';
 
@@ -381,9 +381,9 @@ export function ChatPage({
 
   const handleFeedback = async (turnId: string, traceId: string, vote: 'up' | 'down') => {
     if (!token) return;
-    const res = await fetch('/api/v1/feedback', {
+    const res = await fetchWithAuth('/api/v1/feedback', token, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ trace_id: traceId, vote }),
     });
     const msg = res.ok

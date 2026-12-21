@@ -959,7 +959,7 @@ export function KnowledgePage({
                   >
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="border-b border-slate-100 text-slate-500">
+                        <tr className="border-b border-slate-100 text-slate-500 whitespace-nowrap">
                           <th className="py-2 pr-3 font-medium">文档 / 来源</th>
                           <th className="py-2 px-3 font-medium">所属知识库</th>
                           <th className="py-2 px-3 font-medium">状态</th>
@@ -970,7 +970,7 @@ export function KnowledgePage({
                       <tbody className="divide-y divide-slate-100">
                         {jobs.map((j) => (
                           <tr key={j.id} title={`任务 ID：${j.id} · 外部 ID：${j.external_id}`}>
-                            <td className="py-2 pr-3 max-w-sm">
+                            <td className="py-2 pr-3 max-w-[240px]">
                               {j.document_id && j.document_title ? (
                                 <WorkspaceDocumentLink
                                   documentId={j.document_id}
@@ -998,7 +998,7 @@ export function KnowledgePage({
                                     : 'bg-amber-50 text-amber-700'
                               }`}>{formatJobStatus(j.status)}</span>
                             </td>
-                            <td className="py-2 px-3 max-w-xs truncate text-rose-600" title={j.error_message ?? ''}>
+                            <td className="py-2 px-3 max-w-[160px] truncate text-rose-600" title={j.error_message ?? ''}>
                               {j.error_message || '—'}
                             </td>
                             <td className="py-2 pl-3 text-right font-mono text-[11px] text-slate-400 whitespace-nowrap">

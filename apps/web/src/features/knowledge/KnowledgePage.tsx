@@ -813,7 +813,7 @@ export function KnowledgePage({
 
           {listError && <p role="alert" className="text-sm text-rose-700">文档加载失败，请重新筛选。</p>}
 
-          <div ref={docsScrollRef} className="min-h-[260px] flex-1 overflow-auto">
+          <div ref={docsScrollRef} className="kb-thin-scroll min-h-[260px] flex-1 overflow-auto">
             {loadingDocs && docs.length === 0 ? (
               <div className="space-y-2 py-2" aria-label="正在加载文档">
                 {[0, 1, 2, 3, 4].map((i) => (
@@ -836,14 +836,14 @@ export function KnowledgePage({
                   <col />
                   <col className="hidden sm:table-column w-24" />
                   <col className="hidden xl:table-column w-40" />
-                  <col className="w-[132px]" />
+                  <col className="w-[144px]" />
                 </colgroup>
                 <thead className="sticky top-0 z-10 bg-white shadow-[inset_0_-1px_0_0_#f1f5f9]">
                   <tr className="text-slate-500">
                     <th className="py-2 pr-3 font-medium">标题</th>
                     <th className="hidden sm:table-cell py-2 px-2 font-medium">权威层级</th>
                     <th className="hidden xl:table-cell py-2 px-2 font-medium">来源 / 模式</th>
-                    <th className="py-2 pl-2 text-right font-medium">操作</th>
+                    <th className="py-2 pl-2 pr-3 text-right font-medium">操作</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -877,7 +877,7 @@ export function KnowledgePage({
                       >
                         {formatSourceSystem(d.source_system)} · {formatIngestMode(d.ingest_mode)}
                       </td>
-                      <td className="py-2 pl-3 text-right whitespace-nowrap">
+                      <td className="py-2 pl-2 pr-3 text-right whitespace-nowrap">
                         {confirmDeleteId === d.id ? (
                           <div className="inline-flex items-center gap-1">
                             <button
@@ -975,7 +975,7 @@ export function KnowledgePage({
                   刷新
                 </button>
               </div>
-              <div ref={jobsScrollRef} className="min-h-[260px] flex-1 overflow-auto pr-1">
+              <div ref={jobsScrollRef} className="kb-thin-scroll min-h-[260px] flex-1 overflow-auto">
                 {loadingJobs && jobs.length === 0 ? (
                   <div className="py-10 text-center text-xs text-slate-400">正在加载入库记录…</div>
                 ) : !loadingJobs && jobs.length === 0 ? (
@@ -1003,7 +1003,7 @@ export function KnowledgePage({
                           <th className="hidden md:table-cell py-2 px-2 font-medium">所属知识库</th>
                           <th className="py-2 px-2 font-medium">状态</th>
                           <th className="hidden md:table-cell py-2 px-2 font-medium">错误信息</th>
-                          <th className="hidden sm:table-cell py-2 pl-2 text-right font-medium">时间</th>
+                          <th className="hidden sm:table-cell py-2 pl-2 pr-3 text-right font-medium">时间</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1040,7 +1040,7 @@ export function KnowledgePage({
                             <td className="hidden md:table-cell py-2 px-2 truncate text-rose-600" title={j.error_message ?? ''}>
                               {j.error_message || '—'}
                             </td>
-                            <td className="hidden sm:table-cell py-2 pl-2 text-right font-mono text-[11px] text-slate-400 whitespace-nowrap">
+                            <td className="hidden sm:table-cell py-2 pl-2 pr-3 text-right font-mono text-[11px] text-slate-400 whitespace-nowrap">
                               {j.created_at ? j.created_at.replace('T', ' ').slice(0, 19) : '—'}
                             </td>
                           </tr>

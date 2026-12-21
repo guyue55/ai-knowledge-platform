@@ -12,11 +12,13 @@ WORKDIR /app/services/api
 RUN uv sync --frozen --no-dev --no-editable
 
 FROM python:3.12-slim-bookworm
+RUN groupadd --system --gid 10001 appuser && useradd --system --uid 10001 --gid appuser --no-create-home appuser
 WORKDIR /app/services/api
-COPY --from=builder /app/services/api/.venv /app/services/api/.venv
-COPY --from=builder /app/services/api/alembic.ini ./alembic.ini
-COPY --from=builder /app/services/api/migrations ./migrations
+COPY --from=builder --chown=appuser:appuser /app/services/api/.venv /app/services/api/.venv
+COPY --from=builder --chown=appuser:appuser /app/services/api/alembic.ini ./alembic.ini
+COPY --from=builder --chown=appuser:appuser /app/services/api/migrations ./migrations
 ENV PATH="/app/services/api/.venv/bin:$PATH"
+USER appuser
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=15s \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)" || exit 1

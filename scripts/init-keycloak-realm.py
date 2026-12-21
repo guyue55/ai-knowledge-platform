@@ -102,16 +102,21 @@ def ensure_user_profile_tenant_attr(client: httpx.Client, headers: dict[str, str
     """Keycloak 26 启用声明式 User Profile，必须先注册 tenant_id 自定义属性才会持久化并写入 JWT。"""
     prof = client.get(f"/admin/realms/{REALM}/users/profile", headers=headers).raise_for_status().json()
     attrs = prof.get("attributes", [])
-    if not any(a.get("name") == "tenant_id" for a in attrs):
+    existing = next((a for a in attrs if a.get("name") == "tenant_id"), None)
+    desired_perms = {"view": ["admin"], "edit": ["admin"]}
+    if existing is None:
         attrs.append(
             {
                 "name": "tenant_id",
                 "displayName": "Tenant ID",
-                "permissions": {"view": ["admin", "user"], "edit": ["admin"]},
+                "permissions": desired_perms,
                 "multivalued": False,
             }
         )
         prof["attributes"] = attrs
+        client.put(f"/admin/realms/{REALM}/users/profile", headers=headers, json=prof).raise_for_status()
+    elif existing.get("permissions") != desired_perms:
+        existing["permissions"] = desired_perms
         client.put(f"/admin/realms/{REALM}/users/profile", headers=headers, json=prof).raise_for_status()
 
 

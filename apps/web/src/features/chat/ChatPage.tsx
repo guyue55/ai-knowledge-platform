@@ -507,24 +507,6 @@ export function ChatPage({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <select
-              aria-label="回答模式"
-              title="仅查知识库：只依据库内文档回答；智能解答：优先查库，未命中时由 AI 给出参考建议"
-              value={answerMode}
-              onChange={(e) => {
-                const next: AnswerMode = e.target.value === 'hybrid' ? 'hybrid' : 'strict';
-                setAnswerMode(next);
-                try {
-                  localStorage.setItem(ANSWER_MODE_STORAGE_KEY, next);
-                } catch {
-                  // ignore storage errors
-                }
-              }}
-              className="h-8 w-[122px] shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
-            >
-              <option value="strict">仅查知识库</option>
-              <option value="hybrid">智能解答</option>
-            </select>
             {token && projects.length > 0 && (
               <select
                 aria-label="问答知识库范围"
@@ -945,19 +927,37 @@ export function ChatPage({
             e.preventDefault();
             void sendQuestion(input);
           }}
-          className="border-t border-slate-100 bg-slate-50/50 p-3.5 flex gap-2"
+          className="border-t border-slate-100 bg-slate-50/50 p-3.5 flex items-center gap-2"
         >
+          <select
+            aria-label="回答模式"
+            title="仅查知识库：只依据库内文档回答；智能解答：优先查库，未命中时由 AI 给出参考建议"
+            value={answerMode}
+            onChange={(e) => {
+              const next: AnswerMode = e.target.value === 'hybrid' ? 'hybrid' : 'strict';
+              setAnswerMode(next);
+              try {
+                localStorage.setItem(ANSWER_MODE_STORAGE_KEY, next);
+              } catch {
+                // ignore storage errors
+              }
+            }}
+            className="h-[42px] w-[116px] shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700"
+          >
+            <option value="strict">仅查知识库</option>
+            <option value="hybrid">智能解答</option>
+          </select>
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="输入问题，支持多轮追问（例如：GKE 集群节点池问题）…"
-            className="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+            className="h-[42px] min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
           />
           {loading ? (
             <button
               type="button"
               onClick={() => abortRef.current?.abort()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-rose-700"
+              className="inline-flex h-[42px] shrink-0 items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-sm font-medium text-white hover:bg-rose-700"
             >
               <Square className="h-3.5 w-3.5" />
               停止
@@ -966,7 +966,7 @@ export function ChatPage({
             <button
               type="submit"
               disabled={!input.trim()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex h-[42px] shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
             >
               <Send className="h-4 w-4" />
               提问

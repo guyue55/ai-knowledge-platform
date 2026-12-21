@@ -9,11 +9,18 @@ permissions:
   contents: write
   packages: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Verify SemVer Tag & Manifest Version Sync
         run: python3 scripts/check-version-sync.py --tag "${GITHUB_REF_NAME}"
       - uses: astral-sh/setup-uv@v7
@@ -57,6 +64,7 @@ jobs:
   publish-images:
     needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
@@ -73,6 +81,8 @@ jobs:
           # 注：services/ingestion/Dockerfile 依赖重型 docling，暂缓纳入自动发布流（详见 docs/plans/deferred-heavy-items.md）
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Lowercase Repository Name
         id: repo
         run: echo "name=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
@@ -125,8 +135,11 @@ jobs:
   create-release:
     needs: [verify, publish-images]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Extract Changelog Section
         id: changelog
         run: |

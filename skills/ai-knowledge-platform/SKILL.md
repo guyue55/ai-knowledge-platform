@@ -55,6 +55,9 @@ Before running commands, **detect the host environment first** and choose the ma
    docker compose --env-file infra/.env --profile local-models \
      -f infra/docker-compose.yml up -d reranker
    curl -fsS http://127.0.0.1:11435/health
+   # Optional warmup: pre-download & cache ONNX weights into reranker_cache so the first user query does not hit cold-start latency or HTTP 400
+   curl -fsS --max-time 180 -X POST http://127.0.0.1:11435/v1/embeddings -H "Content-Type: application/json" -d '{"input":["warmup"]}' >/dev/null
+   curl -fsS --max-time 180 -X POST http://127.0.0.1:11435/rerank -H "Content-Type: application/json" -d '{"query":"warmup","documents":["warmup"],"top_n":1}' >/dev/null
    ```
    `infra/.env` generated from `infra/.env.example` already pre-fills `EMBEDDING_BASE_URL=http://reranker:8080/v1` (`jinaai/jina-embeddings-v2-base-zh`) and `RERANK_BASE_URL=http://reranker:8080` (`BAAI/bge-reranker-base`) so the API works out of the box via env fallback. If saving them in the Web **Model Configuration** UI instead, always use the Docker-internal hostname `http://reranker:8080` (never `127.0.0.1:11435`).
    *(Chat LLM is **not** bundled; configure an external OpenAI/Anthropic-compatible endpoint in the Web **Model Configuration** UI or `infra/.env` `LLM_*`.)*

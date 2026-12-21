@@ -35,7 +35,7 @@ Enterprise AI-Native Web knowledge base with multi-tenant isolation (`FORCE RLS`
    ```
    Write the output `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID` back into `infra/.env`.
 
-   In Keycloak Admin Console (do **not** run `scripts/init-keycloak-realm.py` in production), create realm `ai-kb` (`ai-kb` login theme), SPA client `ai-kb-web` (PKCE S256, Direct Access Grants off), User Profile attribute `tenant_id` (`view/edit: ["admin"]`), `tenant_id` JWT protocol mapper, and the first admin user (`tenant_id=default` or custom tenant) paired with PG `tenants`/`tenant_members` and OpenFGA `tenant:<id>#admin`. See `docs/deployment-routes-gcp.md` §4 for exact steps.
+   Initialize Keycloak realm `ai-kb` (`ai-kb` login theme, SPA client `ai-kb-web` with PKCE S256 & Direct Access Grants **off**), `tenant_id` User Profile (`view/edit: ["admin"]`), JWT mapper, and the first admin user (`tenant_id=default`, forced password change on first login) via the zero-hardcoded-secret script `scripts/bootstrap-prod-admin.py` (supports `--dry-run`; do **not** run `scripts/init-keycloak-realm.py` in production). See `docs/deployment-routes-gcp.md` §4 for exact env vars.
 
 4. **Start API, Worker, Web, Caddy & Agentgateway** (always pin `APP_VERSION`, never use `:latest`):
    ```bash

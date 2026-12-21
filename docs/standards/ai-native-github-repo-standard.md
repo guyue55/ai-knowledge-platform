@@ -32,11 +32,13 @@
 ├── NOTICE                           # Apache-2.0 版权与归属声明
 ├── CONTRIBUTING.md                  # 贡献指南：环境准备、分支、提交规范、测试与 PR 要求
 ├── CODE_OF_CONDUCT.md               # 社区行为准则（开源多外部协作者项目强烈建议）
+├── SUPPORT.md                       # 用户求助渠道（GitHub 新建 Issue 时自动展示）
 ├── SECURITY.md                      # 漏洞私密上报渠道与安全边界（严禁在公开 Issue 报 0-day）
 ├── CHANGELOG.md                     # Keep a Changelog 格式，与发布 Tag 联动强校验
 ├── AGENTS.md                        # AI 内部协作单一权威源（SSOT）
 ├── CLAUDE.md                        # 薄壳引用：@AGENTS.md（禁止复制粘贴）
 ├── .editorconfig                    # 跨编辑器编码/换行/缩进规范
+├── .gitattributes                   # 统一换行符与 linguist-generated（折叠锁文件/生成物 PR diff）
 ├── .gitignore                       # 提前拦截 .env、私有数据、缓存与构建产物
 ├── .dockerignore                    # 控制 Docker 构建上下文体积与防止敏感文件打入镜像
 ├── server.json                      # 官方 MCP Registry 声明（2025-12-11 schema）
@@ -44,6 +46,7 @@
 │   └── devcontainer.json            # 固定 sha256 digest 的隔离开发容器
 ├── .github/
 │   ├── CODEOWNERS                   # 自动分配 PR 评审人（推荐团队 handle）
+│   ├── FUNDING.yml                  # 可选：赞助按钮配置（GitHub Sponsors / Open Collective 等）
 │   ├── copilot-instructions.md      # 薄壳引用 AGENTS.md
 │   ├── dependabot.yml               # 自动依赖更新（github-actions / 语言包管理器，建议分组防刷屏）
 │   ├── PULL_REQUEST_TEMPLATE.md     # PR 模板（变更说明、类型、测试证据、检查项）
@@ -71,6 +74,7 @@
 │   └── bootstrap-prod-admin.py      # 可选：幂等初始化脚本（零硬编码密码、支持 --dry-run）
 └── docs/
     ├── releasing.md                 # 唯一发版操作手册
+    ├── adr/                         # 架构决策记录（ADR：记录关键选型、权衡与废弃原因）
     ├── standards/                   # 可跨项目复用的规范文档
     └── plans/deferred-heavy-items.md # 暂缓项与未验收待办清单（防 AI 遗忘或误报完成）
 ```
@@ -89,6 +93,8 @@
 | **`LICENSE`** | **必须在根目录**（不能放 `.github/`） | 完整官方协议原文。商用友好开源推荐 `Apache-2.0`（含清晰专利授权与免责声明），并配套 `NOTICE`；严禁仅写一句话代替全文。 |
 | **`CONTRIBUTING.md`** | 根目录（或 `.github/`） | 本地环境依赖、开发/测试命令、分支与 Commit 格式、PR 提交流程、代码风格、AI 辅助提交需自审验证的声明。 |
 | **`CODE_OF_CONDUCT.md`** | 根目录（或 `.github/`） | 开源协作项目推荐采用 Contributor Covenant，明确举报邮箱与处理准则。 |
+| **`SUPPORT.md`** | 根目录（或 `.github/`） | 指引用户去哪里提问（GitHub Discussions / 文档 / FAQ），GitHub 在新建 Issue 页面自动展示入口。 |
+| **`FUNDING.yml`** | `.github/FUNDING.yml` | 可选：配置赞助链接后，仓库顶部自动出现 Sponsor 按钮。 |
 | **`SECURITY.md`** | 根目录（或 `.github/`） | 支持修复的版本范围、私密漏洞上报路径（推荐开启 GitHub Private Vulnerability Reporting）、响应时效承诺、明确安全边界。 |
 | **`CODEOWNERS`** | `.github/CODEOWNERS` | 优先使用团队 Handle（`@org/team`）而非个人；先写全局兜底 `*`，再按高风险路径细分（如 `/auth/`、`/infra/`、`/.github/workflows/`）。 |
 | **`ISSUE_TEMPLATE/`** | `.github/ISSUE_TEMPLATE/*.yml` | 优先使用 **YAML Issue Forms**（支持 `dropdown`、`textarea`、`validations: required: true`），强制收集版本、复现步骤、环境日志，减少无效 Issue。 |
@@ -100,6 +106,7 @@
 | 文件 | 要点与格式要求 |
 | :--- | :--- |
 | **`.editorconfig`** | `root = true`、`charset = utf-8`、`end_of_line = lf`、`insert_final_newline = true`、`trim_trailing_whitespace = true`；Python 缩进 4 空格，TS/JS/JSON/YAML 2 空格，`Makefile` 使用 Tab。 |
+| **`.gitattributes`** | `* text=auto eol=lf` 统一跨平台换行；为锁文件、`openapi.json`、`dist/`、`*.min.js` 标注 `linguist-generated=true`，PR diff 默认折叠且不污染仓库语言占比统计。 |
 | **`.gitignore`** | 明确忽略 `.env` / `.env.*`（保留 `.env.example`）、私钥/证书、本地临时数据库/上传物、`node_modules/`、`.venv/`、构建产物与个人 IDE 缓存。 |
 | **`.dockerignore`** | 忽略 `.git`、`.env*`、`node_modules`、`.venv`、测试产物、文档与截图，避免镜像臃肿和密钥泄漏。 |
 | **`CHANGELOG.md`** | 遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)：顶部保留 `## [Unreleased]`，每次发版新增 `## [X.Y.Z] - YYYY-MM-DD`，分类用 `Added / Changed / Fixed / Security / Deprecated / Removed`；**只记录真实提交，禁止编造**。 |
@@ -294,6 +301,19 @@ indent_size = 4
 indent_style = tab
 ```
 
+### 10. `.gitattributes`
+
+```gitattributes
+* text=auto eol=lf
+
+# 标记自动生成文件：PR diff 默认折叠且不计入语言占比
+uv.lock linguist-generated=true
+pnpm-lock.yaml linguist-generated=true
+package-lock.json linguist-generated=true
+apps/web/openapi.json linguist-generated=true
+*.min.js linguist-generated=true
+```
+
 ---
 
 ## 五、Git 提交、分支保护与发布规范
@@ -307,11 +327,25 @@ indent_style = tab
   - 默认分支 `main` 推荐开启：**禁止强推**、**禁止删分支**、**PR 合并 + 至少 1 人评审（含 Code Owners）**、**必需 CI 状态检查通过**、**管理员同样受约束**。
 - **密钥防泄漏**：全局/仓库开启 **GitHub Secret Scanning + Push Protection**；本地或 CI 可叠加 `gitleaks` / `trufflehog`。
 
-### 5.2 GitHub Actions 最小权限原则（OpenSSF Scorecard）
-- 工作流顶层显式声明最小 `permissions`（如 `contents: read`），仅在需要的 Job 单独提升（如 `packages: write`、`id-token: write`、`attestations: write`、`security-events: write`）。
-- 第三方 Action 推荐锁定 **Commit SHA + 版本注释**（例如 `sigstore/cosign-installer@<sha> # v4.1.2`）。
+### 5.2 GitHub Actions 加固与最小权限原则（OpenSSF Scorecard）
+- **最小权限**：工作流顶层显式声明最小 `permissions`（如 `contents: read`），仅在需要的 Job 单独提升（如 `packages: write`、`id-token: write`、`attestations: write`、`security-events: write`）。
+- **Action SHA 锁定**：第三方 Action 推荐锁定完整 **40 位 Commit SHA + 版本注释**（例如 `sigstore/cosign-installer@<sha> # v4.1.2`），防止 Tag 被劫持篡改。
+- **并发控制（`concurrency`）**：
+  - CI / PR 检查设为 `cancel-in-progress: true`（新推送自动取消旧运行，节省额度并加快反馈）；
+  - **Release / 部署 / 迁移**设为 `cancel-in-progress: false`（防止中途打断造成状态不一致）。
+- **静态安全扫描**：建议接入 **CodeQL**（含对 `.github/workflows/*.yml` 的自检，捕获命令注入与不安全 `pull_request_target`）。
 
-### 5.3 标准发版闭环（SemVer + 附注 Tag）
+### 5.3 GitHub 仓库后台设置检查清单（Repository Settings）
+- **基础元数据**：补齐清晰的 `Description`、`Website`（GitHub Pages 地址）与 `Topics` 标签（提升检索发现率）。
+- **合并策略**：统一约定 Squash / Rebase / Merge Commit（推荐 Squash 保持 `main` 线性可读），开启 **Automatically delete head branches**。
+- **安全与合规**：开启 **Private Vulnerability Reporting**、**Secret Scanning + Push Protection**、**Dependabot alerts / security updates**。
+- **Tag 与发布保护**：用 **Repository Rulesets** 保护 `v*` 发布标签（禁止覆盖/强删已发布 Tag）。
+
+### 5.4 运行时可观测性与运维底线（服务型项目）
+- 区分 **`/health`（存活探针：进程是否活着）** 与 **`/ready`（就绪探针：必需配置、数据库迁移与关键依赖是否全部达标）**；切流与验收以 `/ready` 为门槛。
+- 结构化日志不打印正文/密钥/Token；重大架构取舍写入 `docs/adr/`，回档与回滚步骤固化为可重复脚本。
+
+### 5.5 标准发版闭环（SemVer + 附注 Tag）
 1. **同步全部版本目标**（包清单、锁文件本地包、门户、双 `SKILL.md`、`server.json`、`CHANGELOG.md`）。
 2. **重导契约**：更新 `openapi.json`（及路由数变更时同步 `site/llms.txt`）。
 3. **发版前门禁**：`check-version-sync.py --tag vX.Y.Z` + 锁文件 `--offline` 校验 + `git diff --check` + 全量测试构建。
@@ -383,8 +417,8 @@ indent_style = tab
   - AI 入口与分发：`AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`、双 `SKILL.md` 矩阵（`ai-knowledge-platform`、`ai-kb-query`）、`site/llms.txt`、`server.json`、`/.well-known/mcp/server-card.json`、`/.well-known/agent-card.json`、知识胶囊一键导出 `export-skill`（真实 PG17 + OpenFGA + 浏览器下载 `200 OK`）；
   - 门禁与供应链：`scripts/check-version-sync.py`（17 处强校验）、`release.yml` 全链路（`verify` → `api`/`web` 镜像 + SPDX SBOM + SLSA v1 Provenance → `create-release` → `workflow_call` 调用 `publish-mcp.yml`）、双镜像 `gh attestation verify` 通过、官方 MCP Registry 收录 `0.1.15`（`isLatest=True`）、三端 OpenAPI 摘要完全一致（`('0.1.15', 52, '4ca42dea61709de1')`）、固定 digest `.devcontainer/devcontainer.json`。
 - **本规范推荐但本仓库尚未单独补齐 / 仍需人工确认的项**：
-  - `CODE_OF_CONDUCT.md`、`.github/CODEOWNERS`、Markdown Issue 模板升级为 YAML Issue Forms、OpenSSF Scorecard Action（均按需可选）；
-  - GitHub Repository Rulesets 与 Secret Scanning / Push Protection 属仓库后台设置，需在 GitHub Settings 页面手动确认；
+  - `CODE_OF_CONDUCT.md`、`SUPPORT.md`、`.github/FUNDING.yml`、`.github/CODEOWNERS`、`.gitattributes`（含 `linguist-generated`）、`docs/adr/`、Markdown Issue 模板升级为 YAML Issue Forms、CodeQL 与 OpenSSF Scorecard Action（均按需可选）；
+  - GitHub Repository Rulesets（含 `v*` Tag 保护）、Private Vulnerability Reporting、Secret Scanning / Push Protection、Topics 与合并策略属仓库后台设置，需在 GitHub Settings 页面手动确认；
   - 外部第三方 MCP 目录（Glama / Smithery）需账号手动导入；`services/ingestion` 重型 `docling` 镜像暂未自动构建；GHCR 包匿名可见性需确认 Public；
   - 正式 VM 冷启动、跨组件备份恢复与有标注 `evals/golden/seed_evals.jsonl` 仍按 `docs/plans/deferred-heavy-items.md` 暂缓待办。
 - **新项目复用前须二次核查外部最新规范**：MCP Registry `server.schema.json` 最新版本、A2A `agent-card.json` 字段演进、GitHub Repository Rulesets / OpenSSF Scorecard API 与 Cosign / Syft / Attestation Action 的最新主版本及最小 `permissions`。

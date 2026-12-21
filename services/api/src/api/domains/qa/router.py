@@ -69,6 +69,37 @@ def _build_suggested_docs(chunks: list[Any], limit: int = 3) -> list[dict[str, A
     return items
 
 
+async def _attach_suggested_doc_titles(
+    session_factory: Any, tenant_id: str, suggested_docs: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """为已通过 OpenFGA 鉴权的弱相关文档补充可读标题（失败时平滑回退为仅 document_id）。"""
+    if not session_factory or not suggested_docs:
+        return suggested_docs
+    ids = [str(d["document_id"]) for d in suggested_docs if d.get("document_id")]
+    if not ids:
+        return suggested_docs
+    try:
+        async with tenant_transaction(session_factory, tenant_id) as session:
+            rows = (
+                await session.execute(
+                    text(
+                        "SELECT id, title FROM public.documents "
+                        "WHERE id = ANY(:ids)"
+                    ),
+                    {"ids": ids},
+                )
+            ).all()
+        title_map = {str(r[0]): str(r[1]) for r in rows if r[1]}
+        return [
+            {**d, "title": title_map[str(d["document_id"])]}
+            if str(d.get("document_id", "")) in title_map
+            else d
+            for d in suggested_docs
+        ]
+    except Exception:
+        return suggested_docs
+
+
 def _build_refusal_message(suggested_docs: list[dict[str, Any]]) -> str:
     if suggested_docs:
         return (
@@ -346,7 +377,11 @@ async def query_knowledge(
     trace_id = f"tr_{uuid.uuid4().hex[:12]}"
     outcome = await _retrieve_authorized(body=body, user=user, repo=repo, fga=fga)
     if outcome.should_refuse or not outcome.chunks:
-        suggested_docs = _build_suggested_docs(outcome.chunks or [])
+        suggested_docs = await _attach_suggested_doc_titles(
+            getattr(repo, "_session_factory", None),
+            user.tenant_id,
+            _build_suggested_docs(outcome.chunks or []),
+        )
         if body.answer_mode == "hybrid":
             model_cfgs = await load_tenant_model_configs(
                 tenant_id=user.tenant_id,
@@ -470,7 +505,11 @@ async def stream_knowledge(
         outcome = await _retrieve_authorized(body=body, user=user, repo=repo, fga=fga)
         retrieval_ms = round((time.perf_counter() - t0) * 1000)
         if outcome.should_refuse or not outcome.chunks:
-            suggested_docs = _build_suggested_docs(outcome.chunks or [])
+            suggested_docs = await _attach_suggested_doc_titles(
+                getattr(repo, "_session_factory", None),
+                user.tenant_id,
+                _build_suggested_docs(outcome.chunks or []),
+            )
             if body.answer_mode == "hybrid":
                 yield _sse(
                     "status",
@@ -825,16 +864,20 @@ async def list_chat_messages(
             )
         ).mappings().all()
 
-    # 读回历史消息时对引用文档执行撤权再校验，防止已撤权内容经会话历史或追问回传泄露
-    all_doc_ids = sorted(
-        {
-            str(c["document_id"])
-            for r in rows
-            if str(r["role"]) == "assistant"
-            for c in (r["citations"] or [])
-            if isinstance(c, dict) and c.get("document_id")
-        }
-    )
+    # 读回历史消息时对引用文档及弱相关参考文档执行撤权再校验，防止已撤权内容经会话历史回传泄露
+    all_doc_ids_set: set[str] = set()
+    for r in rows:
+        if str(r["role"]) != "assistant":
+            continue
+        for c in (r["citations"] or []):
+            if isinstance(c, dict) and c.get("document_id"):
+                all_doc_ids_set.add(str(c["document_id"]))
+        m = r.get("meta")
+        if isinstance(m, dict):
+            for sd in (m.get("suggested_docs") or []):
+                if isinstance(sd, dict) and sd.get("document_id"):
+                    all_doc_ids_set.add(str(sd["document_id"]))
+    all_doc_ids = sorted(all_doc_ids_set)
     allowed_docs = await fga.batch_check_documents(user.user_id, all_doc_ids) if all_doc_ids else set()
     valid_versions = (
         await _filter_published_documents(sf, user.tenant_id, sorted(allowed_docs))
@@ -877,7 +920,13 @@ async def list_chat_messages(
             visible_cits = raw_cits
             redacted = False
             content = str(r["content"])
-        raw_meta = r.get("meta") if isinstance(r.get("meta"), dict) else {}
+        raw_meta = dict(r.get("meta")) if isinstance(r.get("meta"), dict) else {}
+        if not redacted and isinstance(raw_meta.get("suggested_docs"), list):
+            raw_meta["suggested_docs"] = [
+                sd
+                for sd in raw_meta["suggested_docs"]
+                if isinstance(sd, dict) and str(sd.get("document_id", "")) in valid_versions
+            ]
         messages.append(
             {
                 "id": str(r["id"]),

@@ -379,6 +379,21 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
                         "trace_id": "tr_11",
                         "created_at": now,
                     },
+                    {
+                        "id": "m12",
+                        "role": "assistant",
+                        "content": "通用建议正文",
+                        "citations": [],
+                        "trace_id": "tr_12",
+                        "meta": {
+                            "answer_source": "general_fallback",
+                            "suggested_docs": [
+                                {"document_id": "doc_ok", "authority_tier": "reference", "snippet": "ok"},
+                                {"document_id": "doc_secret", "authority_tier": "reference", "snippet": "secret"},
+                            ],
+                        },
+                        "created_at": now,
+                    },
                 ]
             )
 
@@ -413,6 +428,9 @@ def test_list_chat_messages_redacts_revoked_citations_and_content() -> None:
     assert msgs[2]["content"] == "全授权正文"
     assert msgs[2]["meta"]["retrieval_ms"] == 5400
     assert msgs[2]["meta"]["reasoning"] == "ok reasoning"
+    # 通用建议中的弱相关参考文档也必须过滤掉已撤权/下线文档
+    assert msgs[11]["redacted"] is False
+    assert [sd["document_id"] for sd in msgs[11]["meta"]["suggested_docs"]] == ["doc_ok"]
     # OpenFGA 仍允许但文档已下线/未发布时也必须整条遮蔽
     assert msgs[3]["redacted"] is True
     assert msgs[3]["citations"] == []

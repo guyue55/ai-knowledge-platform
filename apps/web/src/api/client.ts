@@ -5,6 +5,7 @@ export type AnswerSource = 'knowledge_base' | 'general_fallback' | 'none';
 
 export interface SuggestedDoc {
   document_id: string;
+  title?: string;
   document_version?: number | null;
   authority_tier: string;
   snippet: string;

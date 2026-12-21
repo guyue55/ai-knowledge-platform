@@ -760,7 +760,7 @@ export function ChatPage({
                   {t.qa?.answer_source === 'general_fallback' && (
                     <div className="mb-2.5 flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                      通用模型建议 · 非企业知识库依据（未经内部文档核实，生产操作前请复核）
+                      <span>通用模型建议 · 非知识库依据（未经内部核实，请复核后再用于生产）</span>
                     </div>
                   )}
 
@@ -815,11 +815,13 @@ export function ChatPage({
                           key={doc.document_id}
                           documentId={doc.document_id}
                           onOpen={onOpenDocument}
-                          className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-white px-2 py-0.5 text-[11px] text-amber-900 hover:border-amber-400"
+                          className="inline-flex max-w-full items-center gap-1 rounded-md border border-amber-200 bg-white px-2 py-0.5 text-[11px] text-amber-900 hover:border-amber-400"
                         >
                           <BookOpen className="h-3 w-3 shrink-0" />
-                          <span className="font-mono">{doc.document_id}</span>
-                          <span className="text-amber-700/80">· {formatAuthorityTier(doc.authority_tier)}</span>
+                          <span className={`truncate max-w-[260px] ${doc.title ? '' : 'font-mono'}`}>
+                            {doc.title || doc.document_id}
+                          </span>
+                          <span className="shrink-0 text-amber-700/80">· {formatAuthorityTier(doc.authority_tier)}</span>
                         </WorkspaceDocumentLink>
                       ))}
                     </div>

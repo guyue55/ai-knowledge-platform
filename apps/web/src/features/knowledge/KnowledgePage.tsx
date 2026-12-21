@@ -8,12 +8,14 @@ import {
   Loader2,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   X,
 } from 'lucide-react';
 import { KnowledgeImportModal } from '../../components/knowledge/KnowledgeImportModal';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
+import { TablePagination } from '../../components/ui/TablePagination';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
 import { apiJson, fetchWithAuth, type DocumentItem, type FolderItem, type ProjectItem } from '../../api/client';
 import {
@@ -90,7 +92,8 @@ export function KnowledgePage({
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [docTotal, setDocTotal] = useState(0);
   const [docOffset, setDocOffset] = useState(0);
-  const DOC_PAGE_SIZE = 20;
+  const [docPageSize, setDocPageSize] = useState(20);
+  const docsScrollRef = useRef<HTMLDivElement | null>(null);
   const [searchQ, setSearchQ] = useState('');
   const [filterProjectId, setFilterProjectId] = useState(() => readInitialParam('project'));
   const [filterFolderId, setFilterFolderId] = useState(() => readInitialParam('folder'));
@@ -130,8 +133,10 @@ export function KnowledgePage({
   }[]>([]);
   const [jobsTotal, setJobsTotal] = useState(0);
   const [jobsOffset, setJobsOffset] = useState(0);
+  const [jobsPageSize, setJobsPageSize] = useState(20);
   const [jobsStatus, setJobsStatus] = useState('');
   const [loadingJobs, setLoadingJobs] = useState(false);
+  const jobsScrollRef = useRef<HTMLDivElement | null>(null);
 
   const foldersCache = useRef<Record<string, FolderItem[]>>({});
   const foldersRequest = useRef<AbortController | null>(null);
@@ -185,6 +190,7 @@ export function KnowledgePage({
     projFilter: string,
     off: number,
     fldFilter: string,
+    size = docPageSize,
   ) => {
     if (!token) return;
     docsRequest.current?.abort();
@@ -193,7 +199,7 @@ export function KnowledgePage({
     setLoadingDocs(true);
     setListError(false);
     try {
-      const qs = new URLSearchParams({ q, limit: String(DOC_PAGE_SIZE), offset: String(off) });
+      const qs = new URLSearchParams({ q, limit: String(size), offset: String(off) });
       if (projFilter) qs.set('project_id', projFilter);
       if (projFilter && fldFilter) qs.set('folder_id', fldFilter);
       const res = await apiJson<{ documents: DocumentItem[]; total?: number }>(
@@ -204,13 +210,14 @@ export function KnowledgePage({
       if (controller.signal.aborted) return;
       const totalCount = typeof res.total === 'number' ? res.total : res.documents.length;
       if (off > 0 && res.documents.length === 0 && totalCount > 0) {
-        const lastValidOffset = Math.max(0, Math.floor((totalCount - 1) / DOC_PAGE_SIZE) * DOC_PAGE_SIZE);
-        await loadData(q, projFilter, lastValidOffset, fldFilter);
+        const lastValidOffset = Math.max(0, Math.floor((totalCount - 1) / size) * size);
+        await loadData(q, projFilter, lastValidOffset, fldFilter, size);
         return;
       }
       setDocs(res.documents);
       setDocTotal(totalCount);
       setDocOffset(off);
+      if (docsScrollRef.current) docsScrollRef.current.scrollTop = 0;
     } catch {
       if (!controller.signal.aborted) {
         setListError(true);
@@ -222,13 +229,13 @@ export function KnowledgePage({
         setLoadingDocs(false);
       }
     }
-  }, [token]);
+  }, [token, docPageSize]);
 
-  const loadJobs = useCallback(async (st = jobsStatus, off = jobsOffset) => {
+  const loadJobs = useCallback(async (st = jobsStatus, off = jobsOffset, size = jobsPageSize) => {
     if (!token || !canManageProjects) return;
     setLoadingJobs(true);
     try {
-      const qs = new URLSearchParams({ limit: '20', offset: String(off) });
+      const qs = new URLSearchParams({ limit: String(size), offset: String(off) });
       if (st) qs.set('status_filter', st);
       const res = await apiJson<{
         total: number;
@@ -242,17 +249,34 @@ export function KnowledgePage({
       setJobs(res.items);
       setJobsTotal(res.total);
       setJobsOffset(off);
+      if (jobsScrollRef.current) jobsScrollRef.current.scrollTop = 0;
     } catch {
       setJobs([]);
       setJobsTotal(0);
     } finally {
       setLoadingJobs(false);
     }
-  }, [token, canManageProjects, jobsStatus, jobsOffset]);
+  }, [token, canManageProjects, jobsStatus, jobsOffset, jobsPageSize]);
+
+  // 预拉取任务总数，避免首次点击 Tab 时角标突然出现导致宽度跳动
+  useEffect(() => {
+    if (!token || !canManageProjects) return;
+    const controller = new AbortController();
+    void apiJson<{ total: number }>('/api/v1/workspace/ingest-jobs?limit=1&offset=0', token, {
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted) setJobsTotal(res.total);
+      })
+      .catch(() => {
+        // 忽略预拉取失败，切到任务 Tab 时会再次请求
+      });
+    return () => controller.abort();
+  }, [token, canManageProjects]);
 
   useEffect(() => {
-    if (listMode === 'jobs') void loadJobs(jobsStatus, jobsOffset);
-  }, [listMode, jobsStatus, jobsOffset, loadJobs]);
+    if (listMode === 'jobs') void loadJobs(jobsStatus, jobsOffset, jobsPageSize);
+  }, [listMode, jobsStatus, jobsOffset, jobsPageSize, loadJobs]);
 
   const writableRequest = useRef<AbortController | null>(null);
   const loadWritableProjects = useCallback(() => {
@@ -578,10 +602,10 @@ export function KnowledgePage({
         </nav>
       </aside>
 
-      {/* 右侧主栏：当前范围标题 + 操作 + 文档表格 + 入库同步任务 */}
-      <div className="min-w-0 flex-1 space-y-4">
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+      {/* 右侧主栏：桌面端锁定视口高度 + 表内滚动 + 吸顶表头 + 固定底部分页 */}
+      <div className="min-w-0 flex-1">
+        <section className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:h-[calc(100dvh-10.5rem)] lg:min-h-[480px]">
+          <div className="flex shrink-0 flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <FileText className="h-4 w-4 shrink-0 text-indigo-600" />
@@ -667,59 +691,37 @@ export function KnowledgePage({
           </div>
 
           {canManageProjects && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+            <div className="flex h-9 shrink-0 items-center border-b border-slate-100">
               <div role="tablist" aria-label="知识库内容视图" className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
                 <button
                   type="button"
                   role="tab"
                   aria-selected={listMode === 'docs'}
                   onClick={() => setListMode('docs')}
-                  className={`rounded-md px-3 py-1 font-medium transition ${
+                  className={`inline-flex h-7 items-center rounded-md px-3 font-medium transition ${
                     listMode === 'docs'
                       ? 'bg-white text-slate-900 shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   文档列表
-                  <span className="ml-1.5 font-mono text-[10px] text-slate-400">{docTotal}</span>
+                  <span className="ml-1.5 font-mono text-[10px] tabular-nums text-slate-400">{docTotal}</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={listMode === 'jobs'}
-                  onClick={() => {
-                    setListMode('jobs');
-                    void loadJobs(jobsStatus, 0);
-                  }}
-                  className={`rounded-md px-3 py-1 font-medium transition ${
+                  onClick={() => setListMode('jobs')}
+                  className={`inline-flex h-7 items-center rounded-md px-3 font-medium transition ${
                     listMode === 'jobs'
                       ? 'bg-white text-slate-900 shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   入库同步任务
-                  {jobsTotal > 0 && (
-                    <span className="ml-1.5 font-mono text-[10px] text-slate-400">{jobsTotal}</span>
-                  )}
+                  <span className="ml-1.5 font-mono text-[10px] tabular-nums text-slate-400">{jobsTotal}</span>
                 </button>
               </div>
-              {listMode === 'jobs' && (
-                <select
-                  aria-label="筛选任务状态"
-                  value={jobsStatus}
-                  onChange={(e) => {
-                    setJobsStatus(e.target.value);
-                    setJobsOffset(0);
-                  }}
-                  className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
-                >
-                  <option value="">全部状态</option>
-                  <option value="queued">排队中</option>
-                  <option value="processing">处理中</option>
-                  <option value="indexed">已完成</option>
-                  <option value="failed">失败</option>
-                </select>
-              )}
             </div>
           )}
 
@@ -730,7 +732,7 @@ export function KnowledgePage({
               e.preventDefault();
               void loadData(searchQ, filterProjectId, 0, filterFolderId);
             }}
-            className="flex flex-wrap items-center gap-2"
+            className="flex min-h-8 shrink-0 flex-wrap items-center gap-2"
           >
             {/* 窄屏回退下拉（桌面端由左栏统一选库） */}
             <select
@@ -796,20 +798,20 @@ export function KnowledgePage({
 
           {listError && <p role="alert" className="text-sm text-rose-700">文档加载失败，请重新筛选。</p>}
 
-          <div className="min-h-[320px]">
+          <div ref={docsScrollRef} className="min-h-[260px] flex-1 overflow-auto">
             {loadingDocs && docs.length === 0 ? (
               <div className="space-y-2 py-2" aria-label="正在加载文档">
                 {[0, 1, 2, 3, 4].map((i) => (
-                  <div key={i} className="h-12 animate-pulse rounded-xl bg-slate-100/80" />
+                  <div key={i} className="h-10 animate-pulse rounded-xl bg-slate-100/80" />
                 ))}
               </div>
             ) : !loadingDocs && docs.length === 0 ? (
-              <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 px-4 text-center text-xs text-slate-400">
+              <div className="flex h-full min-h-[240px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 px-4 text-center text-xs text-slate-400">
                 当前范围内暂无文档，可点击右上角「导入知识」添加内容
               </div>
             ) : (
               <div
-                className={`overflow-x-auto transition-opacity duration-150 ${
+                className={`transition-opacity duration-150 ${
                   loadingDocs ? 'pointer-events-none opacity-60' : 'opacity-100'
                 }`}
                 aria-busy={loadingDocs}
@@ -821,8 +823,8 @@ export function KnowledgePage({
                   <col className="hidden xl:table-column w-40" />
                   <col className="w-[132px]" />
                 </colgroup>
-                <thead>
-                  <tr className="border-b border-slate-100 text-slate-500">
+                <thead className="sticky top-0 z-10 bg-white shadow-[inset_0_-1px_0_0_#f1f5f9]">
+                  <tr className="text-slate-500">
                     <th className="py-2 pr-3 font-medium">标题</th>
                     <th className="hidden sm:table-cell py-2 px-2 font-medium">权威层级</th>
                     <th className="hidden xl:table-cell py-2 px-2 font-medium">来源 / 模式</th>
@@ -831,18 +833,17 @@ export function KnowledgePage({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {docs.map((d) => (
-                    <tr key={d.id} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 pr-3">
+                    <tr key={d.id} className="hover:bg-slate-50/70" title={`ID：${d.id}`}>
+                      <td className="py-2 pr-3">
                         <WorkspaceDocumentLink
                           documentId={d.id}
                           onOpen={onOpenDocument}
-                          className="block truncate font-medium text-slate-800 hover:underline"
+                          className="block truncate font-medium text-slate-800 hover:text-indigo-700 hover:underline"
                         >
                           {d.title}
                         </WorkspaceDocumentLink>
-                        <div className="truncate font-mono text-[11px] text-slate-400">{d.id}</div>
                       </td>
-                      <td className="hidden sm:table-cell py-2.5 px-2 whitespace-nowrap">
+                      <td className="hidden sm:table-cell py-2 px-2 whitespace-nowrap">
                         <span
                           className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                             d.authority_tier === 'official'
@@ -856,12 +857,12 @@ export function KnowledgePage({
                         </span>
                       </td>
                       <td
-                        className="hidden xl:table-cell py-2.5 px-2 whitespace-nowrap truncate text-slate-500"
+                        className="hidden xl:table-cell py-2 px-2 whitespace-nowrap truncate text-slate-500"
                         title={`${d.source_system} · ${d.ingest_mode}`}
                       >
                         {formatSourceSystem(d.source_system)} · {formatIngestMode(d.ingest_mode)}
                       </td>
-                      <td className="py-2.5 pl-3 text-right whitespace-nowrap">
+                      <td className="py-2 pl-3 text-right whitespace-nowrap">
                         {confirmDeleteId === d.id ? (
                           <div className="inline-flex items-center gap-1">
                             <button
@@ -914,64 +915,86 @@ export function KnowledgePage({
             )}
           </div>
 
-          {docTotal > DOC_PAGE_SIZE && (
-            <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
-              <span>
-                第 {Math.floor(docOffset / DOC_PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(docTotal / DOC_PAGE_SIZE))} 页 · 共 {docTotal} 篇
-              </span>
-              <div className="inline-flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={loadingDocs || docOffset === 0}
-                  onClick={() => void loadData(searchQ, filterProjectId, Math.max(0, docOffset - DOC_PAGE_SIZE), filterFolderId)}
-                  className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40"
-                >
-                  上一页
-                </button>
-                <button
-                  type="button"
-                  disabled={loadingDocs || docOffset + DOC_PAGE_SIZE >= docTotal}
-                  onClick={() => void loadData(searchQ, filterProjectId, docOffset + DOC_PAGE_SIZE, filterFolderId)}
-                  className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40"
-                >
-                  下一页
-                </button>
-              </div>
-            </div>
+          {docTotal > 0 && (
+            <TablePagination
+              total={docTotal}
+              pageSize={docPageSize}
+              offset={docOffset}
+              loading={loadingDocs}
+              unit="篇"
+              onOffsetChange={(nextOff) => void loadData(searchQ, filterProjectId, nextOff, filterFolderId, docPageSize)}
+              onPageSizeChange={(nextSize) => {
+                setDocPageSize(nextSize);
+                void loadData(searchQ, filterProjectId, 0, filterFolderId, nextSize);
+              }}
+            />
           )}
             </>
           )}
 
           {canManageProjects && listMode === 'jobs' && (
-            <div className="min-h-[320px] space-y-3">
-              {loadingJobs && jobs.length === 0 ? (
-                <div className="py-10 text-center text-xs text-slate-400">正在加载入库记录…</div>
-              ) : !loadingJobs && jobs.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-400">
-                  暂无匹配的入库任务记录
-                </div>
-              ) : (
-                <>
+            <>
+              <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-2">
+                <select
+                  aria-label="筛选任务状态"
+                  value={jobsStatus}
+                  onChange={(e) => {
+                    setJobsStatus(e.target.value);
+                    setJobsOffset(0);
+                  }}
+                  className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
+                >
+                  <option value="">全部状态</option>
+                  <option value="queued">排队中</option>
+                  <option value="processing">处理中</option>
+                  <option value="indexed">已完成</option>
+                  <option value="failed">失败</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={loadingJobs}
+                  onClick={() => void loadJobs(jobsStatus, jobsOffset, jobsPageSize)}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loadingJobs ? 'animate-spin' : ''}`} />
+                  刷新
+                </button>
+              </div>
+              <div ref={jobsScrollRef} className="min-h-[260px] flex-1 overflow-auto pr-1">
+                {loadingJobs && jobs.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-400">正在加载入库记录…</div>
+                ) : !loadingJobs && jobs.length === 0 ? (
+                  <div className="flex h-full min-h-[240px] items-center justify-center rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-400">
+                    暂无匹配的入库任务记录
+                  </div>
+                ) : (
                   <div
-                    className={`overflow-x-auto transition-opacity duration-150 ${
+                    className={`transition-opacity duration-150 ${
                       loadingJobs ? 'pointer-events-none opacity-60' : 'opacity-100'
                     }`}
                     aria-busy={loadingJobs}
                   >
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-100 text-slate-500 whitespace-nowrap">
-                          <th className="py-2 pr-3 font-medium">文档 / 来源</th>
-                          <th className="py-2 px-3 font-medium">所属知识库</th>
-                          <th className="py-2 px-3 font-medium">状态</th>
-                          <th className="py-2 px-3 font-medium">错误信息</th>
-                          <th className="py-2 pl-3 text-right font-medium">时间</th>
+                    <table className="w-full table-fixed text-left text-xs">
+                      <colgroup>
+                        <col />
+                        <col className="w-24" />
+                        <col className="w-[68px]" />
+                        <col className="w-[92px]" />
+                        <col className="w-[136px]" />
+                      </colgroup>
+                      <thead className="sticky top-0 z-10 bg-white shadow-[inset_0_-1px_0_0_#f1f5f9]">
+                        <tr className="text-slate-500 whitespace-nowrap">
+                          <th className="py-2 pr-2 font-medium">文档 / 来源</th>
+                          <th className="py-2 px-2 font-medium">所属知识库</th>
+                          <th className="py-2 px-2 font-medium">状态</th>
+                          <th className="py-2 px-2 font-medium">错误信息</th>
+                          <th className="py-2 pl-2 text-right font-medium">时间</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {jobs.map((j) => (
-                          <tr key={j.id} title={`任务 ID：${j.id} · 外部 ID：${j.external_id}`}>
-                            <td className="py-2 pr-3 max-w-[240px]">
+                          <tr key={j.id} className="hover:bg-slate-50/70" title={`任务 ID：${j.id} · 外部 ID：${j.external_id}`}>
+                            <td className="py-2 pr-2">
                               {j.document_id && j.document_title ? (
                                 <WorkspaceDocumentLink
                                   documentId={j.document_id}
@@ -989,20 +1012,20 @@ export function KnowledgePage({
                                 {formatSourceSystem(j.source_system)} · 版本 v{j.generation}
                               </div>
                             </td>
-                            <td className="py-2 px-3 text-[11px] text-slate-600 whitespace-nowrap">
+                            <td className="py-2 px-2 truncate text-[11px] text-slate-600" title={j.project_name || ''}>
                               {j.project_name || '—'}
                             </td>
-                            <td className="py-2 px-3 whitespace-nowrap">
+                            <td className="py-2 px-2 whitespace-nowrap">
                               <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                                 j.status === 'indexed' ? 'bg-emerald-50 text-emerald-700'
                                   : j.status === 'failed' ? 'bg-rose-50 text-rose-700'
                                     : 'bg-amber-50 text-amber-700'
                               }`}>{formatJobStatus(j.status)}</span>
                             </td>
-                            <td className="py-2 px-3 max-w-[160px] truncate text-rose-600" title={j.error_message ?? ''}>
+                            <td className="py-2 px-2 truncate text-rose-600" title={j.error_message ?? ''}>
                               {j.error_message || '—'}
                             </td>
-                            <td className="py-2 pl-3 text-right font-mono text-[11px] text-slate-400 whitespace-nowrap">
+                            <td className="py-2 pl-2 text-right font-mono text-[11px] text-slate-400 whitespace-nowrap">
                               {j.created_at ? j.created_at.replace('T', ' ').slice(0, 19) : '—'}
                             </td>
                           </tr>
@@ -1010,20 +1033,23 @@ export function KnowledgePage({
                       </tbody>
                     </table>
                   </div>
-                  {jobsTotal > 20 && (
-                    <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
-                      <span>第 {Math.floor(jobsOffset / 20) + 1} / {Math.max(1, Math.ceil(jobsTotal / 20))} 页 · 共 {jobsTotal} 条</span>
-                      <div className="inline-flex items-center gap-1.5">
-                        <button type="button" disabled={jobsOffset === 0} onClick={() => setJobsOffset(Math.max(0, jobsOffset - 20))}
-                          className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40">上一页</button>
-                        <button type="button" disabled={jobsOffset + 20 >= jobsTotal} onClick={() => setJobsOffset(jobsOffset + 20)}
-                          className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40">下一页</button>
-                      </div>
-                    </div>
-                  )}
-                </>
+                )}
+              </div>
+              {jobsTotal > 0 && (
+                <TablePagination
+                  total={jobsTotal}
+                  pageSize={jobsPageSize}
+                  offset={jobsOffset}
+                  loading={loadingJobs}
+                  unit="条"
+                  onOffsetChange={(nextOff) => setJobsOffset(nextOff)}
+                  onPageSizeChange={(nextSize) => {
+                    setJobsPageSize(nextSize);
+                    setJobsOffset(0);
+                  }}
+                />
               )}
-            </div>
+            </>
           )}
         </section>
       </div>

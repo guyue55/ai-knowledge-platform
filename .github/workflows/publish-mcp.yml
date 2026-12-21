@@ -1,8 +1,12 @@
 name: Publish to MCP Registry
 
 on:
-  release:
-    types: [published]
+  workflow_call:
+    inputs:
+      dry_run:
+        description: "仅校验 server.json，不向官方 Registry 发布"
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       dry_run:
@@ -12,7 +16,6 @@ on:
 
 jobs:
   publish-mcp:
-    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -50,7 +53,7 @@ jobs:
         run: ./mcp-publisher validate
 
       - name: Authenticate and publish to MCP Registry
-        if: github.event_name != 'workflow_dispatch' || inputs.dry_run != true
+        if: inputs.dry_run != true
         run: |
           set -euo pipefail
           ./mcp-publisher login github-oidc

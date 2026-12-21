@@ -146,3 +146,13 @@ jobs:
           body_path: /tmp/release_notes.md
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+  publish-mcp:
+    needs: [create-release]
+    if: ${{ !contains(github.ref_name, '-') }}
+    permissions:
+      id-token: write
+      contents: read
+    uses: ./.github/workflows/publish-mcp.yml
+    with:
+      dry_run: false

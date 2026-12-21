@@ -21,7 +21,7 @@
    - `skills/ai-knowledge-platform/SKILL.md`（frontmatter `metadata.version`、部署示例 `APP_VERSION=X.Y.Z`）
    - `skills/ai-kb-query/SKILL.md`（frontmatter `metadata.version`）
 5. **MCP Registry 声明与自动发布（1 处）**：
-   - `server.json`（`"version"`，遵循官方 `2025-12-11` schema；正式 Release 发布后由 `.github/workflows/publish-mcp.yml` 通过 GitHub OIDC 无密钥同步至官方 MCP Registry，也可手动触发 `dry_run` 仅校验）
+   - `server.json`（`"version"`，遵循官方 `2025-12-11` schema；正式 Release 由 `release.yml` 末尾通过 `workflow_call` 串联 `.github/workflows/publish-mcp.yml` 无密钥同步至官方 MCP Registry，也可手动触发 `dry_run` 仅校验）
 6. **发版日志（传 `--tag` 时强校验）**：
    - [CHANGELOG.md](../CHANGELOG.md) 必须包含非空的 `## [X.Y.Z]` 章节。
 

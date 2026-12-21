@@ -65,7 +65,7 @@ OPENFGA_PRESHARED_KEYS="<来自 infra/.env>" \
 - 通过 Keycloak 管理控制台（`https://<域名>/auth` 或 SSH 隧道访问 `127.0.0.1:8081/auth`）：
   1. 用 `KC_BOOTSTRAP_ADMIN_USERNAME` / `KC_BOOTSTRAP_ADMIN_PASSWORD` 首次登录 `master` realm；
   2. 创建**独立永久管理员账号**（强密码）并开启 **OTP / WebAuthn MFA**；
-  3. 按 Keycloak 26 官方建议，在 `master` realm 初始化完成后**从 Compose 中移除 `KC_BOOTSTRAP_ADMIN_*`**（如忘密可用 `bin/kc.sh bootstrap-admin user` 恢复）；
+  3. 按 Keycloak 26 官方建议，在 `master` realm 初始化完成后**从 Compose 中移除 `KC_BOOTSTRAP_ADMIN_*`**（如忘密可用 `bin/kc.sh bootstrap-admin user` 恢复）；**同时务必将 `infra/.env` 中的 `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` 更新为新的永久管理员凭据**（`api` 容器依赖这两个变量调用 Keycloak Admin API 管理「空间成员」，漏改会导致界面新增/编辑/重置成员报 `401`）；
   4. 创建业务 Realm `ai-kb`（login theme 选 `ai-kb`）、创建公开 SPA Client `ai-kb-web`（配置生产 HTTPS `Valid redirect URIs` 与 `Web origins`，开启 Standard Flow + PKCE `S256`，关闭 Direct Access Grants）；
   5. **注册 `tenant_id` User Profile 属性**（`Realm settings` → `User profile` → `Create attribute`）：`name=tenant_id`、`displayName=Tenant ID`，权限设为 **`view: ["admin"]`、`edit: ["admin"]`**（**必做**，否则 Keycloak 26 会丢弃自定义属性，且避免普通用户在「更新账户信息」页看到内部标识）；
   6. **配置 `tenant_id` JWT Protocol Mapper**（`Clients` → `ai-kb-web` → `Client scopes` → `ai-kb-web-dedicated` → `Add mapper` → `User Attribute`）：`User Attribute=tenant_id`、`Token Claim Name=tenant_id`、`Claim JSON Type=String`，勾选 `Add to ID token` / `access token` / `userinfo`（**必做**，否则后端验签报 `Missing required tenant_id claim`）；

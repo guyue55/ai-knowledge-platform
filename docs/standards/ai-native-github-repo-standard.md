@@ -121,14 +121,17 @@
 | **`.gitignore`** | 明确忽略 `.env` / `.env.*`（保留 `.env.example`）、私钥/证书、本地临时数据库/上传物、`node_modules/`、`.venv/`、构建产物与个人 IDE 缓存。 |
 | **`.dockerignore`** | 忽略 `.git`、`.env*`、`node_modules`、`.venv`、测试产物、文档与截图，避免镜像臃肿和密钥泄漏。 |
 | **`CHANGELOG.md`** | 遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)：顶部保留 `## [Unreleased]`，每次发版新增 `## [X.Y.Z] - YYYY-MM-DD`，分类用 `Added / Changed / Fixed / Security / Deprecated / Removed`；**只记录真实提交，禁止编造**。 |
+| **`.env.example`** | **必提交模板**：列出全部环境变量与占位符（严禁真实密钥），与后端配置解析保持同步；本地复制为 `.env`（`.gitignore` 忽略）。 |
+| **`Justfile` / `Makefile`** | 多语言 Monorepo 推荐 **`Justfile`**（原生支持 `set dotenv-load`、无 Tab 缩进陷阱、支持子模块与参数），统一开发/测试/迁移入口命令。 |
 | **锁文件** | 必须提交（`uv.lock` / `pnpm-lock.yaml` 等），CI 用冻结安装（`--frozen` / `--frozen-lockfile` / `--offline` 校验）。 |
 
 ### 3.3 AI 原生上下文、分发与发现文件
 
 | 文件 | 核心约束与格式要求 |
 | :--- | :--- |
-| **`AGENTS.md`** | 写清：项目定位、目录地图、启动/测试/构建命令、架构红线、权限/安全边界、Git 提交格式、发版索引、暂缓项入口。保持精炼可执行，**作为单一权威源**。 |
+| **`AGENTS.md`** | 已捐赠至 Linux Foundation **Agentic AI Foundation**；无强制 frontmatter/schema，支持子目录就近覆盖（Nested `AGENTS.md`）。写清定位、目录地图、启动/测试/构建命令、架构红线、权限边界、Git 格式与暂缓项入口，**作为单一权威源**。 |
 | **`CLAUDE.md` / `.github/copilot-instructions.md`** | **薄壳引用** `@AGENTS.md`，禁止复制粘贴正文，彻底消除多份指令漂移。 |
+| **`.cursor/rules/*.mdc`** | 取代旧版根目录 `.cursorrules`；支持 4 种加载模式：`alwaysApply: true`（全局常驻，慎用省 Token）、`globs`（按路径自动挂载）、仅 `description`（由 Agent 按需判断）、全省略（手动 `@` 引用）。 |
 | **`skills/<name>/SKILL.md`** | YAML Frontmatter：`name`（小写/数字/连字符，≤ 64 字符，**与父目录同名**）、`description`（≤ 1024 字符，写清触发时机与输入输出）、`license`、`compatibility`、`metadata`。正文建议 `< 500` 行，默认**不写宽泛 `allowed-tools`**。 |
 | **`site/llms.txt` / `llms-full.txt`** | 遵循 [llmstxt.org](https://llmstxt.org)：`llms.txt` 为轻量索引（`# 项目名` + `> 一句话定位` + `## Docs`）；可选提供 `llms-full.txt` 汇总核心全文供单次拉取，随 GitHub Pages 发布。 |
 | **`/.well-known/agent-skills/index.json`** | 可选（多 Skill Web 服务）：`agentskills.io` 站点级技能发现索引，方便外部 Agent 自动枚举可安装能力。 |
@@ -389,6 +392,9 @@ changelog:
   - **Silver / Gold（成熟企业级）**：DCO/CLA、Bus Factor 多维护者治理、依赖漏洞监控、高测试覆盖率（80%+ / 90%+）、强制 2FA、多组织独立评审与可复现构建。
 
 ### 5.4 运行时可观测性与运维底线（服务型项目）
+- **GitHub Environments 部署保护**：生产发布/部署 Job 绑定 `environment: production`，配置 **Required reviewers**（人工审批）、**Wait timer**、仅允许 `main` / `v*` 分支部署，并将生产密钥收口至 **Environment Secrets**。
+- **生产 `Dockerfile` 底线**：多阶段构建 + 多架构（`linux/amd64,linux/arm64`）+ **非 root `USER`** + 内置 `HEALTHCHECK`（含 `--start-period` 避免冷启动误杀）+ 绑定 `sha256` digest 部署。
+- **零停机数据库迁移（Expand & Contract）**：禁止直接破坏性删改列；按 **Expand（新增兼容结构）→ 回填数据 → Switchover（切换读写）→ Contract（后续版本再删旧结构）** 分步演进，保证新旧版本滚动共存期向后兼容。
 - **文档体系（Diátaxis + MADR）**：中大型项目文档建议按 [Diátaxis](https://diataxis.fr/) 分为 `tutorials/`（入门学习）、`how-to/`（目标导向配方）、`reference/`（API/参数字典）、`explanation/`（架构与概念讨论）；重大架构取舍写入 `docs/adr/0001-*.md`（MADR 模板含 Context / Considered Options / Decision Outcome）。
 - 区分 **`/health`（存活探针：进程是否活着）** 与 **`/ready`（就绪探针：必需配置、数据库迁移与关键依赖是否全部达标）**；切流与验收以 `/ready` 为门槛。
 - 结构化日志不打印正文/密钥/Token；重大架构取舍写入 `docs/adr/`，回档与回滚步骤固化为可重复脚本。
@@ -465,8 +471,8 @@ changelog:
   - AI 入口与分发：`AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`、双 `SKILL.md` 矩阵（`ai-knowledge-platform`、`ai-kb-query`）、`site/llms.txt`、`server.json`、`/.well-known/mcp/server-card.json`、`/.well-known/agent-card.json`、知识胶囊一键导出 `export-skill`（真实 PG17 + OpenFGA + 浏览器下载 `200 OK`）；
   - 门禁与供应链：`scripts/check-version-sync.py`（17 处强校验）、`release.yml` 全链路（`verify` → `api`/`web` 镜像 + SPDX SBOM + SLSA v1 Provenance → `create-release` → `workflow_call` 调用 `publish-mcp.yml`）、双镜像 `gh attestation verify` 通过、官方 MCP Registry 收录 `0.1.15`（`isLatest=True`）、三端 OpenAPI 摘要完全一致（`('0.1.15', 52, '4ca42dea61709de1')`）、固定 digest `.devcontainer/devcontainer.json`。
 - **本规范推荐但本仓库尚未单独补齐 / 仍需人工确认的项**：
-  - `CODE_OF_CONDUCT.md`、`SUPPORT.md`、`.github/FUNDING.yml`、`.github/CODEOWNERS`、`.github/release.yml`、`GOVERNANCE.md`、`MAINTAINERS.md`、`DEPRECATION.md`、`.gitattributes`（含 `linguist-generated`）、`.pre-commit-config.yaml`、`CITATION.cff`、`LICENSES/` + `REUSE.toml`、`site/llms-full.txt`、`/.well-known/agent-skills/index.json`、`docs/adr/`（MADR）、YAML Issue Forms、`actionlint`/`pinact`/`zizmor`、CycloneDX SBOM、CodeQL 与 OpenSSF Scorecard Action（均按项目阶段按需可选）；
-  - GitHub Repository Rulesets（含 `v*` Tag 保护）、**Immutable Releases**（启用前须先将 `release.yml` 改为 Draft → 附件 → Publish）、Private Vulnerability Reporting、Secret Scanning / Push Protection、Topics 与合并策略属仓库后台设置，需在 GitHub Settings 页面手动确认；
+  - `CODE_OF_CONDUCT.md`、`SUPPORT.md`、`.github/FUNDING.yml`、`.github/CODEOWNERS`、`.github/release.yml`、`GOVERNANCE.md`、`MAINTAINERS.md`、`DEPRECATION.md`、`.gitattributes`（含 `linguist-generated`）、`.pre-commit-config.yaml`、`.cursor/rules/*.mdc`、`Justfile`、`CITATION.cff`、`LICENSES/` + `REUSE.toml`、`site/llms-full.txt`、`/.well-known/agent-skills/index.json`、`docs/adr/`（MADR）、YAML Issue Forms、`actionlint`/`pinact`/`zizmor`、CycloneDX SBOM、CodeQL、OpenSSF Scorecard Action 与多架构镜像（均按项目阶段按需可选）；
+  - GitHub Repository Rulesets（含 `v*` Tag 保护）、**Environments** 部署审批、**Immutable Releases**（启用前须先将 `release.yml` 改为 Draft → 附件 → Publish）、Private Vulnerability Reporting、Secret Scanning / Push Protection、Topics 与合并策略属仓库后台设置，需在 GitHub Settings 页面手动确认；
   - 外部第三方 MCP 目录（Glama / Smithery）需账号手动导入；`services/ingestion` 重型 `docling` 镜像暂未自动构建；GHCR 包匿名可见性需确认 Public；
   - 正式 VM 冷启动、跨组件备份恢复与有标注 `evals/golden/seed_evals.jsonl` 仍按 `docs/plans/deferred-heavy-items.md` 暂缓待办。
 - **新项目复用前须二次核查外部最新规范**：MCP Registry `server.schema.json` 最新版本、A2A `agent-card.json` 字段演进、GitHub Repository Rulesets / OpenSSF Scorecard API 与 Cosign / Syft / Attestation Action 的最新主版本及最小 `permissions`。

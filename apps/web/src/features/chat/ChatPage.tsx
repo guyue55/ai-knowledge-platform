@@ -57,6 +57,7 @@ const CHAT_STORAGE_KEY = 'ai_kb_chat_turns_v1';
 
 export function ChatPage({
   token,
+  authLoading = false,
   userScope,
   onLogin,
   initialPrompt,
@@ -65,6 +66,7 @@ export function ChatPage({
   onOpenDocument,
 }: {
   token: string | undefined;
+  authLoading?: boolean;
   userScope?: string;
   onLogin?: () => void;
   initialPrompt?: string | null;
@@ -218,7 +220,11 @@ export function ChatPage({
     const q = rawQuestion.trim();
     if (!q || loading) return;
     if (!token) {
-      setError('当前未登录或登录态已过期，请先点击「登录」后再提问。');
+      setError(
+        authLoading
+          ? '正在检查登录态，请稍后再试。'
+          : '当前未登录或登录态已过期，请先点击「登录」后再提问。',
+      );
       return;
     }
     setError(null);
@@ -330,7 +336,7 @@ export function ChatPage({
                   : t
               )
             );
-            if (meta.citations.length > 0) setActiveCitation(meta.citations[0]);
+            // 不在流式开始时自动弹出右侧原文抽屉，避免挤压阅读区；由用户点击引用角标/芯片按需打开
           },
           onDelta: (delta) => {
             assistantContent += delta;
@@ -479,7 +485,7 @@ export function ChatPage({
             )}
           </div>
         </div>
-        {!token && (
+        {!token && !authLoading && (
           <div className="mx-5 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
             <span className="inline-flex items-center gap-1.5">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />

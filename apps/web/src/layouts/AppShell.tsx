@@ -545,6 +545,7 @@ export function AppShell() {
             {activeTab === 'chat' && (
               <ChatPage
                 token={token}
+                authLoading={auth.isLoading || Boolean(auth.activeNavigator)}
                 userScope={userScope}
                 onLogin={signIn}
                 initialPrompt={pendingPrompt}

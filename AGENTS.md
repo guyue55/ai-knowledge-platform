@@ -40,8 +40,9 @@
 ## 4. 标准发版与发布流程（SemVer）
 唯一权威手册见 [docs/releasing.md](docs/releasing.md)（避免多处文档漂移，**不再在本文复制细则**）。用户要求“发布 / 发版”时：
 
-1. 按 [docs/releasing.md](docs/releasing.md) 同步版本号、`uv.lock` 本地包、`site/index.html` 与 `CHANGELOG.md`；
+1. 按 [docs/releasing.md](docs/releasing.md) 同步 17 处版本目标（含 `server.json` 与双 `SKILL.md`）、`uv.lock` 本地包（按包名精确替换，严禁全局替换误改第三方依赖如 `markitdown`）、`site/index.html`、`CHANGELOG.md` 并重新导出 `apps/web/openapi.json`（增删路由时同步 `site/llms.txt`）；
 2. 必过自动门禁：`python3 scripts/check-version-sync.py --tag vX.Y.Z`（已自动强校验全部 17 处目标 + `CHANGELOG.md` 章节）及 `uv lock --check --offline`、`git diff --check`（代码变更同步跑 `./scripts/verify-all.sh`）；
+3. 推送与发版后必核验：`CI` / `Pages` / `Release` 全绿、三端 OpenAPI 摘要一致（`repo` / 本机重启后的 `live` / `pages`）、`/api/v1/ready` 返回 `ready`，以及按需运行 `gh attestation verify` 校验镜像 SLSA 来源证明。
 3. 提交、打附注 Tag `vX.Y.Z` 并推送 `main` + Tag，验收 `Release` / `CI` / `Deploy Docs Portal (GitHub Pages)` 全部 `success` 且线上 Pages 已更新。
 
 - **本地开发重启注意**：在沙箱内重启本地 `uvicorn` 可能注入 `HTTP_PROXY`，导致 `PyJWKClient` 请求 `127.0.0.1:8081` 报 `400` / 全站 `401`；启动时须排除代理（或设 `NO_PROXY=127.0.0.1,localhost`）。

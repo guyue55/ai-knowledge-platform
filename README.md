@@ -143,11 +143,11 @@ cd apps/web && pnpm dev
 ./scripts/verify-all.sh
 
 # 版本声明、uv.lock 本地包、site/index.html、双 SKILL.md、server.json 与 CHANGELOG 一致性校验（17 处目标）
-python3 scripts/check-version-sync.py --tag v0.1.11
+python3 scripts/check-version-sync.py --tag v0.1.12
 
 # 校验 GHCR 镜像来源证明（SLSA Provenance + SPDX SBOM，v0.1.10+）
-gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/api:0.1.11 --owner guyue55
-gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/web:0.1.11 --owner guyue55
+gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/api:0.1.12 --owner guyue55
+gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/web:0.1.12 --owner guyue55
 
 # 极简只读 CLI（--json 输出，适合终端 Agent 零 MCP 调用）
 python3 scripts/aikb_cli.py ready --base-url http://localhost --json

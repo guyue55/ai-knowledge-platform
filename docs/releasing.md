@@ -20,7 +20,9 @@
 4. **Agent Skills 的 3 处版本引用**：
    - `skills/ai-knowledge-platform/SKILL.md`（frontmatter `metadata.version`、部署示例 `APP_VERSION=X.Y.Z`）
    - `skills/ai-kb-query/SKILL.md`（frontmatter `metadata.version`）
-5. **发版日志（传 `--tag` 时强校验）**：
+5. **MCP Registry 声明（1 处）**：
+   - `server.json`（`"version"`，遵循官方 `2025-12-11` schema）
+6. **发版日志（传 `--tag` 时强校验）**：
    - [CHANGELOG.md](../CHANGELOG.md) 必须包含非空的 `## [X.Y.Z]` 章节。
 
 校验命令：
@@ -37,8 +39,14 @@ python3 scripts/check-version-sync.py --tag vX.Y.Z
    git pull origin main
    git status --short
    ```
-2. **同步更新版本目标与更新日志**：
-   - 更新上述 5 处声明、2 份 `uv.lock` 本地包与 `site/index.html` 为目标版本 `X.Y.Z`；
+2. **同步更新版本目标、OpenAPI 与更新日志**：
+   - 更新上述 5 处声明、2 份 `uv.lock` 本地包、`site/index.html`、双 `SKILL.md` 与 `server.json` 为目标版本 `X.Y.Z`；
+   - **锁文件防误改**：`uv.lock` 中第三方依赖 `markitdown` 等可能与项目版本号撞号（如 `0.1.10`），**严禁全局字符串替换 `version = "..."`**，必须按 `name = "api-orchestrator" | "ingestion-worker" | "shared-py"` 精准替换；
+   - **重新导出 OpenAPI 契约**（版本变化或增删路由时必做）：
+     ```bash
+     (cd services/api && .venv/bin/python -c 'import json, pathlib; from api.main import app; pathlib.Path("../../apps/web/openapi.json").write_text(json.dumps(app.openapi(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")')
+     ```
+   - 若 HTTP 路由总数发生变化，同步更新 `site/llms.txt` 中的路径数说明（及按需更新 `README.md` 示例版本号）；
    - 更新 [CHANGELOG.md](../CHANGELOG.md)，在 `[Unreleased]` 下新增 `[X.Y.Z] - YYYY-MM-DD` 章节（须与真实提交对齐，不编造变更）。
 3. **执行本地发版前门禁**：
    ```bash
@@ -62,7 +70,14 @@ python3 scripts/check-version-sync.py --tag vX.Y.Z
      - `ghcr.io/guyue55/ai-knowledge-platform/api:X.Y.Z`（及 `latest`，预发布除外）
      - `ghcr.io/guyue55/ai-knowledge-platform/web:X.Y.Z`（及 `latest`，预发布除外）
    - 确认 GitHub Release 页面已生成且变更说明非空（预发布 Tag 自动标记为 `Pre-release`）；
-   - 实测 `https://guyue55.github.io/ai-knowledge-platform/`（及 `api.html`、`openapi.json`）返回 `HTTP 200` 且首页显示 `Release vX.Y.Z`；
+   - 实测 `https://guyue55.github.io/ai-knowledge-platform/`（及 `api.html`、`openapi.json`、`llms.txt`）返回 `HTTP 200` 且首页显示 `Release vX.Y.Z`；
+   - **三端 OpenAPI 摘要对齐**：核对 `repo`（`apps/web/openapi.json`）、本机 `live`（`http://127.0.0.1:8000/openapi.json`，修改代码后须重启无热重载的本机 `uvicorn`）与 `pages`（`https://guyue55.github.io/ai-knowledge-platform/openapi.json`）的版本、路径数与规范化 SHA-256 摘要完全一致；
+   - **供应链来源证明验签**（`v0.1.10+` 每次 Release 自动生成 SPDX SBOM 与 SLSA v1 Provenance）：
+     ```bash
+     gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/api:X.Y.Z --owner guyue55
+     gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/web:X.Y.Z --owner guyue55
+     ```
+   - **本机就绪检查**：重启 `uvicorn` 后实测 `GET http://127.0.0.1:8000/api/v1/ready` 返回 `ready`（确认迁移版本与 OpenFGA store/model 均正常）；
    - 交付时注明未做项（如 `services/ingestion` 重型 `docling` 镜像未自动构建、GHCR 包匿名可见性需在 Package 设置确认 Public）。
 
 ## 三、暂不自动构建的镜像

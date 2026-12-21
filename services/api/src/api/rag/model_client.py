@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import os
 import re
 import time
 from collections.abc import AsyncIterator
@@ -15,6 +16,14 @@ from api.rag.model_config import ModelType, ResolvedModelConfig, env_model_confi
 
 EMBEDDING_DIM = 768
 _TOKEN_RE = re.compile(r"[a-z0-9]+|[\u4e00-\u9fff]")
+
+
+def _llm_max_tokens() -> int:
+    """读取问答输出上限（默认 4096，预留推理模型的思考 token 与完整回答空间）。"""
+    try:
+        return max(512, min(int(os.environ.get("LLM_MAX_TOKENS", "4096")), 32768))
+    except ValueError:
+        return 4096
 
 
 def validate_model_base_url(base_url: str) -> str:
@@ -152,7 +161,7 @@ async def _synthesize_grounded_with_status(
                                 {"role": m["role"], "content": m["content"]}
                                 for m in messages[1:]
                             ],
-                            "max_output_tokens": 2048,
+                            "max_output_tokens": _llm_max_tokens(),
                         },
                     )
                     resp.raise_for_status()
@@ -190,7 +199,7 @@ async def _synthesize_grounded_with_status(
                             "model": cfg.model_name,
                             "system": system_msg,
                             "temperature": 0.1,
-                            "max_tokens": 2048,
+                            "max_tokens": _llm_max_tokens(),
                             "messages": user_msgs,
                         },
                     )
@@ -212,7 +221,7 @@ async def _synthesize_grounded_with_status(
                     resp = await client.post(
                         f"{cfg.base_url.rstrip('/')}/chat/completions",
                         headers=headers,
-                        json={"model": cfg.model_name, "temperature": 0.1, "max_tokens": 2048, "messages": messages},
+                        json={"model": cfg.model_name, "temperature": 0.1, "max_tokens": _llm_max_tokens(), "messages": messages},
                     )
                     resp.raise_for_status()
                     choice = resp.json()["choices"][0]
@@ -304,7 +313,7 @@ async def stream_grounded_events(
                     json={
                         "model": cfg.model_name,
                         "temperature": 0.1,
-                        "max_tokens": 2048,
+                        "max_tokens": _llm_max_tokens(),
                         "stream": True,
                         "messages": messages,
                     },
@@ -375,7 +384,8 @@ _GENERAL_FALLBACK_SYSTEM_PROMPT = (
     "1. 开头用一句话直接说明：库内未找到直接依据，以下为 AI 参考建议，请核实后使用。\n"
     "2. 严禁编造企业内部文档 ID、工单号、私有配置、内部链接或引用编号（如 [1]）。\n"
     "3. 针对技术排障或常见问题，给出清晰、可验证、分步的排查建议；对实时数据、预测类（如股价）或高风险操作（如删除/改权限）必须明确提示不确定性与风险。\n"
-    "4. 如用户提供了【弱相关授权参考】，仅作方向线索参考，不可冒充直接依据。"
+    "4. 如用户提供了【弱相关授权参考】，仅作方向线索参考，不可冒充直接依据。\n"
+    "5. 回答保持精炼清晰、直击要点，避免冗长重复展开。"
 )
 
 
@@ -423,7 +433,7 @@ async def stream_general_fallback_events(
                         json={
                             "model": cfg.model_name,
                             "temperature": 0.2,
-                            "max_tokens": 2048,
+                            "max_tokens": _llm_max_tokens(),
                             "stream": True,
                             "messages": messages,
                         },

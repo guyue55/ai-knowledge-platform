@@ -32,6 +32,9 @@
 ├── NOTICE                           # Apache-2.0 版权与归属声明
 ├── LICENSES/ · REUSE.toml           # 可选（严格合规项目）：FSFE REUSE 机器可读版权与 SPDX 声明
 ├── CITATION.cff                     # 可选（研究/工具型项目）：GitHub 自动显示引用按钮与 Zenodo DOI
+├── GOVERNANCE.md                    # 可选（多组织开源项目）：决策机制、角色晋升与冲突处理
+├── MAINTAINERS.md                   # 可选：活跃/荣誉维护者名单、GitHub handle 与职责范围
+├── DEPRECATION.md                   # 可选：API/功能弃用周期、运行时告警与迁移政策
 ├── CONTRIBUTING.md                  # 贡献指南：环境准备、分支、提交规范、测试与 PR 要求
 ├── CODE_OF_CONDUCT.md               # 社区行为准则（开源多外部协作者项目强烈建议）
 ├── SUPPORT.md                       # 用户求助渠道（GitHub 新建 Issue 时自动展示）
@@ -50,6 +53,7 @@
 ├── .github/
 │   ├── CODEOWNERS                   # 自动分配 PR 评审人（推荐团队 handle）
 │   ├── FUNDING.yml                  # 可选：赞助按钮配置（GitHub Sponsors / Open Collective 等）
+│   ├── release.yml                  # 可选：自动生成 Release Notes 的分类与排除标签配置
 │   ├── copilot-instructions.md      # 薄壳引用 AGENTS.md
 │   ├── dependabot.yml               # 自动依赖更新（github-actions / 语言包管理器，建议分组防刷屏）
 │   ├── PULL_REQUEST_TEMPLATE.md     # PR 模板（变更说明、类型、测试证据、检查项）
@@ -322,6 +326,26 @@ apps/web/openapi.json linguist-generated=true
 *.min.js linguist-generated=true
 ```
 
+### 11. `.github/release.yml`（自动生成分类 Release Notes）
+
+```yaml
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot[bot]
+  categories:
+    - title: "Breaking Changes"
+      labels: ["breaking-change"]
+    - title: "Features"
+      labels: ["enhancement", "feature"]
+    - title: "Fixes"
+      labels: ["bug", "fix"]
+    - title: "Other Changes"
+      labels: ["*"]
+```
+
 ---
 
 ## 五、Git 提交、分支保护与发布规范
@@ -341,13 +365,25 @@ apps/web/openapi.json linguist-generated=true
 - **并发控制（`concurrency`）**：
   - CI / PR 检查设为 `cancel-in-progress: true`（新推送自动取消旧运行，节省额度并加快反馈）；
   - **Release / 部署 / 迁移**设为 `cancel-in-progress: false`（防止中途打断造成状态不一致）。
-- **静态安全扫描**：建议接入 **CodeQL**（含对 `.github/workflows/*.yml` 的自检，捕获命令注入与不安全 `pull_request_target`）。
+- **静态安全扫描与 Workflow 专门加固**：
+  - `actionlint`：校验 Workflow 语法与表达式正确性；
+  - `pinact`（`pinact run --check`）：作为 CI 门禁强校验第三方 Action 已锁定 40 位 SHA；
+  - **`zizmor`**（Trail of Bits 开源）：专攻 GitHub Actions 的 SAST（模板注入、`pull_request_target` 滥用、过度权限），输出 SARIF 直传 GitHub Security；
+  - **CodeQL**：业务源码语义漏洞扫描（亦支持对 `.github/workflows/*.yml` 自检）。
+- **SBOM 标准选型（SPDX vs CycloneDX）**：
+  - **SPDX**（ISO/IEC 5962:2021）：偏法务、许可证合规与供应链溯源；
+  - **CycloneDX**（OWASP）：偏应用安全、漏洞管理与 VEX；
+  - 高要求企业交付建议在 Release 中同时产出两份（如 `spdx.json` + `cdx.json`）。
 
 ### 5.3 GitHub 仓库后台设置检查清单（Repository Settings）
 - **基础元数据**：补齐清晰的 `Description`、`Website`（GitHub Pages 地址）与 `Topics` 标签（提升检索发现率）。
 - **合并策略**：统一约定 Squash / Rebase / Merge Commit（推荐 Squash 保持 `main` 线性可读），开启 **Automatically delete head branches**。
 - **安全与合规**：开启 **Private Vulnerability Reporting**、**Secret Scanning + Push Protection**、**Dependabot alerts / security updates**。
 - **Tag 与不可变发布（Immutable Releases）**：用 **Repository Rulesets** 保护 `v*` 发布标签（禁止覆盖/强删）；在 **Settings → Releases** 开启 **Enable release immutability**——CI 须采用 **先创建 Draft Release → 上传全部资产 → 再 Publish 锁定** 的两步流程，防止发布后被篡改。
+- **开源治理与弃用政策（CNCF / LF 成熟度阶梯）**：
+  - **`GOVERNANCE.md` / `MAINTAINERS.md`**：多组织项目明确决策方式、角色晋升及活跃/荣誉（Emeritus）维护者名单；
+  - **DCO vs CLA**：优先使用低摩擦的 **DCO**（`git commit -s` 添加 `Signed-off-by`，版权归贡献者保留）；涉及企业法务/专利防御需求时改用 **CLA**（如 LF EasyCLA）；
+  - **弃用政策（Deprecation Policy）**：稳定（GA）API/功能弃用需提前公告（行业常见基线：**至少 2 个次要版本或 6–8 个月**，取较长者），并在运行时日志/响应头发出告警、写入 `CHANGELOG.md`。
 - **OpenSSF 认证阶梯（按需对照）**：
   - **Passing（基础达标）**：HTTPS 官网/文档、OSI 开源协议、SemVer 与 Release Notes、Bug 跟踪、私密漏洞上报（`SECURITY.md`）、自动化测试与 CI、静态分析（SAST）。
   - **Silver / Gold（成熟企业级）**：DCO/CLA、Bus Factor 多维护者治理、依赖漏洞监控、高测试覆盖率（80%+ / 90%+）、强制 2FA、多组织独立评审与可复现构建。
@@ -429,7 +465,7 @@ apps/web/openapi.json linguist-generated=true
   - AI 入口与分发：`AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`、双 `SKILL.md` 矩阵（`ai-knowledge-platform`、`ai-kb-query`）、`site/llms.txt`、`server.json`、`/.well-known/mcp/server-card.json`、`/.well-known/agent-card.json`、知识胶囊一键导出 `export-skill`（真实 PG17 + OpenFGA + 浏览器下载 `200 OK`）；
   - 门禁与供应链：`scripts/check-version-sync.py`（17 处强校验）、`release.yml` 全链路（`verify` → `api`/`web` 镜像 + SPDX SBOM + SLSA v1 Provenance → `create-release` → `workflow_call` 调用 `publish-mcp.yml`）、双镜像 `gh attestation verify` 通过、官方 MCP Registry 收录 `0.1.15`（`isLatest=True`）、三端 OpenAPI 摘要完全一致（`('0.1.15', 52, '4ca42dea61709de1')`）、固定 digest `.devcontainer/devcontainer.json`。
 - **本规范推荐但本仓库尚未单独补齐 / 仍需人工确认的项**：
-  - `CODE_OF_CONDUCT.md`、`SUPPORT.md`、`.github/FUNDING.yml`、`.github/CODEOWNERS`、`.gitattributes`（含 `linguist-generated`）、`.pre-commit-config.yaml`、`CITATION.cff`、`LICENSES/` + `REUSE.toml`、`site/llms-full.txt`、`/.well-known/agent-skills/index.json`、`docs/adr/`（MADR）、Markdown Issue 模板升级为 YAML Issue Forms、CodeQL 与 OpenSSF Scorecard Action（均按项目类型按需可选）；
+  - `CODE_OF_CONDUCT.md`、`SUPPORT.md`、`.github/FUNDING.yml`、`.github/CODEOWNERS`、`.github/release.yml`、`GOVERNANCE.md`、`MAINTAINERS.md`、`DEPRECATION.md`、`.gitattributes`（含 `linguist-generated`）、`.pre-commit-config.yaml`、`CITATION.cff`、`LICENSES/` + `REUSE.toml`、`site/llms-full.txt`、`/.well-known/agent-skills/index.json`、`docs/adr/`（MADR）、YAML Issue Forms、`actionlint`/`pinact`/`zizmor`、CycloneDX SBOM、CodeQL 与 OpenSSF Scorecard Action（均按项目阶段按需可选）；
   - GitHub Repository Rulesets（含 `v*` Tag 保护）、**Immutable Releases**（启用前须先将 `release.yml` 改为 Draft → 附件 → Publish）、Private Vulnerability Reporting、Secret Scanning / Push Protection、Topics 与合并策略属仓库后台设置，需在 GitHub Settings 页面手动确认；
   - 外部第三方 MCP 目录（Glama / Smithery）需账号手动导入；`services/ingestion` 重型 `docling` 镜像暂未自动构建；GHCR 包匿名可见性需确认 Public；
   - 正式 VM 冷启动、跨组件备份恢复与有标注 `evals/golden/seed_evals.jsonl` 仍按 `docs/plans/deferred-heavy-items.md` 暂缓待办。

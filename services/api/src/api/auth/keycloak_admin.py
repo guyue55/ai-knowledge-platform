@@ -132,6 +132,15 @@ class KeycloakAdminClient:
             )
             if resp.status_code >= 400:
                 raise KeycloakAdminError(f"更新账号启停状态失败（HTTP {resp.status_code}）")
+            if not enabled:
+                logout_resp = await client.post(
+                    f"{self.base_url}/admin/realms/{self.realm}/users/{uid}/logout",
+                    headers=headers,
+                )
+                if logout_resp.status_code >= 400:
+                    raise KeycloakAdminError(
+                        f"账号已禁用，但强制注销在线会话失败（HTTP {logout_resp.status_code}）"
+                    )
 
     async def reset_password(
         self, *, username: str, tenant_id: str, new_password: str, temporary: bool = True

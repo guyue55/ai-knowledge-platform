@@ -43,6 +43,12 @@ def ensure_realm(client: httpx.Client, headers: dict[str, str]) -> None:
         "internationalizationEnabled": True,
         "supportedLocales": ["zh-CN"],
         "defaultLocale": "zh-CN",
+        # 短命 AT + 长 SSO 空闲会话 + RT 轮换（reuse=2 防并发刷新误踢下线）
+        "accessTokenLifespan": 600,
+        "ssoSessionIdleTimeout": 86400,
+        "ssoSessionMaxLifespan": 604800,
+        "revokeRefreshToken": True,
+        "refreshTokenMaxReuse": 2,
     }
     r = client.get(f"/admin/realms/{REALM}", headers=headers)
     if r.status_code == 404:

@@ -60,22 +60,26 @@ def _kc_admin_token(client: httpx.Client, kc_admin: str, kc_pass: str) -> str:
 
 
 def _ensure_realm(client: httpx.Client, headers: dict[str, str], realm: str) -> None:
+    realm_settings = {
+        "realm": realm,
+        "enabled": True,
+        "loginTheme": "ai-kb",
+        "registrationAllowed": False,
+        "resetPasswordAllowed": False,
+        "loginWithEmailAllowed": True,
+        # 短命 AT + 长 SSO 空闲会话 + RT 轮换（reuse=2 防并发刷新误踢下线）
+        "accessTokenLifespan": 600,
+        "ssoSessionIdleTimeout": 86400,
+        "ssoSessionMaxLifespan": 604800,
+        "revokeRefreshToken": True,
+        "refreshTokenMaxReuse": 2,
+    }
     r = client.get(f"/admin/realms/{realm}", headers=headers)
     if r.status_code == 404:
-        client.post(
-            "/admin/realms",
-            headers=headers,
-            json={
-                "realm": realm,
-                "enabled": True,
-                "loginTheme": "ai-kb",
-                "registrationAllowed": False,
-                "resetPasswordAllowed": False,
-                "loginWithEmailAllowed": True,
-            },
-        ).raise_for_status()
+        client.post("/admin/realms", headers=headers, json=realm_settings).raise_for_status()
     else:
         r.raise_for_status()
+        client.put(f"/admin/realms/{realm}", headers=headers, json=realm_settings).raise_for_status()
 
 
 def _ensure_tenant_profile_attr(client: httpx.Client, headers: dict[str, str], realm: str) -> None:

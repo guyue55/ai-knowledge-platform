@@ -49,6 +49,12 @@ async def test_keycloak_admin_create_and_cross_tenant_block() -> None:
             )
         if req.method == "PUT" and req.url.path.endswith("/reset-password"):
             return httpx.Response(204)
+        if req.method == "PUT" and req.url.path.endswith("/users/kc-1"):
+            captured_payloads.append(json.loads(req.content))
+            return httpx.Response(204)
+        if req.method == "POST" and req.url.path.endswith("/users/kc-1/logout"):
+            captured_payloads.append({"logout": True})
+            return httpx.Response(204)
         return httpx.Response(404)
 
     kc = KeycloakAdminClient(
@@ -75,6 +81,10 @@ async def test_keycloak_admin_create_and_cross_tenant_block() -> None:
     await kc.reset_password(
         username="charlie", tenant_id="tenant_demo", new_password="NewPassword2!", temporary=False
     )
+
+    # 禁用账号必须同步调用 /logout 强制踢掉在线会话
+    await kc.set_user_enabled(username="charlie", tenant_id="tenant_demo", enabled=False)
+    assert {"logout": True} in captured_payloads
 
     # 跨租户操作必须拒绝
     with pytest.raises(KeycloakTenantMismatch):

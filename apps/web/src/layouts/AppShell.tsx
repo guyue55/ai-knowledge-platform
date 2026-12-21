@@ -26,7 +26,7 @@ import {
   markExplicitLogout,
   shouldAutoRedirectToLogin,
 } from '../auth/autoSigninGuard';
-import { apiJson, type DocumentItem } from '../api/client';
+import { apiJson, registerTokenRefresher, type DocumentItem } from '../api/client';
 import { AnalyticsPage } from '../features/analytics/AnalyticsPage';
 import { ChatPage } from '../features/chat/ChatPage';
 import { GovernancePage } from '../features/governance/GovernancePage';
@@ -167,16 +167,25 @@ export function AppShell() {
   }, [auth, activeTab]);
 
   useEffect(() => {
+    registerTokenRefresher(async () => {
+      const renewed = await auth.signinSilent();
+      if (renewed?.access_token) {
+        setSessionExpired(false);
+        return renewed.access_token;
+      }
+      return null;
+    });
     const onUnauthorized = () => setSessionExpired(true);
     window.addEventListener('ai-kb:unauthorized', onUnauthorized);
     const offExpired = auth.events.addAccessTokenExpired(onUnauthorized);
     const offRenewErr = auth.events.addSilentRenewError(onUnauthorized);
     return () => {
+      registerTokenRefresher(null);
       window.removeEventListener('ai-kb:unauthorized', onUnauthorized);
       offExpired();
       offRenewErr();
     };
-  }, [auth.events]);
+  }, [auth]);
 
   useEffect(() => {
     setSessionExpired(false);

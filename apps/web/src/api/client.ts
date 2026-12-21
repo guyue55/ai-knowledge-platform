@@ -94,19 +94,48 @@ export interface AnalyticsResponse {
   series: { label: string; count: number }[];
 }
 
+let tokenRefresher: (() => Promise<string | null>) | null = null;
+let inflightRefresh: Promise<string | null> | null = null;
+
+/** 注册 OIDC 无感续期函数（配合 Single-Flight 单飞锁避免并发 401 竞态刷新 RT）。 */
+export function registerTokenRefresher(fn: (() => Promise<string | null>) | null): void {
+  tokenRefresher = fn;
+}
+
+async function refreshTokenOnce(): Promise<string | null> {
+  if (!tokenRefresher) return null;
+  if (!inflightRefresh) {
+    inflightRefresh = tokenRefresher()
+      .catch(() => null)
+      .finally(() => {
+        inflightRefresh = null;
+      });
+  }
+  return inflightRefresh;
+}
+
 export async function apiJson<T>(
   path: string,
   token: string | undefined,
   init: RequestInit = {}
 ): Promise<T> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((init.headers as Record<string, string>) || {}),
+  const send = (tok: string | undefined) => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...((init.headers as Record<string, string>) || {}),
+    };
+    if (tok) {
+      headers.Authorization = `Bearer ${tok}`;
+    }
+    return fetch(path, { ...init, headers });
   };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  let res = await send(token);
+  if (res.status === 401 && token) {
+    const fresh = await refreshTokenOnce();
+    if (fresh && fresh !== token) {
+      res = await send(fresh);
+    }
   }
-  const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     if (res.status === 401 && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('ai-kb:unauthorized'));
@@ -158,16 +187,25 @@ export async function streamQA(
   callbacks: QAStreamCallbacks,
   signal?: AbortSignal
 ): Promise<void> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  const send = (tok: string | undefined) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (tok) {
+      headers.Authorization = `Bearer ${tok}`;
+    }
+    return fetch('/api/v1/qa/stream', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal,
+    });
+  };
+  let res = await send(token);
+  if (res.status === 401 && token) {
+    const fresh = await refreshTokenOnce();
+    if (fresh && fresh !== token) {
+      res = await send(fresh);
+    }
   }
-  const res = await fetch('/api/v1/qa/stream', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-    signal,
-  });
   if (!res.ok || !res.body) {
     if (res.status === 401 && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('ai-kb:unauthorized'));

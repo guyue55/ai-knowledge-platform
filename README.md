@@ -10,7 +10,7 @@
   <a href="https://github.com/guyue55/ai-knowledge-platform/actions/workflows/ci.yml"><img src="https://github.com/guyue55/ai-knowledge-platform/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/guyue55/ai-knowledge-platform/releases"><img src="https://img.shields.io/github/v/release/guyue55/ai-knowledge-platform" alt="Release"></a>
   <a href="https://guyue55.github.io/ai-knowledge-platform/"><img src="https://img.shields.io/badge/Docs-GitHub%20Pages-6366f1" alt="Docs"></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache-2.0"></a>
 </p>
 
 <p>
@@ -192,4 +192,4 @@ cd services/api && EVAL_BASE_URL=http://localhost uv run python ../../evals/runn
 
 ## 开源协议
 
-本项目基于 [MIT License](./LICENSE) 开源。
+本项目基于 [Apache-2.0 License](./LICENSE) 开源（历史版本 `v0.1.0`–`v0.1.12` 发布时采用 MIT License）。

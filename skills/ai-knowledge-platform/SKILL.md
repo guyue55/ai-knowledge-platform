@@ -1,7 +1,7 @@
 ---
 name: ai-knowledge-platform
 description: Deploy, verify readiness, connect MCP read-only tools, and ingest documents into the AI Knowledge Platform (PostgreSQL 17 with pgvector/pg_bigm and RLS, OpenFGA, Keycloak 26, FastAPI, React 19). Use when the user asks to install, deploy, health-check, query via MCP, migrate ACLs, or push documents to this platform.
-license: MIT
+license: Apache-2.0
 compatibility: Docker Compose v2, PostgreSQL 17, OpenFGA, Keycloak 26, Python 3.12+
 metadata:
   repository: https://github.com/guyue55/ai-knowledge-platform

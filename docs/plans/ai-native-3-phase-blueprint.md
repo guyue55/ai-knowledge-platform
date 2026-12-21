@@ -15,7 +15,7 @@
 | **协议与发现** | `/mcp` 4 只读工具 · `/.well-known/mcp/server-card.json` · Pages `openapi.json` | MCP Registry `server.json` · A2A `/.well-known/agent-card.json` |
 | **执行体验** | `scripts/gen-prod-env.sh` · `scripts/verify-all.sh` · `scripts/backup-and-restore-drill.sh` | 极简 `aikb` CLI（`--json` 输出）· `.devcontainer/devcontainer.json`（固定 digest） |
 | **展示与转化** | `README.md` + `analytics-dashboard.png` / `audit-governance.png` | 纯虚构脱敏数据的 **AI 问答台 + 知识库** 演示截图 |
-| **信任供应链** | `SECURITY.md` · `LICENSE` (MIT) · Dependabot · 固定版本镜像 | Release 流水线 **SBOM + Sigstore Cosign 无密钥签名 + SLSA Provenance** |
+| **信任供应链** | `SECURITY.md` · `LICENSE` (Apache-2.0) · Dependabot · 固定版本镜像 | Release 流水线 **SBOM + Sigstore Cosign 无密钥签名 + SLSA Provenance** |
 | **产品级创新** | 经审核、脱敏、带版本的 `active` 知识资产 | **「一键导出为标准 `SKILL.md` 知识胶囊」** |
 
 ---

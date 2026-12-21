@@ -1,7 +1,7 @@
 ---
 name: ai-kb-query
 description: Query an AI Knowledge Platform instance using its read-only MCP tools (search_knowledge, list_projects, get_document, query_analytics) with strict citation grounding and refusal when evidence is insufficient. Use when an end user asks to look up internal SOPs, tickets, docs, or knowledge metrics from a running instance.
-license: MIT
+license: Apache-2.0
 metadata:
   repository: https://github.com/guyue55/ai-knowledge-platform
   version: "0.1.12"

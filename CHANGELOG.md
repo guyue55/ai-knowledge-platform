@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-21
+
+### Fixed
+- **知识胶囊导出 HTTP 500 修复**：修正 `GET /api/v1/workspace/projects/{project_id}/export-skill` 中 `document_chunks` 排序列名误用 `chunk_index` 为真实列名 `ordinal`，并通过真实 PostgreSQL 17 + OpenFGA 端到端下载验证（全链路读写 50/50 通过）。
+- **MCP Registry 描述长度修正**：缩短 `server.json` `description` 至 93 字符，满足官方 MCP Registry `<= 100` 字符校验。
+
+### Changed
+- **开源协议切换为 Apache-2.0**：更新 `LICENSE` 为官方 Apache License 2.0 原文，新增 `NOTICE`，同步 `README.md`、`site/index.html` 与双 `SKILL.md` 声明（历史版本 `v0.1.0`–`v0.1.12` 发布时采用 MIT）。
+- **官方 MCP Registry 自动发布与发版手册完善**：新增 `.github/workflows/publish-mcp.yml`（GitHub OIDC 无密钥 + `cosign verify-blob` 校验 `mcp-publisher v1.8.1`），并完善 `docs/releasing.md` 与 `AGENTS.md` 发版细则（`uv.lock` 防撞号、三端 OpenAPI 摘要与 SLSA 验签）。
+
 ## [0.1.12] - 2026-12-21
 
 ### Added

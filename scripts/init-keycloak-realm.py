@@ -4,7 +4,7 @@
 幂等创建：
 - Realm: ai-kb
 - Public SPA Client: ai-kb-web (Standard Flow + PKCE, 同源 http://localhost/*)
-- 测试用户: alice (tenant_id=tenant_demo) 与 bob (tenant_id=tenant_demo)
+- 测试用户: alice 与 bob（默认 tenant_id=default，可通过 DEFAULT_TENANT_ID 覆盖）
 """
 
 import os
@@ -17,6 +17,7 @@ ADMIN_USER = os.environ.get("KEYCLOAK_ADMIN", "admin")
 ADMIN_PASS = os.environ.get("KEYCLOAK_ADMIN_PASSWORD", "change_me_kc_admin_password")
 REALM = os.environ.get("KEYCLOAK_REALM", "ai-kb")
 SPA_CLIENT_ID = os.environ.get("KEYCLOAK_SPA_CLIENT_ID", "ai-kb-web")
+DEFAULT_TENANT_ID = os.environ.get("DEFAULT_TENANT_ID", "default").strip() or "default"
 
 
 def get_admin_token(client: httpx.Client) -> str:
@@ -182,10 +183,10 @@ def main() -> None:
         ensure_user_profile_tenant_attr(client, headers)
         ensure_spa_client(client, headers)
         alice_id = ensure_user(
-            client, headers, username="alice", password="AlicePassword123!", tenant_id="tenant_demo", email="alice@demo.local"
+            client, headers, username="alice", password="AlicePassword123!", tenant_id=DEFAULT_TENANT_ID, email="alice@demo.local"
         )
         bob_id = ensure_user(
-            client, headers, username="bob", password="BobPassword123!", tenant_id="tenant_demo", email="bob@demo.local"
+            client, headers, username="bob", password="BobPassword123!", tenant_id=DEFAULT_TENANT_ID, email="bob@demo.local"
         )
 
         # 验证经由同源代理或 Keycloak 签发真实 JWT（含 tenant_id claim）
@@ -200,7 +201,7 @@ def main() -> None:
         )
         tok_resp.raise_for_status()
         assert "access_token" in tok_resp.json()
-        print(f"KEYCLOAK_REALM_READY: realm={REALM}, client={SPA_CLIENT_ID}, alice={alice_id}, bob={bob_id}")
+        print(f"KEYCLOAK_REALM_READY: realm={REALM}, client={SPA_CLIENT_ID}, tenant_id={DEFAULT_TENANT_ID}, alice={alice_id}, bob={bob_id}")
 
 
 if __name__ == "__main__":

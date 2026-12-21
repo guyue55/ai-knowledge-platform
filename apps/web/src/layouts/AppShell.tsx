@@ -166,9 +166,12 @@ export function AppShell() {
     }
   }, [auth, activeTab]);
 
+  const authRef = useRef(auth);
+  authRef.current = auth;
+
   useEffect(() => {
     registerTokenRefresher(async () => {
-      const renewed = await auth.signinSilent();
+      const renewed = await authRef.current.signinSilent();
       if (renewed?.access_token) {
         setSessionExpired(false);
         return renewed.access_token;
@@ -185,7 +188,7 @@ export function AppShell() {
       offExpired();
       offRenewErr();
     };
-  }, [auth]);
+  }, [auth.events]);
 
   useEffect(() => {
     setSessionExpired(false);

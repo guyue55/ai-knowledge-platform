@@ -4,7 +4,7 @@ description: Query an AI Knowledge Platform instance using its read-only MCP too
 license: Apache-2.0
 metadata:
   repository: https://github.com/guyue55/ai-knowledge-platform
-  version: "0.1.16"
+  version: "0.1.17"
 ---
 
 # AI Knowledge Platform — Query Skill (`ai-kb-query`)

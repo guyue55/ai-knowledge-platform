@@ -4,6 +4,22 @@
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-21
+
+### Added
+- **双模式问答（`仅查知识库` / `智能解答`）与弱命中授权文档引导**：`QAQueryRequest` 新增 `answer_mode: "strict" | "hybrid"`（默认 `strict` 向后兼容）；响应统一返回 `answer_source` 与 `suggested_docs`（经 OpenFGA 校验、补齐可读标题、支持 `SUGGESTED_DOC_MIN_SCORE=0.15` 逐切片分数过滤，并在读回历史消息时过滤撤权文档）。
+- **历史会话完整元数据持久化**：新增 Alembic 迁移 `0014_chat_message_meta`（`public.chat_messages.meta JSONB`）持久化检索步骤、思考过程、耗时、拒答状态、`answer_source` 与 `suggested_docs`，并在引用撤权遮蔽（`redacted=True`）时同步清空 `meta`。
+- **一体化两行问答输入卡片**：`ChatPage.tsx` 升级为自动增高多行 `<textarea>`（`Enter` 发送、`Shift+Enter` 换行，兼容中文输入法防误发）与底部左下角紧凑胶囊切换 `[仅查知识库 | 智能解答]`。
+- **跨项目复用避坑清单**：新增 `docs/standards/engineering-pitfalls-and-ui-checklist.md`（覆盖 `2026-12-18`～`2026-12-21` 全量 262 次提交、`UI-*`/`AUTH-*`/`FE-*`/`RAG-*`/`ING-*`/`DB-*`/`OPS-*`/`CI-*`/`META-*` 编号与症状速查表）并补入 `AGENTS.md` 索引。
+
+### Changed
+- **BLUF 精炼提示词与推理模型防截断**：抽取 `_GROUNDED_SYSTEM_PROMPT` 并升级 `_GENERAL_FALLBACK_SYSTEM_PROMPT` 为「意图分析 → 核对参考 → 核查边界 → 结论先行」；默认输出上限从 `2048` 提升至 `4096`（支持 `LLM_MAX_TOKENS` 环境变量配置），补齐 `anthropic` / `openai_responses` 通用兜底分支，并统一自然中文文案与中性参考芯片样式。
+- **噪声输入快速拦截**：`qa/router.py` 新增 `_is_noise_query` 预检，纯数字（如 `6666`）、纯标点、单字或重复字符直接跳过检索毫秒级引导。
+
+### Fixed
+- **消除登录跳转闪烁与取消自动弹出证据抽屉**：`ChatPage` 接入 `authLoading` 抑制首屏/回调态误报未登录；取消 SSE `onMeta` 自动弹出右侧原文抽屉，改为用户按需点击引用芯片展开。
+- **前端体验与竞态修复**：修复 `SimpleMarkdown` 加粗嵌套行内代码字面反引号与有序列表编号重置问题；修复窄屏「历史会话」浮层左侧裁切；「+ 新对话」取消在途历史加载防覆写；「AI 补充参考」回复隐藏「沉淀为知识」按钮防误沉淀。
+
 ## [0.1.16] - 2026-12-21
 
 ### Added

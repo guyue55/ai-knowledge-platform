@@ -28,11 +28,22 @@ Before running commands, **detect the host environment first** and choose the ma
 
 > **Windows quick check**: Run `docker info --format '{{.OSType}}/{{.Architecture}}'` (must report `linux/x86_64` or `linux/aarch64`). If it reports `windows/...`, switch Docker Desktop to Linux containers before proceeding.
 
+0. **Clone repository** (skip if already inside the repo; on Windows run inside WSL2 filesystem such as `~/ai-knowledge-platform`):
+   ```bash
+   git clone https://github.com/guyue55/ai-knowledge-platform.git
+   cd ai-knowledge-platform
+   ```
+
 1. **Generate strong random secrets** (mode `0600`, refuses to overwrite existing `infra/.env`):
    ```bash
    ./scripts/gen-prod-env.sh
    ```
-   Edit `infra/.env` to set real HTTPS `PUBLIC_DOMAIN` and `APP_PUBLIC_ORIGIN`, and back up `MODEL_CONFIG_ENCRYPTION_KEY` separately.
+   Choose `PUBLIC_DOMAIN` and `APP_PUBLIC_ORIGIN` based on deployment target (ask the user if unclear):
+   - **Local machine (no domain)**: keep the generated default `http://localhost` (no HTTPS cert required).
+   - **Public server with a domain**: set `https://<your-domain>` (Caddy automatically manages TLS).
+   - **LAN / bare IP without a domain**: `http://<ip>` can start services, but note that browsers restrict Web Crypto (`subtle`) outside `localhost`/HTTPS, which can block OIDC PKCE login.
+
+   Back up `MODEL_CONFIG_ENCRYPTION_KEY` separately.
 
 2. **Start core infrastructure** (9 core services; optional profiles add `observability`, `analytics`, `gateway`, `governance`, `local-models`):
    ```bash

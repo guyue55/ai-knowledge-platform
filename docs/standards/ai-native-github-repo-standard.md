@@ -688,8 +688,13 @@ API_KEY=replace_with_real_secret
   - 社区与基础文件：`README.md`（198L）、`LICENSE`（`Apache-2.0`）、`NOTICE`、`CONTRIBUTING.md`、`CODE_OF_CONDUCT.md`、`SUPPORT.md`、`SECURITY.md`、`CHANGELOG.md`、`.editorconfig`、`.gitattributes`（含 `linguist-generated`）、`.gitignore`、`.dockerignore`、`infra/.env.example`（85L）、`docs/adr/0001-core-stack-and-dev-prod-parity.md`、`docs/adr/template.md`、`.github/CODEOWNERS`、`.github/release.yml`、`.github/dependabot.yml`、`.github/PULL_REQUEST_TEMPLATE.md`、`.github/ISSUE_TEMPLATE/`（YAML Issue Forms：`bug-report.yml`、`feature-request.yml`）；
   - AI 入口与分发：`AGENTS.md`（67L / 13.5 KiB，符合 `<150L` / `<32KiB`）、`CLAUDE.md`、`.github/copilot-instructions.md`、双 `SKILL.md` 矩阵（`ai-knowledge-platform`、`ai-kb-query`）、`site/llms.txt`、`server.json`、`/.well-known/mcp/server-card.json`、`/.well-known/agent-card.json`、知识胶囊一键导出 `export-skill`（真实 PG17 + OpenFGA + 浏览器下载 `200 OK`）；
   - 门禁与供应链：`ci.yml` / `release.yml` / `publish-mcp.yml` / `pages.yml`（均已补齐最小 `permissions`、`concurrency`、`timeout-minutes` 与 `persist-credentials: false`）、`scripts/check-version-sync.py`（17 处强校验）、`release.yml` 全链路（`verify` → `api`/`web` 镜像 + SPDX SBOM + SLSA v1 Provenance → `create-release` → `workflow_call` 调用 `publish-mcp.yml`）、双镜像 `gh attestation verify` 通过、官方 MCP Registry 收录 `0.1.15`（`isLatest=True`）、三端 OpenAPI 摘要完全一致（`('0.1.15', 52, '4ca42dea61709de1')`）、固定 digest `.devcontainer/devcontainer.json`。
-- **本仓库待调整（对照本规范实查发现的真实差距）**：
-  - **高优先（需容器实测后再改，避免破坏发版）**：`services/api/Dockerfile` 与 `apps/web/Dockerfile` 已有 `HEALTHCHECK`，但均未配置非 root `USER`；其中 `apps/web/Dockerfile`（Caddy）监听特权端口 `80`，切换非 root 须同步调整端口（如 `8080`）及 Compose 代理配置并实测镜像启动。
+- **本仓库待调整（`audit_repo.py` 实测 `86/100`：PASS `32` · WARN `5` · MISS `0` / 共 `37` 项）**：
+  - **需真实 `docker build` 验证后再改的 5 份 Dockerfile**：
+    - `services/api/Dockerfile`（端口 `8000`）：已有 `HEALTHCHECK`，缺非 root `USER`；
+    - `apps/web/Dockerfile`（Caddy 特权端口 `80`）：已有 `HEALTHCHECK`，切换非 root 须同步改端口（如 `8080`）及 Compose 代理配置；
+    - `infra/reranker/Dockerfile`（端口 `8080`）：缺 `HEALTHCHECK` 与非 root `USER`（需 `chown /cache`）；
+    - `services/ingestion/Dockerfile`（Taskiq Worker）：无 HTTP 端口，缺非 root `USER`；
+    - `infra/postgres/Dockerfile`（`pgvector/pg17`）：官方镜像初始化须以 `root` 启动后自动 `gosu` 降权至 `postgres`，**不可盲加 `USER`**（仅可按需补 `pg_isready` `HEALTHCHECK`）。
   - **中优先（按需）**：`.pre-commit-config.yaml`、`Justfile`（当前已有 `scripts/verify-all.sh`）。
   - **按需可选（当前阶段不必强加）**：`.github/FUNDING.yml`、`GOVERNANCE.md`、`MAINTAINERS.md`、`DEPRECATION.md`、`CITATION.cff`、`LICENSES/` + `REUSE.toml`、`.cursor/rules/*.mdc`、`site/llms-full.txt`、`/.well-known/agent-skills/index.json`、`actionlint`/`pinact`/`zizmor`、CycloneDX SBOM、CodeQL、OpenSSF Scorecard Action 与多架构镜像；
   - GitHub Repository Rulesets（含 `v*` Tag 保护）、**Environments** 部署审批、**Immutable Releases**（启用前须先将 `release.yml` 改为 Draft → 附件 → Publish）、Private Vulnerability Reporting、Secret Scanning / Push Protection、Topics 与合并策略属仓库后台设置，需在 GitHub Settings 页面手动确认；

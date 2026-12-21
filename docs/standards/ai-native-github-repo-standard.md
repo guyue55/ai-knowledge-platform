@@ -87,7 +87,7 @@
     └── plans/deferred-heavy-items.md # 暂缓项与未验收待办清单（防 AI 遗忘或误报完成）
 ```
 
-> **组织级复用技巧**：若同一 GitHub Organization 管理多个仓库，可创建一个名为 **`.github`** 的公开仓库放置默认社区文件（`CONTRIBUTING.md`、`SECURITY.md`、`ISSUE_TEMPLATE` 等）；缺少本地同名文件的仓库会自动继承。注意 **`CODEOWNERS` 与 `dependabot.yml` 仍需按仓库单独配置**。
+> **组织级与模板仓库复用技巧**：若同一 GitHub Organization 管理多个仓库，可创建一个名为 **`.github`** 的公开仓库放置默认社区文件（`CONTRIBUTING.md`、`SECURITY.md`、`ISSUE_TEMPLATE`、`DISCUSSION_TEMPLATE` 等）；缺少本地同名文件的仓库会自动继承（注意 **`CODEOWNERS` 与 `dependabot.yml` 仍需按仓库单独配置**）。也可将骨架仓库在 **Settings → General** 勾选为 **Template repository**，实现新项目一键生成。
 
 ---
 
@@ -514,9 +514,12 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # 防止卡死任务占满默认的 6 小时超时额度
     steps:
       # 生产级仓库推荐替换为完整 40 位 Commit SHA + 版本注释（可用 pinact 强校验）
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # 不把临时 GITHUB_TOKEN 写入 .git/config
       - name: Run repository checks
         run: |
           git diff --check
@@ -571,6 +574,7 @@ API_KEY=replace_with_real_secret
 
 ### 5.2 GitHub Actions 加固与最小权限原则（OpenSSF Scorecard）
 - **最小权限**：工作流顶层显式声明最小 `permissions`（如 `contents: read`），仅在需要的 Job 单独提升（如 `packages: write`、`id-token: write`、`attestations: write`、`security-events: write`）。
+- **默认加固三件套**：`actions/checkout` 设 `persist-credentials: false`（除非后续步骤确需回推）；每个 Job 显式设置 `timeout-minutes`（默认高达 6 小时）；**严禁**将不可信上下文（如 `${{ github.event.pull_request.title }}`、`github.head_ref`）直接拼接进 `run:`，必须经 `env:` 中转防命令注入。
 - **Action SHA 锁定**：第三方 Action 推荐锁定完整 **40 位 Commit SHA + 版本注释**（例如 `sigstore/cosign-installer@<sha> # v4.1.2`），防止 Tag 被劫持篡改。
 - **并发控制（`concurrency`）**：
   - CI / PR 检查设为 `cancel-in-progress: true`（新推送自动取消旧运行，节省额度并加快反馈）；

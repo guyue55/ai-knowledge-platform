@@ -132,11 +132,13 @@ export function KnowledgePage({
     project_id?: string | null; project_name?: string | null;
   }[]>([]);
   const [jobsTotal, setJobsTotal] = useState(0);
+  const [jobsBadgeTotal, setJobsBadgeTotal] = useState(0);
   const [jobsOffset, setJobsOffset] = useState(0);
   const [jobsPageSize, setJobsPageSize] = useState(20);
   const [jobsStatus, setJobsStatus] = useState('');
   const [loadingJobs, setLoadingJobs] = useState(false);
   const jobsScrollRef = useRef<HTMLDivElement | null>(null);
+  const jobsRequest = useRef<AbortController | null>(null);
 
   const foldersCache = useRef<Record<string, FolderItem[]>>({});
   const foldersRequest = useRef<AbortController | null>(null);
@@ -233,6 +235,9 @@ export function KnowledgePage({
 
   const loadJobs = useCallback(async (st = jobsStatus, off = jobsOffset, size = jobsPageSize) => {
     if (!token || !canManageProjects) return;
+    jobsRequest.current?.abort();
+    const controller = new AbortController();
+    jobsRequest.current = controller;
     setLoadingJobs(true);
     try {
       const qs = new URLSearchParams({ limit: String(size), offset: String(off) });
@@ -245,16 +250,22 @@ export function KnowledgePage({
           document_id?: string | null; document_title?: string | null;
           project_id?: string | null; project_name?: string | null;
         }[];
-      }>(`/api/v1/workspace/ingest-jobs?${qs.toString()}`, token);
+      }>(`/api/v1/workspace/ingest-jobs?${qs.toString()}`, token, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setJobs(res.items);
       setJobsTotal(res.total);
+      if (!st) setJobsBadgeTotal(res.total);
       setJobsOffset(off);
       if (jobsScrollRef.current) jobsScrollRef.current.scrollTop = 0;
     } catch {
-      setJobs([]);
-      setJobsTotal(0);
+      if (!controller.signal.aborted) {
+        setJobs([]);
+        setJobsTotal(0);
+      }
     } finally {
-      setLoadingJobs(false);
+      if (!controller.signal.aborted) {
+        setLoadingJobs(false);
+      }
     }
   }, [token, canManageProjects, jobsStatus, jobsOffset, jobsPageSize]);
 
@@ -266,7 +277,10 @@ export function KnowledgePage({
       signal: controller.signal,
     })
       .then((res) => {
-        if (!controller.signal.aborted) setJobsTotal(res.total);
+        if (!controller.signal.aborted) {
+          setJobsTotal(res.total);
+          setJobsBadgeTotal(res.total);
+        }
       })
       .catch(() => {
         // 忽略预拉取失败，切到任务 Tab 时会再次请求
@@ -328,6 +342,7 @@ export function KnowledgePage({
       visibleRequest.current?.abort();
       foldersRequest.current?.abort();
       docsRequest.current?.abort();
+      jobsRequest.current?.abort();
     };
   }, [token, loadWritableProjects, loadVisibleProjects, loadFolders, loadData]);
 
@@ -719,7 +734,7 @@ export function KnowledgePage({
                   }`}
                 >
                   入库同步任务
-                  <span className="ml-1.5 font-mono text-[10px] tabular-nums text-slate-400">{jobsTotal}</span>
+                  <span className="ml-1.5 font-mono text-[10px] tabular-nums text-slate-400">{jobsBadgeTotal}</span>
                 </button>
               </div>
             </div>
@@ -977,18 +992,18 @@ export function KnowledgePage({
                     <table className="w-full table-fixed text-left text-xs">
                       <colgroup>
                         <col />
-                        <col className="w-24" />
+                        <col className="hidden md:table-column w-24" />
                         <col className="w-[68px]" />
-                        <col className="w-[92px]" />
-                        <col className="w-[136px]" />
+                        <col className="hidden md:table-column w-[92px]" />
+                        <col className="hidden sm:table-column w-[136px]" />
                       </colgroup>
                       <thead className="sticky top-0 z-10 bg-white shadow-[inset_0_-1px_0_0_#f1f5f9]">
                         <tr className="text-slate-500 whitespace-nowrap">
                           <th className="py-2 pr-2 font-medium">文档 / 来源</th>
-                          <th className="py-2 px-2 font-medium">所属知识库</th>
+                          <th className="hidden md:table-cell py-2 px-2 font-medium">所属知识库</th>
                           <th className="py-2 px-2 font-medium">状态</th>
-                          <th className="py-2 px-2 font-medium">错误信息</th>
-                          <th className="py-2 pl-2 text-right font-medium">时间</th>
+                          <th className="hidden md:table-cell py-2 px-2 font-medium">错误信息</th>
+                          <th className="hidden sm:table-cell py-2 pl-2 text-right font-medium">时间</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1012,7 +1027,7 @@ export function KnowledgePage({
                                 {formatSourceSystem(j.source_system)} · 版本 v{j.generation}
                               </div>
                             </td>
-                            <td className="py-2 px-2 truncate text-[11px] text-slate-600" title={j.project_name || ''}>
+                            <td className="hidden md:table-cell py-2 px-2 truncate text-[11px] text-slate-600" title={j.project_name || ''}>
                               {j.project_name || '—'}
                             </td>
                             <td className="py-2 px-2 whitespace-nowrap">
@@ -1022,10 +1037,10 @@ export function KnowledgePage({
                                     : 'bg-amber-50 text-amber-700'
                               }`}>{formatJobStatus(j.status)}</span>
                             </td>
-                            <td className="py-2 px-2 truncate text-rose-600" title={j.error_message ?? ''}>
+                            <td className="hidden md:table-cell py-2 px-2 truncate text-rose-600" title={j.error_message ?? ''}>
                               {j.error_message || '—'}
                             </td>
-                            <td className="py-2 pl-2 text-right font-mono text-[11px] text-slate-400 whitespace-nowrap">
+                            <td className="hidden sm:table-cell py-2 pl-2 text-right font-mono text-[11px] text-slate-400 whitespace-nowrap">
                               {j.created_at ? j.created_at.replace('T', ' ').slice(0, 19) : '—'}
                             </td>
                           </tr>

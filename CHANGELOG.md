@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-21
+
+### Added
+- **统一分页组件与知识库视口锁定布局**：新增 `TablePagination`（`apps/web/src/components/ui/TablePagination.tsx` + `paginationItems.ts`）并在 `KnowledgePage.tsx` 合并「文档列表」与「入库同步任务」为同卡 Tab 切换（桌面端视口锁定、表内细滚动条 `.kb-thin-scroll`、吸顶表头 `sticky`、底部分页栏常驻、每页 `10/20/50` 条切换、翻页自动回顶）；「入库同步任务」展示可读文档标题与所属知识库名称并支持直达文档。
+- **统一二次确认弹窗组件**：新增 `ConfirmDialog`（`ConfirmProvider` + `useConfirm`，`role="alertdialog"`、默认聚焦取消按钮、支持 Escape/遮罩关闭），替换全站 6 处 `window.confirm`。
+
+### Changed
+- **Keycloak 会话续航与 RT 轮换**：调整 `ai-kb` Realm 默认会话策略（`accessTokenLifespan=600`、`ssoSessionIdleTimeout=86400`、`ssoSessionMaxLifespan=604800`、`revokeRefreshToken=True`、`refreshTokenMaxReuse=2`）；后端 `set_user_enabled(enabled=False)` 同步调用 `/logout` 立即踢出会话。
+- **前端统一鉴权请求与 401 单飞静默续期**：抽离 `fetchWithAuth`（`apps/web/src/api/client.ts`）覆盖 `apiJson`、`streamQA` 及文件上传、回答反馈、导出 Skill 全部带鉴权请求；使用 `authRef` 稳定 `registerTokenRefresher` 注册。
+
+### Fixed
+- **知识库 Tab 偏移与滚动条裁切**：定高 Tab 栏、预拉取任务总数角标（独立 `jobsBadgeTotal` 避免状态筛选归零）、统一工具栏占位行实现切换 `0px` 偏移；补充 `html { scrollbar-gutter: stable; }`、窄屏响应式列隐藏、`loadJobs` `AbortController` 取消保护及末列 `pr-3` 内边距；默认目录名由 `未归档根目录` 简化为 `未分类`。
+
 ## [0.1.14] - 2026-12-21
 
 ### Added

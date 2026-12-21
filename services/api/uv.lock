@@ -198,7 +198,7 @@ wheels = [
 
 [[package]]
 name = "api-orchestrator"
-version = "0.1.15"
+version = "0.1.16"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
@@ -3076,7 +3076,7 @@ wheels = [
 
 [[package]]
 name = "shared-py"
-version = "0.1.15"
+version = "0.1.16"
 source = { editable = "../../packages/shared-py" }
 dependencies = [
     { name = "asyncpg" },

@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-21
+
+### Added
+- **社区治理与协作基线补齐**：新增 `CODE_OF_CONDUCT.md`、`SUPPORT.md`、`.gitattributes`（LF 换行 + `linguist-generated=true`）、`.github/CODEOWNERS`、`.github/release.yml` 与 `docs/adr/template.md`；将 `.github/ISSUE_TEMPLATE/` 升级为结构化 YAML Issue Forms（`bug-report.yml`、`feature-request.yml`）。
+
+### Changed
+- **全量 GitHub Actions 工作流安全加固**：`ci.yml`、`release.yml`、`publish-mcp.yml` 与 `pages.yml` 统一补齐顶层最小 `permissions`、`concurrency`、`timeout-minutes` 与 `actions/checkout` 的 `persist-credentials: false`。
+- **API 镜像非 root 运行**：`services/api/Dockerfile` 切换为系统非 root 用户 `appuser`（`uid/gid=10001`），并通过真实 `docker build` 与 `/api/v1/health` 冒烟实测。
+- **规范文档升级**：全面完善 `docs/standards/ai-native-github-repo-standard.md`（20 份直接可用模板、OpenSSF / CNCF / Diátaxis / MADR / Immutable Releases 与本仓 `audit_repo.py` 97/100 实测记录）。
+
+### Fixed
+- **README 历史协议范围修正**：将 `README.md` 中的历史 MIT 版本说明修正为 `v0.1.0`–`v0.1.12`（与 `CHANGELOG.md` 对齐），并补齐社区文件导航入口。
+
 ## [0.1.15] - 2026-12-21
 
 ### Added

@@ -1,0 +1,7 @@
+* text=auto eol=lf
+
+# 标记自动生成文件：PR diff 默认折叠且不计入语言占比
+**/uv.lock linguist-generated=true
+**/pnpm-lock.yaml linguist-generated=true
+apps/web/openapi.json linguist-generated=true
+*.min.js linguist-generated=true

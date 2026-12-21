@@ -1,0 +1,8 @@
+# 默认全局负责人
+* @guyue55
+
+# 关键发布、基础设施与授权边界
+/.github/workflows/ @guyue55
+/infra/ @guyue55
+/scripts/ @guyue55
+/services/api/src/api/authz/ @guyue55

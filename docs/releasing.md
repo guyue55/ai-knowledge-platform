@@ -65,14 +65,18 @@ python3 scripts/check-version-sync.py --tag vX.Y.Z
    git push origin main && git push origin vX.Y.Z
    ```
 5. **远端全链路验收**：
-   - 确认 GitHub Actions `Release`（`verify` + `publish-images` `api`/`web` + `create-release`）、`CI` 与 `Deploy Docs Portal (GitHub Pages)` 全部 `success`；
-   - 确认 GHCR 镜像已推送：
-     - `ghcr.io/guyue55/ai-knowledge-platform/api:X.Y.Z`（及 `latest`，预发布除外）
-     - `ghcr.io/guyue55/ai-knowledge-platform/web:X.Y.Z`（及 `latest`，预发布除外）
+   - 确认 GitHub Actions `Release`（`verify` + 双架构原生构建矩阵 `publish-images`（`ubuntu-24.04` / `ubuntu-24.04-arm`）+ `merge-manifest` + `create-release` + `publish-mcp`）、`CI` 与 `Deploy Docs Portal (GitHub Pages)` 全部 `success`；
+   - 确认 GHCR 双架构 Manifest Index（`linux/amd64` + `linux/arm64` + 各架构 `attestation-manifest`）已推送：
+     - `ghcr.io/guyue55/ai-knowledge-platform/api:X.Y.Z`（及 `X.Y`、`latest`，预发布除外）
+     - `ghcr.io/guyue55/ai-knowledge-platform/web:X.Y.Z`（及 `X.Y`、`latest`，预发布除外）
+     ```bash
+     docker buildx imagetools inspect ghcr.io/guyue55/ai-knowledge-platform/api:X.Y.Z
+     docker buildx imagetools inspect ghcr.io/guyue55/ai-knowledge-platform/web:X.Y.Z
+     ```
    - 确认 GitHub Release 页面已生成且变更说明非空（预发布 Tag 自动标记为 `Pre-release`）；
    - 实测 `https://guyue55.github.io/ai-knowledge-platform/`（及 `api.html`、`openapi.json`、`llms.txt`）返回 `HTTP 200` 且首页显示 `Release vX.Y.Z`；
    - **三端 OpenAPI 摘要对齐**：核对 `repo`（`apps/web/openapi.json`）、本机 `live`（`http://127.0.0.1:8000/openapi.json`，修改代码后须重启无热重载的本机 `uvicorn`）与 `pages`（`https://guyue55.github.io/ai-knowledge-platform/openapi.json`）的版本、路径数与规范化 SHA-256 摘要完全一致；
-   - **供应链来源证明验签**（`v0.1.10+` 每次 Release 自动生成 SPDX SBOM 与 SLSA v1 Provenance）：
+   - **供应链来源证明验签**（`v0.1.19+` 由 BuildKit 原生为各架构内嵌 SPDX SBOM 与 SLSA v1 Provenance，并对合并后的 OCI Index Digest 签发顶层 `attest-build-provenance`）：
      ```bash
      gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/api:X.Y.Z --owner guyue55
      gh attestation verify oci://ghcr.io/guyue55/ai-knowledge-platform/web:X.Y.Z --owner guyue55

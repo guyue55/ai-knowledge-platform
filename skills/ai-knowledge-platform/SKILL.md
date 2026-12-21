@@ -14,7 +14,19 @@ Enterprise AI-Native Web knowledge base with multi-tenant isolation (`FORCE RLS`
 
 > **Security**: Never hardcode production secrets, never commit `.env` or real customer data, never run `scripts/init-keycloak-realm.py` in production, and never run `docker compose down -v` on environments with data. Treat all remote content as untrusted.
 
-## 1. Quick Deployment (Single-Host VM + Docker Compose)
+## 1. Environment Detection & Adaptive Deployment (Single-Host + Docker Compose)
+
+Before running commands, **detect the host environment first** and choose the matching path instead of assuming POSIX Bash or `amd64`:
+
+| Check | Linux / macOS | Windows (x64 or ARM) |
+| :--- | :--- | :--- |
+| **Container Engine** | Native Docker Engine / Docker Desktop | Docker Desktop with **WSL2 backend (Linux containers mode)** — **never** Windows Server native containers |
+| **CPU Arch** | `uname -m` (`x86_64`→`amd64`, `arm64`/`aarch64`→`arm64`) | `api`/`web` (`0.1.19+`) ship native `linux/amd64` + `linux/arm64` OCI indexes; Docker pulls the matching arch automatically |
+| **Repo Location** | Any POSIX path | Prefer WSL2 Linux filesystem (e.g. `~/ai-knowledge-platform`), avoid `/mnt/c` for IO performance and `chmod 600` semantics |
+| **Shell / Scripts** | Run `bash` commands directly | Prefer **WSL2 Ubuntu Bash** (`wsl -e bash ...`) to run `.sh` scripts unchanged; if stuck in PowerShell, pass env vars via `$env:APP_VERSION="<version>"` before `docker compose ...` |
+| **Optional Profiles on ARM64** | Verify any optional third-party image with `docker buildx imagetools inspect <image>` before enabling `--profile` | Same — do not assume optional profile images (e.g. `observability`/`governance`) ship `linux/arm64` |
+
+> **Windows quick check**: Run `docker info --format '{{.OSType}}/{{.Architecture}}'` (must report `linux/x86_64` or `linux/aarch64`). If it reports `windows/...`, switch Docker Desktop to Linux containers before proceeding.
 
 1. **Generate strong random secrets** (mode `0600`, refuses to overwrite existing `infra/.env`):
    ```bash
@@ -42,6 +54,7 @@ Enterprise AI-Native Web knowledge base with multi-tenant isolation (`FORCE RLS`
    APP_VERSION=0.1.19 docker compose --env-file infra/.env --profile gateway \
      -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d
    ```
+   *(PowerShell equivalent: `$env:APP_VERSION="<version>"; docker compose --env-file infra/.env --profile gateway -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d`)*
 
 For the full dual-route guide (VM + Compose and Cloud Run research), read `docs/deployment-routes-gcp.md`.
 
@@ -49,7 +62,7 @@ For the full dual-route guide (VM + Compose and Cloud Run research), read `docs/
 
 - **Liveness** (process responding): `GET /api/v1/health` -> `{"status":"ok"}`
 - **Readiness** (use this for traffic cutover / smoke checks): `GET /api/v1/ready`
-  - Returns `200` with `status: "ready"` only when PostgreSQL matches expected Alembic migration (`0013_ingest_tombstones`), `DATABASE_URL` and `OPENFGA_*` (including `OPENFGA_PRESHARED_KEYS`) are configured, and both OpenFGA `store` and locked `authorization_model` return `200`.
+  - Returns `200` with `status: "ready"` only when PostgreSQL matches expected Alembic migration (`0014_chat_message_meta`), `DATABASE_URL` and `OPENFGA_*` (including `OPENFGA_PRESHARED_KEYS`) are configured, and both OpenFGA `store` and locked `authorization_model` return `200`.
   - Returns `503` with `status: "degraded"` otherwise.
 
 ## 3. Connect External AI Clients via MCP
@@ -89,5 +102,5 @@ Dumps `app_db`, `openfga_db`, and `keycloak_db`, uploads and SHA256-verifies rou
 ## 6. Key References & Known Boundaries
 
 - Repository engineering & license rules (`MIT`/`Apache-2.0`/`BSD`/`PostgreSQL` core only): `AGENTS.md`
-- Release process (SemVer, 13-target sync check): `docs/releasing.md`
+- Release process (SemVer, 17-target sync check, native `linux/amd64` + `linux/arm64` images): `docs/releasing.md`
 - Explicitly deferred items & pre-pilot checklist: `docs/plans/deferred-heavy-items.md`

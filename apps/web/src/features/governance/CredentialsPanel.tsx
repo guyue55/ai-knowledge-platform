@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { apiJson, type ProjectItem } from '../../api/client';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 
 interface CredentialItem {
   id: string;
@@ -22,6 +23,7 @@ export function CredentialsPanel({
   projects?: ProjectItem[];
 }) {
   const [items, setItems] = useState<CredentialItem[]>([]);
+  const confirm = useConfirm();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [createdKey, setCreatedKey] = useState<string | null>(null);
@@ -79,7 +81,14 @@ export function CredentialsPanel({
   };
 
   const handleRevoke = async (id: string) => {
-    if (!token || busy || !window.confirm('确认吊销该接入凭据吗？吊销后外部推送将立即失效。')) return;
+    if (!token || busy) return;
+    const ok = await confirm({
+      title: '吊销接入凭据',
+      description: '确认吊销该接入凭据吗？吊销后外部推送将立即失效。',
+      confirmText: '确认吊销',
+      tone: 'danger',
+    });
+    if (!ok) return;
     setBusy(true);
     setError('');
     try {

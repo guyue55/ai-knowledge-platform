@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, History, Pencil, Search, Trash2, X } from 'lucide-react';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 
 export interface ChatSessionItem {
   id: string;
@@ -42,6 +43,7 @@ export function SessionHistoryPopover({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const confirm = useConfirm();
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -223,7 +225,13 @@ export function SessionHistoryPopover({
                         title="删除会话"
                         disabled={disabled || busyId === s.id}
                         onClick={async () => {
-                          if (!window.confirm(`确认删除会话「${s.title}」及其全部消息吗？`)) return;
+                          const ok = await confirm({
+                            title: '删除会话',
+                            description: `确认删除会话「${s.title}」及其全部消息吗？删除后无法恢复。`,
+                            confirmText: '确认删除',
+                            tone: 'danger',
+                          });
+                          if (!ok) return;
                           setBusyId(s.id);
                           try {
                             await onDelete(s.id);

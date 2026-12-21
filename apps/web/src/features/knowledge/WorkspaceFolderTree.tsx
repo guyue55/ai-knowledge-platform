@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Folder, FolderOpen, FolderPlus, Pencil, Trash2 } from 'lucide-react';
 import { apiJson, type FolderItem } from '../../api/client';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 
 /**
  * 纵向目录树组件（嵌在左侧分栏当前选中知识库下方）。
@@ -26,6 +27,7 @@ export function WorkspaceFolderTree({
   onNotice: (message: string) => void;
 }) {
   const [creating, setCreating] = useState(false);
+  const confirm = useConfirm();
   const [newName, setNewName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameVal, setRenameVal] = useState('');
@@ -80,7 +82,13 @@ export function WorkspaceFolderTree({
 
   const handleDelete = async (folder: FolderItem) => {
     if (!token || busy) return;
-    if (!window.confirm(`确认删除空目录「${folder.name}」吗？`)) return;
+    const ok = await confirm({
+      title: '删除空目录',
+      description: `确认删除空目录「${folder.name}」吗？`,
+      confirmText: '确认删除',
+      tone: 'danger',
+    });
+    if (!ok) return;
     setBusy(true);
     setError('');
     try {

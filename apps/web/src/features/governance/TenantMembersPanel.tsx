@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { KeyRound, RefreshCw, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { apiJson } from '../../api/client';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 
 export interface TenantMemberItem {
   user_id: string;
@@ -19,6 +20,7 @@ export function TenantMembersPanel({
   onLoaded?: (items: TenantMemberItem[]) => void;
 }) {
   const [items, setItems] = useState<TenantMemberItem[]>([]);
+  const confirm = useConfirm();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -146,7 +148,14 @@ export function TenantMembersPanel({
   };
 
   const handleRemove = async (uid: string) => {
-    if (!token || busy || !window.confirm(`确认将成员「${uid}」移出当前空间并级联撤销其全部知识库权限吗？`)) return;
+    if (!token || busy) return;
+    const ok = await confirm({
+      title: '移出空间成员',
+      description: `确认将成员「${uid}」移出当前空间并级联撤销其全部知识库权限吗？`,
+      confirmText: '确认移出',
+      tone: 'danger',
+    });
+    if (!ok) return;
     setBusy(true);
     setError('');
     setNotice('');

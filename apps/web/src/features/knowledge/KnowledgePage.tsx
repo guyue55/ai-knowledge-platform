@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { KnowledgeImportModal } from '../../components/knowledge/KnowledgeImportModal';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
 import { apiJson, type DocumentItem, type FolderItem, type ProjectItem } from '../../api/client';
 import {
@@ -103,6 +104,7 @@ export function KnowledgePage({
   const [moveBusy, setMoveBusy] = useState(false);
   const [moveError, setMoveError] = useState('');
   const [noticeBanner, setNoticeBanner] = useState<{ text: string; error?: boolean } | null>(null);
+  const confirm = useConfirm();
   const [exportingSkill, setExportingSkill] = useState(false);
 
   useEffect(() => {
@@ -324,9 +326,13 @@ export function KnowledgePage({
 
   const handleDeleteProject = async (project: ProjectItem) => {
     if (!token || projectBusy) return;
-    if (!window.confirm(`确认删除空知识库「${project.name}」吗？若库内仍有活跃文档，系统将拒绝删除。`)) {
-      return;
-    }
+    const ok = await confirm({
+      title: '删除空知识库',
+      description: `确认删除空知识库「${project.name}」吗？若库内仍有活跃文档，系统将拒绝删除。`,
+      confirmText: '确认删除',
+      tone: 'danger',
+    });
+    if (!ok) return;
     setProjectBusy(true);
     setNoticeBanner(null);
     try {

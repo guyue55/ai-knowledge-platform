@@ -3,6 +3,7 @@ import { FilePlus2 } from 'lucide-react';
 import { apiJson, type DocumentDetail, type DocumentItem, type ProjectItem } from '../../api/client';
 import { formatAuthorityTier } from '../../api/documentLabels';
 import { SimpleMarkdown } from '../../components/ui/SimpleMarkdown';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { WorkspaceDocumentLink } from '../../components/ui/WorkspaceDocumentLink';
 
 interface Draft {
@@ -24,6 +25,7 @@ export function WikiPage({
   onOpenDocument: (id?: string) => void;
 }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const confirm = useConfirm();
   const [projectError, setProjectError] = useState(false);
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [docsTotal, setDocsTotal] = useState(0);
@@ -318,8 +320,15 @@ export function WikiPage({
                             <button
                               type="button"
                               disabled={saving}
-                              onClick={() => {
-                                if (!token || !window.confirm(`确认将 v${v.version} 恢复为新版本吗？（历史版本仍会保留）`)) return;
+                              onClick={async () => {
+                                if (!token) return;
+                                const ok = await confirm({
+                                  title: '恢复历史版本',
+                                  description: `确认将 v${v.version} 恢复为新版本吗？（历史版本仍会保留）`,
+                                  confirmText: '确认恢复',
+                                  tone: 'primary',
+                                });
+                                if (!ok) return;
                                 setSaving(true);
                                 void apiJson<{ generation?: number }>(
                                   `/api/v1/workspace/documents/${encodeURIComponent(currentDocument.id)}/versions/${v.version}/restore`,

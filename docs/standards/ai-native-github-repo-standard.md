@@ -307,6 +307,31 @@ metadata:
   repository: https://github.com/<owner>/<repo>
   version: "0.1.0"
 ---
+
+# Your Project Name (`your-project-name`)
+
+> **Security**: Never hardcode production secrets, never commit `.env` or real customer data, and never run destructive volume commands (`docker compose down -v`) on environments with data.
+
+## 1. Environment Detection & Adaptive Deployment
+
+Detect the host environment before running commands instead of assuming POSIX Bash or `amd64`:
+
+| Check | Linux / macOS | Windows (x64 or ARM) |
+| :--- | :--- | :--- |
+| **Container Engine** | Native Docker Engine / Docker Desktop | Docker Desktop with **WSL2 backend (Linux containers mode)** — never Windows Server native containers |
+| **CPU Arch** | `uname -m` (`x86_64`→`amd64`, `arm64`/`aarch64`→`arm64`) | Multi-arch images (`linux/amd64` + `linux/arm64`) pull natively |
+| **Shell / Scripts** | Run `bash` commands directly | Prefer **WSL2 Ubuntu Bash** (`wsl -e bash ...`) and keep the repo inside the WSL2 filesystem (avoid `/mnt/c`); in PowerShell use `$env:APP_VERSION="<version>"` before `docker compose ...` |
+| **Optional Profiles on ARM64** | Inspect optional third-party images with `docker buildx imagetools inspect <image>` before enabling | Same — do not assume third-party profile images ship `linux/arm64` |
+
+## 2. Quick Deployment
+
+1. Copy/generate `.env` with strong random secrets (`mode 0600`).
+2. Start services pinned to `<version>` (never `:latest`).
+
+## 3. Health & Readiness Checks
+
+- Liveness: `GET /health`
+- Readiness (use for cutover/smoke): `GET /ready`
 ```
 
 ### 3. `server.json`（MCP Registry `2025-12-11` schema）
@@ -604,7 +629,10 @@ API_KEY=replace_with_real_secret
 
 ### 5.4 运行时可观测性与运维底线（服务型项目）
 - **GitHub Environments 部署保护**：生产发布/部署 Job 绑定 `environment: production`，配置 **Required reviewers**（人工审批）、**Wait timer**、仅允许 `main` / `v*` 分支部署，并将生产密钥收口至 **Environment Secrets**。
-- **生产 `Dockerfile` 底线**：多阶段构建 + 多架构（`linux/amd64,linux/arm64`）+ **非 root `USER`** + 内置 `HEALTHCHECK`（含 `--start-period` 避免冷启动误杀）+ 绑定 `sha256` digest 部署。
+- **生产 `Dockerfile` 底线**：多阶段构建 + 原生双架构（`linux/amd64` + `linux/arm64`）+ **非 root `USER`** + 内置 `HEALTHCHECK`（含 `--start-period` 避免冷启动误杀）+ 绑定 `sha256` digest 部署。
+  - **推荐原生双架构构建方式（公开仓免费）**：GitHub Actions 使用 `ubuntu-24.04` 与 `ubuntu-24.04-arm` 并行原生构建（避免慢且易挂的 QEMU），通过 `push-by-digest=true` 与按架构隔离的 BuildKit GHA 缓存输出摘要，再经 `merge-manifest` 任务用 `docker buildx imagetools create` 合并为统一 OCI Image Index；前端构建阶段加 `FROM --platform=$BUILDPLATFORM` 加速。
+  - **双架构 SBOM/Provenance 关键避坑**：`anchore/sbom-action` 在多架构 Manifest List 上仅扫描当前 runner 原生架构；应改用 BuildKit 原生每架构 `sbom: true` + `provenance: mode=max`，并在 `merge-manifest` 阶段对合并后的 **OCI Index Digest** 执行 `actions/attest-build-provenance@v1`。
+  - **Windows 兼容说明**：基于 Linux 的容器栈在 Windows 上通过 Docker Desktop（WSL2 Linux 容器模式）原生拉取 `linux/amd64` 或 `linux/arm64`；**不要**尝试构建或声称支持 Windows Server 原生容器。
 - **零停机数据库迁移（Expand & Contract）**：禁止直接破坏性删改列；按 **Expand（新增兼容结构）→ 回填数据 → Switchover（切换读写）→ Contract（后续版本再删旧结构）** 分步演进，保证新旧版本滚动共存期向后兼容。
 - **文档体系（Diátaxis + MADR）**：中大型项目文档建议按 [Diátaxis](https://diataxis.fr/) 分为 `tutorials/`（入门学习）、`how-to/`（目标导向配方）、`reference/`（API/参数字典）、`explanation/`（架构与概念讨论）；重大架构取舍写入 `docs/adr/0001-*.md`（MADR 模板含 Context / Considered Options / Decision Outcome）。
 - 区分 **`/health`（存活探针：进程是否活着）** 与 **`/ready`（就绪探针：必需配置、数据库迁移与关键依赖是否全部达标）**；切流与验收以 `/ready` 为门槛。
@@ -615,10 +643,11 @@ API_KEY=replace_with_real_secret
 2. **重导契约**：更新 `openapi.json`（及路由数变更时同步 `site/llms.txt`）。
 3. **发版前门禁**：`check-version-sync.py --tag vX.Y.Z` + 锁文件 `--offline` 校验 + `git diff --check` + 全量测试构建。
 4. **提交 + 附注 Tag + 推送**：`git tag -a vX.Y.Z -m "Release vX.Y.Z"`，推送 `main` 与 Tag。
-5. **流水线串联**：`verify` → 构建推送带 Digest 的镜像（含 SPDX SBOM + SLSA v1 Provenance）→ `create-release` → 通过 `workflow_call` 调用 `publish-mcp.yml`。
+5. **流水线串联**：`verify` → 原生双架构并发构建 `publish-images`（`push-by-digest=true` + BuildKit 每架构 `sbom: true` / `provenance: mode=max`）→ `merge-manifest`（`docker buildx imagetools create` + 顶层 Index Digest `attest-build-provenance`）→ `create-release` → 通过 `workflow_call` 调用 `publish-mcp.yml`。
 6. **发版后全链路验收**：
    - `CI` / `Release` / `Pages` 全部 `success`；
-   - `gh attestation verify` 验证所有已发布容器镜像；
+   - `docker buildx imagetools inspect` 核对 `linux/amd64`、`linux/arm64`、各架构 `attestation-manifest` 及 `X.Y` / `latest` 标签摘要完全一致；
+   - `gh attestation verify` 验证所有已发布容器镜像（指向合并后的 OCI Index Digest）；
    - 核对 **`repo` / `live` / `pages` 三端 OpenAPI 摘要**完全一致；
    - 实测 Pages 各核心路由 `HTTP 200`、官方 MCP Registry 最新版本 `isLatest=True`、本机 `/ready` 就绪。
 
@@ -687,7 +716,8 @@ API_KEY=replace_with_real_secret
 - **已在 `ai-knowledge-platform @ v0.1.15` 落地并实测确认**：
   - 社区与基础文件：`README.md`（198L）、`LICENSE`（`Apache-2.0`）、`NOTICE`、`CONTRIBUTING.md`、`CODE_OF_CONDUCT.md`、`SUPPORT.md`、`SECURITY.md`、`CHANGELOG.md`、`.editorconfig`、`.gitattributes`（含 `linguist-generated`）、`.gitignore`、`.dockerignore`、`infra/.env.example`（85L）、`docs/adr/0001-core-stack-and-dev-prod-parity.md`、`docs/adr/template.md`、`.github/CODEOWNERS`、`.github/release.yml`、`.github/dependabot.yml`、`.github/PULL_REQUEST_TEMPLATE.md`、`.github/ISSUE_TEMPLATE/`（YAML Issue Forms：`bug-report.yml`、`feature-request.yml`）；
   - AI 入口与分发：`AGENTS.md`（67L / 13.5 KiB，符合 `<150L` / `<32KiB`）、`CLAUDE.md`、`.github/copilot-instructions.md`、双 `SKILL.md` 矩阵（`ai-knowledge-platform`、`ai-kb-query`）、`site/llms.txt`、`server.json`、`/.well-known/mcp/server-card.json`、`/.well-known/agent-card.json`、知识胶囊一键导出 `export-skill`（真实 PG17 + OpenFGA + 浏览器下载 `200 OK`）；
-  - 门禁与供应链：`ci.yml` / `release.yml` / `publish-mcp.yml` / `pages.yml`（均已补齐最小 `permissions`、`concurrency`、`timeout-minutes` 与 `persist-credentials: false`）、`scripts/check-version-sync.py`（17 处强校验）、`release.yml` 全链路（`verify` → `api`/`web` 镜像 + SPDX SBOM + SLSA v1 Provenance → `create-release` → `workflow_call` 调用 `publish-mcp.yml`）、双镜像 `gh attestation verify` 通过、官方 MCP Registry 收录 `0.1.15`（`isLatest=True`）、三端 OpenAPI 摘要完全一致（`('0.1.15', 52, '4ca42dea61709de1')`）、固定 digest `.devcontainer/devcontainer.json`。
+  - 门禁与供应链：`ci.yml` / `release.yml` / `publish-mcp.yml` / `pages.yml`（均已补齐最小 `permissions`、`concurrency`、`timeout-minutes` 与 `persist-credentials: false`）、`scripts/check-version-sync.py`（17 处强校验）、`release.yml` 全链路（`verify` → `api`/`web` 原生双架构 `ubuntu-24.04` + `ubuntu-24.04-arm` + BuildKit 每架构 SPDX SBOM / SLSA v1 Provenance → `merge-manifest` 合并 OCI Index Digest 并签发 `attest-build-provenance` → `create-release` → `workflow_call` 调用 `publish-mcp.yml`）、双镜像 `v0.1.19` 实测 `docker buildx imagetools inspect`（含 `linux/amd64`、`linux/arm64`、`X.Y`/`latest` 摘要一致）与 `gh attestation verify` 通过、官方 MCP Registry 收录、三端 OpenAPI 摘要完全一致、固定 digest `.devcontainer/devcontainer.json`；
+  - 部署自适应指南：`skills/ai-knowledge-platform/SKILL.md` 已补齐环境探测决策表（Linux/macOS vs Windows Docker Desktop+WSL2、PowerShell 等价写法、ARM64 可选第三方镜像先 `imagetools inspect`），`docs/releasing.md` 已同步双架构验收流程。
 - **本仓库待调整（`audit_repo.py` 加权实测 `97/100`：PASS `33` · WARN `1` · MISS `0` · INFO `3` / 共 `37` 项；INFO 不扣分）**：
   - **已实测完成**：`services/api/Dockerfile` 已切非 root `appuser`（`uid=10001`），真实 `docker build` 与 `/api/v1/health`（`{"status":"ok"}`）通过。
   - **唯一剩余 `WARN`**：`infra/reranker/Dockerfile`（端口 `8080`）：缺 `HEALTHCHECK` 与非 root `USER`（升级既有 `reranker_cache:/cache` 卷须先 `chown`）。
@@ -696,7 +726,7 @@ API_KEY=replace_with_real_secret
     - `infra/postgres/Dockerfile`（`pgvector/pg17`）：官方镜像由 entrypoint 自动 `gosu` 降权（**不可盲加 `USER`**）；
     - `services/ingestion/Dockerfile`（Taskiq Worker）：无 HTTP 端口（免 HTTP `HEALTHCHECK`），待后续构建流水线补非 root `USER`。
   - **中优先（按需）**：`.pre-commit-config.yaml`、`Justfile`（当前已有 `scripts/verify-all.sh`）。
-  - **按需可选（当前阶段不必强加）**：`.github/FUNDING.yml`、`GOVERNANCE.md`、`MAINTAINERS.md`、`DEPRECATION.md`、`CITATION.cff`、`LICENSES/` + `REUSE.toml`、`.cursor/rules/*.mdc`、`site/llms-full.txt`、`/.well-known/agent-skills/index.json`、`actionlint`/`pinact`/`zizmor`、CycloneDX SBOM、CodeQL、OpenSSF Scorecard Action 与多架构镜像；
+  - **按需可选（当前阶段不必强加）**：`.github/FUNDING.yml`、`GOVERNANCE.md`、`MAINTAINERS.md`、`DEPRECATION.md`、`CITATION.cff`、`LICENSES/` + `REUSE.toml`、`.cursor/rules/*.mdc`、`site/llms-full.txt`、`/.well-known/agent-skills/index.json`、`actionlint`/`pinact`/`zizmor`、CycloneDX SBOM、CodeQL 与 OpenSSF Scorecard Action；
   - GitHub Repository Rulesets（含 `v*` Tag 保护）、**Environments** 部署审批、**Immutable Releases**（启用前须先将 `release.yml` 改为 Draft → 附件 → Publish）、Private Vulnerability Reporting、Secret Scanning / Push Protection、Topics 与合并策略属仓库后台设置，需在 GitHub Settings 页面手动确认；
   - 外部第三方 MCP 目录（Glama / Smithery）需账号手动导入；`services/ingestion` 重型 `docling` 镜像暂未自动构建；GHCR 包匿名可见性需确认 Public；
   - 正式 VM 冷启动、跨组件备份恢复与有标注 `evals/golden/seed_evals.jsonl` 仍按 `docs/plans/deferred-heavy-items.md` 暂缓待办。

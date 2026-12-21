@@ -50,6 +50,14 @@ Before running commands, **detect the host environment first** and choose the ma
    docker compose --env-file infra/.env -f infra/docker-compose.yml up -d \
      postgres pgbouncer valkey rustfs rustfs-init openfga-migrate openfga keycloak
    ```
+   **Start the bundled lightweight Embedding + Rerank service (`reranker`)** — explicitly pass the service name so heavy `ollama` is **not** pulled:
+   ```bash
+   docker compose --env-file infra/.env --profile local-models \
+     -f infra/docker-compose.yml up -d reranker
+   curl -fsS http://127.0.0.1:11435/health
+   ```
+   `infra/.env` generated from `infra/.env.example` already pre-fills `EMBEDDING_BASE_URL=http://reranker:8080/v1` (`jinaai/jina-embeddings-v2-base-zh`) and `RERANK_BASE_URL=http://reranker:8080` (`BAAI/bge-reranker-base`) so the API works out of the box via env fallback. If saving them in the Web **Model Configuration** UI instead, always use the Docker-internal hostname `http://reranker:8080` (never `127.0.0.1:11435`).
+   *(Chat LLM is **not** bundled; configure an external OpenAI/Anthropic-compatible endpoint in the Web **Model Configuration** UI or `infra/.env` `LLM_*`.)*
 
 3. **Run database migrations & publish OpenFGA model** (as `app_migrator` via `DIRECT_DATABASE_URL`):
    ```bash

@@ -3826,6 +3826,15 @@
             "type": "array",
             "maxItems": 8,
             "title": "History"
+          },
+          "answer_mode": {
+            "type": "string",
+            "enum": [
+              "strict",
+              "hybrid"
+            ],
+            "title": "Answer Mode",
+            "default": "strict"
           }
         },
         "additionalProperties": false,

@@ -369,6 +369,112 @@ async def stream_grounded_answer(
             yield text, model_used
 
 
+_GENERAL_FALLBACK_SYSTEM_PROMPT = (
+    "你是企业 AI 知识库助手，当前处于「综合辅助模式」，企业知识库未命中充分依据。\n"
+    "请严格遵守以下诚信边界：\n"
+    "1. 开头用一句话直接说明：本回答来自通用模型知识，未经本企业知识库依据核实，生产操作前请复核。\n"
+    "2. 严禁编造企业内部文档 ID、工单号、私有配置、内部链接或引用编号（如 [1]）。\n"
+    "3. 针对技术排障或常见工程问题，给出清晰、可验证、分步的通用排查建议；对实时数据、预测类（如股价）或高风险操作（如删除/改权限）必须明确提示不确定性与风险。\n"
+    "4. 如用户提供了【弱相关授权参考】，仅作方向线索参考，不可冒充直接依据。"
+)
+
+
+async def stream_general_fallback_events(
+    *,
+    question: str,
+    hints: list[dict[str, Any]] | None = None,
+    history: list[dict[str, str]] | None = None,
+    config: ResolvedModelConfig | None = None,
+) -> AsyncIterator[tuple[str, str, str]]:
+    """综合辅助模式下，在知识库未命中充分依据时流式输出带诚信边界的通用建议。"""
+    cfg = config or env_model_config("llm")
+    if cfg.enabled and cfg.base_url:
+        messages: list[dict[str, str]] = [
+            {"role": "system", "content": _GENERAL_FALLBACK_SYSTEM_PROMPT}
+        ]
+        if history:
+            for msg in history[-4:]:
+                role = msg.get("role")
+                content = (msg.get("content") or "").strip()
+                if role in {"user", "assistant"} and content:
+                    messages.append({"role": role, "content": content[:600]})
+        hint_block = ""
+        if hints:
+            hint_lines = [
+                f"- 文档 {h.get('document_id', '')}（{h.get('authority_tier', 'reference')}）：{str(h.get('snippet', ''))[:120]}"
+                for h in hints[:3]
+            ]
+            hint_block = "\n\n【弱相关授权参考（非直接依据）】\n" + "\n".join(hint_lines)
+        messages.append({"role": "user", "content": f"当前问题：{question}{hint_block}"})
+        if cfg.provider not in {"anthropic", "openai_responses"}:
+            headers: dict[str, str] = {"Content-Type": "application/json"}
+            if cfg.api_key:
+                headers["Authorization"] = f"Bearer {cfg.api_key}"
+            emitted = False
+            saw_content = False
+            saw_terminal = False
+            try:
+                async with (
+                    httpx.AsyncClient(timeout=40.0) as client,
+                    client.stream(
+                        "POST",
+                        f"{cfg.base_url.rstrip('/')}/chat/completions",
+                        headers=headers,
+                        json={
+                            "model": cfg.model_name,
+                            "temperature": 0.2,
+                            "max_tokens": 2048,
+                            "stream": True,
+                            "messages": messages,
+                        },
+                    ) as resp,
+                ):
+                    resp.raise_for_status()
+                    async for line in resp.aiter_lines():
+                        if not line or not line.startswith("data:"):
+                            continue
+                        payload = line[5:].strip()
+                        if payload == "[DONE]":
+                            saw_terminal = True
+                            break
+                        try:
+                            chunk = json.loads(payload)
+                            choice = chunk["choices"][0]
+                            delta_obj = choice.get("delta", {})
+                        except (ValueError, KeyError, IndexError):
+                            continue
+                        reasoning = delta_obj.get("reasoning_content")
+                        if reasoning:
+                            emitted = True
+                            yield "reasoning", reasoning, cfg.model_name
+                        delta = delta_obj.get("content")
+                        if delta:
+                            emitted = True
+                            saw_content = True
+                            yield "delta", delta, cfg.model_name
+                        finish_reason = choice.get("finish_reason")
+                        if finish_reason:
+                            saw_terminal = True
+                            if finish_reason == "length":
+                                yield "truncated", "length", cfg.model_name
+                if emitted:
+                    if not saw_content:
+                        yield "empty", "no_content", cfg.model_name
+                    elif not saw_terminal:
+                        yield "truncated", "eof", cfg.model_name
+                    return
+            except httpx.HTTPError:
+                if emitted:
+                    raise
+
+    fallback = (
+        "当前未在企业知识库命中充分依据，且通用模型服务暂不可用或未启用。\n\n"
+        "建议您：1) 补充具体报错码、服务名或版本号重试；2) 若已限定知识库范围，切换为「全部可见知识库」；"
+        "3) 确认是否需要补充相关文档至知识库。"
+    )
+    yield "delta", fallback, "general-fallback-unavailable"
+
+
 async def rerank_documents(
     *,
     query: str,

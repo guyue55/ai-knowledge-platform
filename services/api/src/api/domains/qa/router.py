@@ -6,7 +6,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -19,6 +19,7 @@ from api.authz.openfga_client import OpenFGAAuthzClient, VisibleContainers
 from api.domains.ingest.pg_repository import PgKnowledgeRepository
 from api.rag.model_client import (
     rerank_documents,
+    stream_general_fallback_events,
     stream_grounded_events,
     synthesize_grounded_answer,
 )
@@ -43,6 +44,42 @@ class QAQueryRequest(BaseModel):
     project_id: str | None = None
     session_id: str | None = Field(default=None, max_length=64)
     history: list[dict[str, str]] = Field(default_factory=list, max_length=8)
+    answer_mode: Literal["strict", "hybrid"] = "strict"
+
+
+def _build_suggested_docs(chunks: list[Any], limit: int = 3) -> list[dict[str, Any]]:
+    """从已通过 OpenFGA 鉴权的弱相关片段去重提取参考文档线索，严禁泄露无权文档。"""
+    seen: set[str] = set()
+    items: list[dict[str, Any]] = []
+    for c in chunks:
+        doc_id = str(getattr(c, "document_id", "") or "")
+        if not doc_id or doc_id in seen:
+            continue
+        seen.add(doc_id)
+        items.append(
+            {
+                "document_id": doc_id,
+                "document_version": getattr(c, "document_version", None),
+                "authority_tier": str(getattr(c, "authority_tier", "reference") or "reference"),
+                "snippet": str(getattr(c, "content", "") or "")[:140],
+            }
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+def _build_refusal_message(suggested_docs: list[dict[str, Any]]) -> str:
+    if suggested_docs:
+        return (
+            f"未在企业知识库命中足够直接的依据（避免编造已停止作答），"
+            f"但检测到 {len(suggested_docs)} 篇可能相关的授权文档供您核查。"
+            "您也可以补充报错码/服务名重试，或切换为「综合辅助」模式获取标注来源的通用排查建议。"
+        )
+    return (
+        "未检索到您有权限访问的相关依据，已安全拒答以避免编造。"
+        "您可以尝试补充关键词、切换为「全部可见知识库」，或使用「综合辅助」模式获取标注来源的通用排查建议。"
+    )
 
 
 def get_qa_user() -> QAUser:
@@ -309,12 +346,51 @@ async def query_knowledge(
     trace_id = f"tr_{uuid.uuid4().hex[:12]}"
     outcome = await _retrieve_authorized(body=body, user=user, repo=repo, fga=fga)
     if outcome.should_refuse or not outcome.chunks:
+        suggested_docs = _build_suggested_docs(outcome.chunks or [])
+        if body.answer_mode == "hybrid":
+            model_cfgs = await load_tenant_model_configs(
+                tenant_id=user.tenant_id,
+                session_factory=getattr(repo, "_session_factory", None),
+            )
+            effective_history = (
+                await _load_authorized_history(
+                    getattr(repo, "_session_factory", None),
+                    user,
+                    fga,
+                    body.session_id,
+                )
+                if body.session_id
+                else [h for h in body.history if h.get("role") == "user"]
+            )
+            parts: list[str] = []
+            final_model = "general-fallback-unavailable"
+            async for event_type, text_chunk, model_used in stream_general_fallback_events(
+                question=body.question,
+                hints=suggested_docs,
+                history=effective_history,
+                config=model_cfgs["llm"],
+            ):
+                final_model = model_used
+                if event_type == "delta":
+                    parts.append(text_chunk)
+            return {
+                "trace_id": trace_id,
+                "refused": False,
+                "answer_source": "general_fallback",
+                "model_used": final_model,
+                "answer": "".join(parts),
+                "citations": [],
+                "suggested_docs": suggested_docs,
+                "top_score": outcome.top_score,
+            }
         return {
             "trace_id": trace_id,
             "refused": True,
+            "answer_source": "none",
             "model_used": "policy-refusal",
-            "answer": "未检索到您有权限访问的充分依据，已拒绝编造回答。请确认权限或补充关键词后重试。",
+            "answer": _build_refusal_message(suggested_docs),
             "citations": [],
+            "suggested_docs": suggested_docs,
             "top_score": outcome.top_score,
         }
 
@@ -360,9 +436,11 @@ async def query_knowledge(
     return {
         "trace_id": trace_id,
         "refused": False,
+        "answer_source": "knowledge_base",
         "model_used": model_used,
         "answer": answer,
         "citations": citations,
+        "suggested_docs": [],
         "top_score": outcome.top_score,
     }
 
@@ -392,7 +470,83 @@ async def stream_knowledge(
         outcome = await _retrieve_authorized(body=body, user=user, repo=repo, fga=fga)
         retrieval_ms = round((time.perf_counter() - t0) * 1000)
         if outcome.should_refuse or not outcome.chunks:
-            refusal_msg = "未检索到您有权限访问的充分依据，已拒绝编造回答。请确认权限或补充关键词后重试。"
+            suggested_docs = _build_suggested_docs(outcome.chunks or [])
+            if body.answer_mode == "hybrid":
+                yield _sse(
+                    "status",
+                    {
+                        "stage": "general_fallback",
+                        "label": (
+                            f"未命中充分依据（最高相关度 {outcome.top_score:.2f}），"
+                            "正在生成通用排查建议（非企业知识库依据）…"
+                        ),
+                        "citation_count": 0,
+                        "top_score": outcome.top_score,
+                        "duration_ms": retrieval_ms,
+                    },
+                )
+                yield _sse(
+                    "meta",
+                    {
+                        "trace_id": trace_id,
+                        "refused": False,
+                        "answer_source": "general_fallback",
+                        "model_used": "",
+                        "top_score": outcome.top_score,
+                        "citations": [],
+                        "suggested_docs": suggested_docs,
+                    },
+                )
+                model_cfgs = await load_tenant_model_configs(
+                    tenant_id=user.tenant_id,
+                    session_factory=getattr(repo, "_session_factory", None),
+                )
+                effective_history = (
+                    await _load_authorized_history(
+                        getattr(repo, "_session_factory", None),
+                        user,
+                        fga,
+                        body.session_id,
+                    )
+                    if body.session_id
+                    else [h for h in body.history if h.get("role") == "user"]
+                )
+                final_model = "general-fallback-unavailable"
+                truncated = False
+                has_delta = False
+                try:
+                    async for event_type, text_chunk, model_used in stream_general_fallback_events(
+                        question=body.question,
+                        hints=suggested_docs,
+                        history=effective_history,
+                        config=model_cfgs["llm"],
+                    ):
+                        final_model = model_used
+                        if event_type == "reasoning":
+                            yield _sse("reasoning", {"content": text_chunk})
+                        elif event_type in {"truncated", "empty"}:
+                            truncated = True
+                        else:
+                            has_delta = True
+                            yield _sse("delta", {"content": text_chunk})
+                except httpx.HTTPError:
+                    yield _sse("error", {"trace_id": trace_id, "message": "模型流式输出中断，请重试"})
+                    return
+                yield _sse(
+                    "done",
+                    {
+                        "trace_id": trace_id,
+                        "refused": False,
+                        "answer_source": "general_fallback",
+                        "model_used": final_model,
+                        "truncated": truncated or (not has_delta),
+                        "retrieval_ms": retrieval_ms,
+                        "total_ms": round((time.perf_counter() - t0) * 1000),
+                    },
+                )
+                return
+
+            refusal_msg = _build_refusal_message(suggested_docs)
             yield _sse(
                 "status",
                 {
@@ -408,9 +562,11 @@ async def stream_knowledge(
                 {
                     "trace_id": trace_id,
                     "refused": True,
+                    "answer_source": "none",
                     "model_used": "policy-refusal",
                     "top_score": outcome.top_score,
                     "citations": [],
+                    "suggested_docs": suggested_docs,
                 },
             )
             yield _sse("delta", {"content": refusal_msg})
@@ -419,6 +575,7 @@ async def stream_knowledge(
                 {
                     "trace_id": trace_id,
                     "refused": True,
+                    "answer_source": "none",
                     "model_used": "policy-refusal",
                     "retrieval_ms": retrieval_ms,
                     "total_ms": round((time.perf_counter() - t0) * 1000),
@@ -467,9 +624,11 @@ async def stream_knowledge(
             {
                 "trace_id": trace_id,
                 "refused": False,
+                "answer_source": "knowledge_base",
                 "model_used": "",
                 "top_score": outcome.top_score,
                 "citations": citations,
+                "suggested_docs": [],
             },
         )
         model_cfgs = await load_tenant_model_configs(
@@ -513,6 +672,7 @@ async def stream_knowledge(
             {
                 "trace_id": trace_id,
                 "refused": False,
+                "answer_source": "knowledge_base",
                 "model_used": final_model,
                 "truncated": truncated or (not has_delta),
                 "retrieval_ms": retrieval_ms,

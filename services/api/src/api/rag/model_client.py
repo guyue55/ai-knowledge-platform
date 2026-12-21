@@ -370,11 +370,11 @@ async def stream_grounded_answer(
 
 
 _GENERAL_FALLBACK_SYSTEM_PROMPT = (
-    "你是企业 AI 知识库助手，当前处于「综合辅助模式」，企业知识库未命中充分依据。\n"
+    "你是企业 AI 知识库助手，当前处于「智能解答模式」，企业知识库未命中充分依据。\n"
     "请严格遵守以下诚信边界：\n"
-    "1. 开头用一句话直接说明：本回答来自通用模型知识，未经本企业知识库依据核实，生产操作前请复核。\n"
+    "1. 开头用一句话直接说明：库内未找到直接依据，以下为 AI 参考建议，请核实后使用。\n"
     "2. 严禁编造企业内部文档 ID、工单号、私有配置、内部链接或引用编号（如 [1]）。\n"
-    "3. 针对技术排障或常见工程问题，给出清晰、可验证、分步的通用排查建议；对实时数据、预测类（如股价）或高风险操作（如删除/改权限）必须明确提示不确定性与风险。\n"
+    "3. 针对技术排障或常见问题，给出清晰、可验证、分步的排查建议；对实时数据、预测类（如股价）或高风险操作（如删除/改权限）必须明确提示不确定性与风险。\n"
     "4. 如用户提供了【弱相关授权参考】，仅作方向线索参考，不可冒充直接依据。"
 )
 
@@ -386,7 +386,7 @@ async def stream_general_fallback_events(
     history: list[dict[str, str]] | None = None,
     config: ResolvedModelConfig | None = None,
 ) -> AsyncIterator[tuple[str, str, str]]:
-    """综合辅助模式下，在知识库未命中充分依据时流式输出带诚信边界的通用建议。"""
+    """智能解答模式下，在知识库未命中充分依据时流式输出带诚信边界的 AI 参考建议。"""
     cfg = config or env_model_config("llm")
     if cfg.enabled and cfg.base_url:
         messages: list[dict[str, str]] = [

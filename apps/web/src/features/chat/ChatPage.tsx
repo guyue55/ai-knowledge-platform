@@ -509,7 +509,7 @@ export function ChatPage({
           <div className="flex shrink-0 items-center gap-2">
             <select
               aria-label="回答模式"
-              title="严格知识库：仅依据授权文档，无据必拒；综合辅助：优先依据文档，未命中时提供标注来源的通用建议"
+              title="仅查知识库：只依据库内文档回答；智能解答：优先查库，未命中时由 AI 给出参考建议"
               value={answerMode}
               onChange={(e) => {
                 const next: AnswerMode = e.target.value === 'hybrid' ? 'hybrid' : 'strict';
@@ -522,8 +522,8 @@ export function ChatPage({
               }}
               className="h-8 w-[122px] shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
             >
-              <option value="strict">严格知识库</option>
-              <option value="hybrid">综合辅助</option>
+              <option value="strict">仅查知识库</option>
+              <option value="hybrid">智能解答</option>
             </select>
             {token && projects.length > 0 && (
               <select
@@ -682,7 +682,7 @@ export function ChatPage({
                       ? (isOpen ? '思考与检索中…' : lastStep.label)
                       : `${
                           t.qa?.answer_source === 'general_fallback'
-                            ? '已完成检索 · 通用建议（非知识库依据）'
+                            ? '已完成检索 · AI 补充参考'
                             : t.qa?.refused
                               ? '已完成检索 · 安全拒答'
                               : `已完成检索 · 命中 ${t.qa?.citations.length ?? 0} 条依据`
@@ -760,7 +760,7 @@ export function ChatPage({
                   {t.qa?.answer_source === 'general_fallback' && (
                     <div className="mb-2.5 flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                      <span>通用模型建议 · 非知识库依据（未经内部核实，请复核后再用于生产）</span>
+                      <span>AI 参考建议 · 库内未找到直接依据，仅供参考，请核实后使用</span>
                     </div>
                   )}
 
@@ -840,7 +840,7 @@ export function ChatPage({
                           className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-900 transition hover:bg-amber-100 disabled:opacity-50"
                         >
                           <Sparkles className="h-3 w-3 text-amber-600" />
-                          用「综合辅助」模式重新提问（标注非知识库依据）
+                          让 AI 给出参考建议
                         </button>
                       </div>
                     );

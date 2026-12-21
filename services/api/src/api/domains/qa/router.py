@@ -105,11 +105,11 @@ def _build_refusal_message(suggested_docs: list[dict[str, Any]]) -> str:
         return (
             f"未在企业知识库命中足够直接的依据（避免编造已停止作答），"
             f"但检测到 {len(suggested_docs)} 篇可能相关的授权文档供您核查。"
-            "您也可以补充报错码/服务名重试，或切换为「综合辅助」模式获取标注来源的通用排查建议。"
+            "您也可以补充报错码或服务名重试，或点击下方按钮，让 AI 给出参考建议（会注明仅供参考）。"
         )
     return (
         "未检索到您有权限访问的相关依据，已安全拒答以避免编造。"
-        "您可以尝试补充关键词、切换为「全部可见知识库」，或使用「综合辅助」模式获取标注来源的通用排查建议。"
+        "您可以尝试补充关键词、切换为「全部可见知识库」，或点击下方按钮，让 AI 给出参考建议（会注明仅供参考）。"
     )
 
 
@@ -517,7 +517,7 @@ async def stream_knowledge(
                         "stage": "general_fallback",
                         "label": (
                             f"未命中充分依据（最高相关度 {outcome.top_score:.2f}），"
-                            "正在生成通用排查建议（非企业知识库依据）…"
+                            "知识库未命中，正在整理 AI 参考建议…"
                         ),
                         "citation_count": 0,
                         "top_score": outcome.top_score,

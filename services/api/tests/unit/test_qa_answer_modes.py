@@ -50,7 +50,7 @@ def test_strict_mode_zero_hits_refuses_cleanly(monkeypatch: Any) -> None:
     assert data["answer_source"] == "none"
     assert data["citations"] == []
     assert data["suggested_docs"] == []
-    assert "综合辅助" in data["answer"]
+    assert "AI 给出参考建议" in data["answer"]
 
 
 def test_strict_mode_weak_hits_return_deduped_suggested_docs(monkeypatch: Any) -> None:

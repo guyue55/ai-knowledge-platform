@@ -19,6 +19,7 @@
 - 暂缓重型项待办与资源评估：[docs/plans/deferred-heavy-items.md](docs/plans/deferred-heavy-items.md)
 - 对外分发 Agent Skill（`agentskills.io`）：[skills/ai-knowledge-platform/SKILL.md](skills/ai-knowledge-platform/SKILL.md)
 - AI 原生 GitHub 项目建设与复用规范：[docs/standards/ai-native-github-repo-standard.md](docs/standards/ai-native-github-repo-standard.md)
+- 通用工程避坑、UI/Web 体验与全栈开发复用清单：[docs/standards/engineering-pitfalls-and-ui-checklist.md](docs/standards/engineering-pitfalls-and-ui-checklist.md)
 - AI 时代 3 阶段探索与落地蓝图：[docs/plans/ai-native-3-phase-blueprint.md](docs/plans/ai-native-3-phase-blueprint.md)
 
 ## 2. 不可违反的架构红线

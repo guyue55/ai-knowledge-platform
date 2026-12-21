@@ -1551,12 +1551,12 @@ async def export_project_skill_bundle(
             await session.execute(
                 text(
                     """
-                    SELECT c.document_id, c.document_version, c.chunk_index, c.content
+                    SELECT c.document_id, c.document_version, c.ordinal, c.content
                     FROM public.document_chunks c
                     WHERE c.tenant_id = :t
                       AND c.status = 'active'
                       AND c.document_id = ANY(CAST(:doc_ids AS text[]))
-                    ORDER BY c.document_id, c.chunk_index ASC
+                    ORDER BY c.document_id, c.ordinal ASC
                     """
                 ),
                 {"t": user.tenant_id, "doc_ids": doc_ids},

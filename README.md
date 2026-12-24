@@ -11,6 +11,7 @@
   <a href="https://github.com/guyue55/ai-knowledge-platform/releases"><img src="https://img.shields.io/github/v/release/guyue55/ai-knowledge-platform" alt="Release"></a>
   <a href="https://guyue55.github.io/ai-knowledge-platform/"><img src="https://img.shields.io/badge/Docs-GitHub%20Pages-6366f1" alt="Docs"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache-2.0"></a>
+  <a href="https://m8ven.ai/mcp/guyue55/ai-knowledge-platform?s=readme"><img src="https://m8ven.ai/badge/mcp/guyue55/ai-knowledge-platform" alt="M8ven Score"></a>
 </p>
 
 <p>

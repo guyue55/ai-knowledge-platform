@@ -728,6 +728,9 @@ API_KEY=replace_with_real_secret
   - **中优先（按需）**：`.pre-commit-config.yaml`、`Justfile`（当前已有 `scripts/verify-all.sh`）。
   - **按需可选（当前阶段不必强加）**：`.github/FUNDING.yml`、`GOVERNANCE.md`、`MAINTAINERS.md`、`DEPRECATION.md`、`CITATION.cff`、`LICENSES/` + `REUSE.toml`、`.cursor/rules/*.mdc`、`site/llms-full.txt`、`/.well-known/agent-skills/index.json`、`actionlint`/`pinact`/`zizmor`、CycloneDX SBOM、CodeQL 与 OpenSSF Scorecard Action；
   - GitHub Repository Rulesets（含 `v*` Tag 保护）、**Environments** 部署审批、**Immutable Releases**（启用前须先将 `release.yml` 改为 Draft → 附件 → Publish）、Private Vulnerability Reporting、Secret Scanning / Push Protection、Topics 与合并策略属仓库后台设置，需在 GitHub Settings 页面手动确认；
+  - **第三方 MCP 信任索引（M8ven）**：已自动收录于 `https://m8ven.ai/mcp/guyue55/ai-knowledge-platform`（`getm8ven.com` 自动 30x 跳转至此），`README.md` 已挂动态 `M8ven Score` 徽章（`89c1684`，`https://m8ven.ai/badge/mcp/guyue55/ai-knowledge-platform`）。
+    - **授权最小权限红线**：安装 `M8ven Verify` GitHub App 时**必须**选 `Only select repositories`，仅勾选 `guyue55/ai-knowledge-platform` 单个公开仓库（**严禁**选 `All repositories`，避免暴露其他仓库代码与 Dependabot 漏洞告警）。
+    - **免费可用玩法（无需购买 \$5/\$19 监控套餐或申请 API）**：① 核对列表页安全扣分项（如 `readOnlyHint` / `destructiveHint`、依赖 CVE）按需修复提分；② 利用发布者免费额监控最多 3 个仓库（自有 + 1–2 个常用第三方 MCP）；③ 后续新 MCP 项目到 `https://m8ven.ai/verified/submit` 提交认领。
   - 外部第三方 MCP 目录（Glama / Smithery）需账号手动导入；`services/ingestion` 重型 `docling` 镜像暂未自动构建；GHCR 包匿名可见性需确认 Public；
   - 正式 VM 冷启动、跨组件备份恢复与有标注 `evals/golden/seed_evals.jsonl` 仍按 `docs/plans/deferred-heavy-items.md` 暂缓待办。
 - **新项目复用前须二次核查外部最新规范**：MCP Registry `server.schema.json` 最新版本、A2A `agent-card.json` 字段演进、GitHub Repository Rulesets / OpenSSF Scorecard API 与 Cosign / Syft / Attestation Action 的最新主版本及最小 `permissions`。

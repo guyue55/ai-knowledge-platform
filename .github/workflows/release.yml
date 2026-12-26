@@ -205,7 +205,7 @@ jobs:
           echo "digest=${index_digest}" >> "$GITHUB_OUTPUT"
           echo "Merged ${first_tag} -> ${index_digest}"
       - name: Attest Multi-Arch Build Provenance (SLSA)
-        uses: actions/attest-build-provenance@v1
+        uses: actions/attest-build-provenance@v4
         with:
           subject-name: ghcr.io/${{ steps.repo.outputs.name }}/${{ matrix.service }}
           subject-digest: ${{ steps.merge.outputs.digest }}
